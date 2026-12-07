@@ -126,7 +126,7 @@ class textureCache:
     # How layer fills are drawn. "stipple" is the PDK's own bitmap pattern;
     # the others are generated here and ignore the bitmap's contents.
     FILL_STYLES = ("stipple", "solid", "hatch", "hatchTint", "outline")
-    fillStyle: ClassVar[str] = "stipple"
+    fillStyle: ClassVar[str] = "hatchTint"
     _HATCH_TILE = 24
     _HATCH_KINDS = 6
 
