@@ -149,3 +149,110 @@ def test_spice_numbers():
     assert lvs.spiceNumber("0.13U") == 0.13e-6
     assert lvs.spiceNumber("1meg") == 1e6
     assert lvs.spiceNumber("3") == 3.0
+
+
+def test_net_shapes_follow_the_whole_net():
+    _result, layout = check(*inverter())
+    byName = {layout.name(n): shapes for n, shapes in layout.netShapes.items()}
+    assert {"A", "Y", "VDD", "VSS"} <= set(byName)
+    # the input net is its metal stub plus the poly strap and gate fingers
+    assert len(byName["A"]) >= 2
+    # ground reaches the tie and the NMOS source through metal
+    assert len(byName["VSS"]) >= 3
+
+
+def test_open_is_not_called_a_pin_swap():
+    result, _layout = check(*inverter(gateContact=False))
+    assert "open" in result.summary
+    swapped = INVERTER.replace("Y A VSS VSS", "A Y VSS VSS").replace("Y A VDD VDD", "A Y VDD VDD")
+    assert "wrong nets" in check(*inverter(), swapped)[0].summary
+
+
+def test_failed_comparison_still_lists_layout_nets():
+    result, _layout = check(*inverter(extraMetal=[(500, -1200, 660, 200)]))
+    assert ("VSS", None) in result.netPairs or ("Y", None) in result.netPairs
+
+
+ALL_MODELS = lvs.tableModels(TABLE)
+
+
+def resistorLayout(model="rsil", width=500, length=3000):
+    """A poly resistor between pins P and M, drawn the way the kit draws it."""
+    shapes = {"GatPoly.drawing": [rect(0, -350, width, 0), rect(0, length, width, length + 350)],
+              "PolyRes.drawing": [rect(0, 0, width, length)],
+              "RES.drawing": [rect(0, 0, width, length)],
+              "Cont.drawing": [rect(70, -280, width - 70, -120),
+                               rect(70, length + 120, width - 70, length + 280)],
+              "Metal1.drawing": [rect(20, -330, width - 20, -70),
+                                 rect(20, length + 70, width - 20, length + 330)]}
+    cover = [rect(-180, -530, width + 180, length + 530)]
+    if model in ("rppd", "rhigh"):
+        shapes["pSD.drawing"] = cover
+    if model == "rhigh":
+        shapes["nSD.drawing"] = cover
+    labels = [("M", "Metal1.pin", width / 2, -200), ("P", "Metal1.pin", width / 2, length + 200)]
+    return shapes, labels
+
+
+def test_each_resistor_kind_is_recognized():
+    for model in ("rsil", "rppd", "rhigh"):
+        layout = lvs.extract(TABLE, *resistorLayout(model))
+        assert [(d.model, round(d.width, 3), round(d.length, 3)) for d in layout.devices] == [
+            (model, 0.5, 3.0)], model
+        schematic = lvs.parseNetlist(f"XR1 M P sub! {model} w=0.5u l=3u m=1 b=0 ps=0.18u", ALL_MODELS)
+        assert lvs.compare(layout, schematic).matched, model
+
+
+def test_resistor_ends_may_swap_but_kind_and_size_may_not():
+    layout = lvs.extract(TABLE, *resistorLayout("rppd"))
+
+    def verdict(line):
+        return lvs.compare(layout, lvs.parseNetlist(line, ALL_MODELS))
+
+    assert verdict("XR1 P M sub! rppd w=0.5u l=3u").matched
+    assert not verdict("XR1 M P sub! rhigh w=0.5u l=3u").matched
+    wrong = verdict("XR1 M P sub! rppd w=0.5u l=6u")
+    assert not wrong.matched and "sizes differ" in wrong.summary
+
+
+def test_plate_capacitor():
+    shapes = {"Metal5.drawing": [rect(-600, -600, 7600, 5600)],
+              "MIM.drawing": [rect(0, 0, 7000, 5000)],
+              "Vmim.drawing": [rect(765, 395, 1185, 815)],
+              "TopMetal1.drawing": [rect(345, -25, 6645, 5015)]}
+    labels = [("BOT", "Metal5.pin", -300, -300), ("TOP", "TopMetal1.pin", 3000, 2500)]
+    layout = lvs.extract(TABLE, shapes, labels)
+    assert [(d.model, d.width, d.length) for d in layout.devices] == [("cap_cmim", 5.0, 7.0)]
+    assert lvs.compare(layout, lvs.parseNetlist("XC1 BOT TOP cap_cmim w=7u l=5u m=1", ALL_MODELS)).matched
+    assert not lvs.compare(layout, lvs.parseNetlist("XC1 BOT TOP cap_cmim w=7u l=7u", ALL_MODELS)).matched
+    del shapes["Vmim.drawing"]
+    floating = lvs.extract(TABLE, shapes, labels)
+    assert not lvs.compare(floating, lvs.parseNetlist("XC1 BOT TOP cap_cmim w=7u l=5u", ALL_MODELS)).matched
+
+
+def test_narrow_transistor_under_wide_diffusion_keeps_its_width():
+    # dog-bone: the diffusion widens past a 150 nm channel on both sides
+    shapes = {"Activ.drawing": [rect(0, 0, 300, 400), rect(300, 125, 430, 275), rect(430, 0, 730, 400)],
+              "GatPoly.drawing": [rect(300, -200, 430, 600)]}
+    layout = lvs.extract(TABLE, shapes, [])
+    assert [(round(d.width, 3), round(d.length, 3)) for d in layout.devices] == [(0.15, 0.13)]
+
+
+def test_sub_circuits_are_expanded():
+    hierarchical = (".SUBCKT inv A Y VDD VSS\n"
+                    "XMN1 Y A VSS VSS sg13_lv_nmos w=1u l=0.13u ng=1 m=1\n"
+                    "XMP1 Y A VDD VDD sg13_lv_pmos w=2u l=0.13u ng=1 m=1\n"
+                    ".ENDS\n"
+                    "XI0 in mid VDD VSS inv\n"
+                    "XI1 mid out VDD VSS inv\n")
+    flat = ("XA mid in VSS VSS sg13_lv_nmos w=1u l=0.13u\nXB mid in VDD VDD sg13_lv_pmos w=2u l=0.13u\n"
+            "XC out mid VSS VSS sg13_lv_nmos w=1u l=0.13u\nXD out mid VDD VDD sg13_lv_pmos w=2u l=0.13u\n")
+    a, b = lvs.parseNetlist(hierarchical, ALL_MODELS), lvs.parseNetlist(flat, ALL_MODELS)
+    assert sorted(d.name for d in a.devices) == ["XI0/XMN1", "XI0/XMP1", "XI1/XMN1", "XI1/XMP1"]
+    assert a.problems == []
+    assert lvs.compare(a, b).matched
+    # the same buffer with the second stage's input left on the first stage's input
+    broken = flat.replace("XC out mid", "XC out in")
+    assert not lvs.compare(a, lvs.parseNetlist(broken, ALL_MODELS)).matched
+    bad = lvs.parseNetlist(hierarchical.replace("XI1 mid out VDD VSS inv", "XI1 mid out VDD inv"), ALL_MODELS)
+    assert any("3 connections" in p for p in bad.problems)

@@ -18,10 +18,10 @@ import tempfile
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QDockWidget, QHBoxLayout, QLabel, QPushButton, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QPen, QPolygonF
+from PySide6.QtWidgets import (QDockWidget, QGraphicsPolygonItem, QHBoxLayout, QLabel,
+                               QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import revoedaEditor.backend.dataDefinitions as ddef
 import revoedaEditor.common.layoutShapes as lshp
@@ -30,6 +30,7 @@ import revoedaEditor.gui.layoutDrc as ldrc
 from revoedaEditor.backend.pdkLoader import _get_pdk_path
 
 TABLE_FILE = Path("rules") / "lvs_extract.json"
+_HIGHLIGHT = QColor("#f0c000")
 
 
 def extractTablePath() -> Path | None:
@@ -105,7 +106,7 @@ def compareEditor(editor) -> tuple[lvs.Comparison, float]:
         raise FileNotFoundError(
             f"Cell {editor.cellName} has no schematic view to compare with.")
     netlist = lvs.parseNetlist(schematicNetlistText(schematic),
-                               {spec["model"] for spec in table["devices"]})
+                               lvs.tableModels(table))
     return lvs.compare(layout, netlist), time.perf_counter() - started
 
 
@@ -124,6 +125,9 @@ class lvsPanel(QDockWidget):
         self.editor = editor
         self.setObjectName("layoutVersusSchematicPanel")
         self.lastResult: lvs.Comparison | None = None
+        self.highlights: list = []
+        self.visibilityChanged.connect(
+            lambda visible: None if visible else self.clearHighlight())
         body = QWidget(self)
         layout = QVBoxLayout(body)
         layout.setContentsMargins(6, 6, 6, 6)
@@ -141,7 +145,14 @@ class lvsPanel(QDockWidget):
         layout.addWidget(self.tree, 1)
         self.setWidget(body)
 
+    def clearHighlight(self) -> None:
+        for item in self.highlights:
+            if item.scene() is not None:
+                item.scene().removeItem(item)
+        self.highlights = []
+
     def run(self) -> None:
+        self.clearHighlight()
         self.tree.clear()
         try:
             result, seconds = compareEditor(self.editor)
@@ -178,9 +189,13 @@ class lvsPanel(QDockWidget):
         if result.netPairs:
             top = QTreeWidgetItem([f"Nets ({len(result.netPairs)})"])
             self.tree.addTopLevelItem(top)
+            ids = {result.layout.name(n): n for n in result.layout.netShapes}
             for layoutNet, schematicNet in result.netPairs:
-                top.addChild(QTreeWidgetItem(["net", layoutNet or "missing",
-                                              schematicNet or "missing"]))
+                row = QTreeWidgetItem(["net", layoutNet or "missing",
+                                       schematicNet or "missing"])
+                if layoutNet in ids:
+                    row.setData(1, Qt.ItemDataRole.UserRole, ids[layoutNet])
+                top.addChild(row)
             top.setExpanded(len(result.netPairs) <= 12)
         for column in range(3):
             self.tree.resizeColumnToContents(column)
@@ -188,12 +203,35 @@ class lvsPanel(QDockWidget):
             f"Layout versus schematic on {self.editor.cellName}: {result.summary}")
 
     def _rowChosen(self, current, _previous) -> None:
-        box = current.data(0, Qt.ItemDataRole.UserRole) if current is not None else None
-        if not box:
+        self.clearHighlight()
+        if current is None:
             return
         scale = ldrc._unitsPerNm()
-        rect = QRectF(box[0] * scale, box[1] * scale,
-                      (box[2] - box[0]) * scale, (box[3] - box[1]) * scale)
+        scene = self.editor.centralW.scene
+        box = current.data(0, Qt.ItemDataRole.UserRole)
+        net = current.data(1, Qt.ItemDataRole.UserRole)
+        polygons = []
+        if net is not None and self.lastResult is not None:
+            polygons = self.lastResult.layout.netShapes.get(net, [])
+        elif box:
+            polygons = [[(box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3])]]
+        if not polygons:
+            return
+        pen = QPen(_HIGHLIGHT, 2)
+        pen.setCosmetic(True)
+        fill = QColor(_HIGHLIGHT)
+        fill.setAlpha(90)
+        rect = QRectF()
+        for points in polygons:
+            item = QGraphicsPolygonItem(
+                QPolygonF([QPointF(x * scale, y * scale) for x, y in points]))
+            item.setPen(pen)
+            item.setBrush(QBrush(fill))
+            item.setZValue(1e6)
+            item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            scene.addItem(item)
+            self.highlights.append(item)
+            rect = rect.united(item.sceneBoundingRect())
         margin = max(rect.width(), rect.height(), 400.0 * scale) * 2.0
         self.editor.centralW.view.fitInView(
             rect.adjusted(-margin, -margin, margin, margin), Qt.AspectRatioMode.KeepAspectRatio)

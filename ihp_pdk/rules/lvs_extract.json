@@ -16,9 +16,60 @@
   "via3": "Via3.drawing",
   "metal4": "Metal4.drawing",
   "via4": "Via4.drawing",
-  "metal5": "Metal5.drawing"
+  "metal5": "Metal5.drawing",
+  "polyres": "PolyRes.drawing",
+  "res": "RES.drawing",
+  "nsd": "nSD.drawing",
+  "mim": "MIM.drawing",
+  "vmim": "Vmim.drawing",
+  "topvia1": "TopVia1.drawing",
+  "topmetal1": "TopMetal1.drawing",
+  "topvia2": "TopVia2.drawing",
+  "topmetal2": "TopMetal2.drawing"
  },
  "derived": [
+  [
+   "poly_any",
+   "or",
+   "gatpoly",
+   "polyres"
+  ],
+  [
+   "res_body",
+   "and",
+   "poly_any",
+   "res"
+  ],
+  [
+   "poly_c",
+   "not",
+   "gatpoly",
+   "res"
+  ],
+  [
+   "res_p",
+   "and",
+   "res_body",
+   "psd"
+  ],
+  [
+   "rsil_body",
+   "not",
+   "res_body",
+   "psd"
+  ],
+  [
+   "rppd_body",
+   "not",
+   "res_p",
+   "nsd"
+  ],
+  [
+   "rhigh_body",
+   "and",
+   "res_p",
+   "nsd"
+  ],
   [
    "gate",
    "and",
@@ -123,7 +174,7 @@
   ]
  ],
  "conductors": [
-  "gatpoly",
+  "poly_c",
   "ndiff",
   "pdiff",
   "ntap",
@@ -133,13 +184,16 @@
   "metal2",
   "metal3",
   "metal4",
-  "metal5"
+  "metal5",
+  "topmetal1",
+  "topmetal2",
+  "mim"
  ],
  "connect": [
   [
    "cont",
    "metal1",
-   "gatpoly"
+   "poly_c"
   ],
   [
    "cont",
@@ -184,6 +238,21 @@
    "via4",
    "metal4",
    "metal5"
+  ],
+  [
+   "topvia1",
+   "metal5",
+   "topmetal1"
+  ],
+  [
+   "topvia2",
+   "topmetal1",
+   "topmetal2"
+  ],
+  [
+   "vmim",
+   "mim",
+   "topmetal1"
   ]
  ],
  "substrate": [
@@ -193,30 +262,54 @@
   {
    "model": "sg13_lv_nmos",
    "gate": "ngate_lv",
-   "poly": "gatpoly",
+   "poly": "poly_c",
    "diffusion": "ndiff",
    "bulk": "substrate"
   },
   {
    "model": "sg13_hv_nmos",
    "gate": "ngate_hv",
-   "poly": "gatpoly",
+   "poly": "poly_c",
    "diffusion": "ndiff",
    "bulk": "substrate"
   },
   {
    "model": "sg13_lv_pmos",
    "gate": "pgate_lv",
-   "poly": "gatpoly",
+   "poly": "poly_c",
    "diffusion": "pdiff",
    "bulk": "nwell"
   },
   {
    "model": "sg13_hv_pmos",
    "gate": "pgate_hv",
-   "poly": "gatpoly",
+   "poly": "poly_c",
    "diffusion": "pdiff",
    "bulk": "nwell"
+  },
+  {
+   "model": "rsil",
+   "type": "res",
+   "body": "rsil_body",
+   "terminal": "poly_c"
+  },
+  {
+   "model": "rppd",
+   "type": "res",
+   "body": "rppd_body",
+   "terminal": "poly_c"
+  },
+  {
+   "model": "rhigh",
+   "type": "res",
+   "body": "rhigh_body",
+   "terminal": "poly_c"
+  },
+  {
+   "model": "cap_cmim",
+   "type": "cap",
+   "body": "mim",
+   "bottom": "metal5"
   }
  ],
  "pins": {
@@ -224,6 +317,8 @@
   "Metal2.pin": "metal2",
   "Metal3.pin": "metal3",
   "Metal4.pin": "metal4",
-  "Metal5.pin": "metal5"
+  "Metal5.pin": "metal5",
+  "TopMetal1.pin": "topmetal1",
+  "TopMetal2.pin": "topmetal2"
  }
 }

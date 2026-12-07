@@ -11,7 +11,9 @@ geometry, following a PDK extraction table (see ``loadExtractTable``).
 decides whether the two describe the same circuit, pairing devices and nets
 by how they are connected rather than by name, and reports what differs.
 
-Only MOS transistors are extracted. Anything else in the schematic is
+MOS transistors, resistors and plate capacitors are extracted, as the PDK's
+table describes them. Sub-circuits in the schematic netlist are expanded, so
+a hierarchical schematic is compared flat. Anything else in the schematic is
 reported as not comparable rather than ignored.
 """
 
@@ -30,18 +32,44 @@ import revoedaEditor.common.drcEngine as drc
 _PRECISION = 1e-3
 
 
+ROLES = {
+    "mos": ("sd", "g", "sd", "b"),  # drain, gate, source, bulk
+    "res": ("t", "t", "b"),  # two ends and the bulk under the body
+    "cap": ("t", "t"),  # two plates, not told apart
+}
+
+
 @dataclass
 class Device:
     name: str
     model: str
-    drain: int
-    gate: int
-    source: int
-    bulk: int
+    nets: tuple  # net ids, in the model's terminal order
+    roles: tuple  # one role per terminal; terminals sharing a role may swap
     width: float  # micrometers, total
     length: float  # micrometers
     box: tuple | None = None  # layout position in nanometers
     count: int = 1  # devices merged into this one
+
+    @property
+    def drain(self) -> int:
+        return self.nets[0]
+
+    @property
+    def gate(self) -> int:
+        return self.nets[1]
+
+    @property
+    def source(self) -> int:
+        return self.nets[2]
+
+    @property
+    def bulk(self) -> int:
+        return self.nets[3]
+
+
+def tableModels(table: dict) -> dict:
+    """``{model: kind}`` for the devices an extraction table describes."""
+    return {spec["model"]: spec.get("type", "mos") for spec in table.get("devices", [])}
 
 
 @dataclass
@@ -50,6 +78,7 @@ class Netlist:
     netNames: dict = field(default_factory=dict)  # net id -> name
     problems: list = field(default_factory=list)
     netBoxes: dict = field(default_factory=dict)  # net id -> representative box (nm)
+    netShapes: dict = field(default_factory=dict)  # net id -> [polygon points] (nm)
 
     def name(self, net: int) -> str:
         return self.netNames.get(net, f"net{net}")
@@ -67,9 +96,12 @@ def loadExtractTable(path: Path) -> dict:
     (a cut joining two conductors where it overlaps both) and ``[a, b]``
     (two conductors joined wherever they overlap). ``substrate`` lists the
     conductors tied to the common substrate. ``devices`` describes each
-    transistor: ``model``, the ``gate`` region, the ``poly`` conductor under
-    it, the ``diffusion`` conductor on either side, and ``bulk`` (a conductor
-    name, or ``"substrate"``). ``pins`` maps a pin layer to its conductor.
+    device by ``type``. ``mos`` (the default): ``model``, the ``gate``
+    region, the ``poly`` conductor under it, the ``diffusion`` conductor on
+    either side, and ``bulk`` (a conductor name, or ``"substrate"``).
+    ``res``: the ``body`` region and the ``terminal`` conductor abutting its
+    two ends. ``cap``: the ``body`` conductor (one plate) and the ``bottom``
+    conductor under it. ``pins`` maps a pin layer to its conductor.
     """
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -113,8 +145,9 @@ def _overlapPairs(a: drc.Region, b: drc.Region, touch: bool = False) -> list:
 
 def _sharedLength(gate, diffusion) -> float:
     """Length of boundary a gate polygon shares with a diffusion polygon (nm)."""
-    grown = gdstk.offset([gate], 1, join="miter", tolerance=4, precision=_PRECISION)
-    strip = gdstk.boolean(grown, [diffusion], "and", precision=_PRECISION)
+    # grow the neighbor into the gate, so a neighbor wider than the gate adds no corners
+    grown = gdstk.offset([diffusion], 1, join="miter", tolerance=4, precision=_PRECISION)
+    strip = gdstk.boolean(grown, [gate], "and", precision=_PRECISION)
     return sum(abs(p.area()) for p in strip)
 
 
@@ -181,6 +214,49 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
 
     count = 0
     for spec in table.get("devices", []):
+        kind = spec.get("type", "mos")
+        if kind == "res":
+            bodies, ends = regions[spec["body"]], regions[spec["terminal"]]
+            touching = {}
+            for i, j in _overlapPairs(bodies, ends, touch=True):
+                touching.setdefault(i, []).append(j)
+            for i, body in enumerate(bodies.polys):
+                count += 1
+                box = tuple(bodies.boxes()[i])
+                where = f"at ({(box[0] + box[2]) / 2000:.3f}, {(box[1] + box[3]) / 2000:.3f})"
+                found = touching.get(i, [])
+                if len(found) != 2:
+                    netlist.problems.append(
+                        f"{spec['model']} body {where} has {len(found)} end(s); "
+                        f"it was not extracted.")
+                    continue
+                width = sum(_sharedLength(body, ends.polys[j]) for j in found) / 2.0
+                if width <= 0:
+                    continue
+                netlist.devices.append(Device(
+                    f"R{count}", spec["model"],
+                    (net((spec["terminal"], found[0])), net((spec["terminal"], found[1])),
+                     net(substrate)), ROLES["res"],
+                    width / 1000.0, abs(body.area()) / width / 1000.0, box))
+            continue
+        if kind == "cap":
+            bodies, plates = regions[spec["body"]], regions[spec["bottom"]]
+            under = dict(_overlapPairs(bodies, plates))
+            for i, body in enumerate(bodies.polys):
+                count += 1
+                box = tuple(bodies.boxes()[i])
+                where = f"at ({(box[0] + box[2]) / 2000:.3f}, {(box[1] + box[3]) / 2000:.3f})"
+                if i not in under:
+                    netlist.problems.append(
+                        f"{spec['model']} plate {where} has no bottom plate; "
+                        f"it was not extracted.")
+                    continue
+                small, large = sorted((box[2] - box[0], box[3] - box[1]))
+                netlist.devices.append(Device(
+                    f"C{count}", spec["model"],
+                    (net((spec["bottom"], under[i])), net((spec["body"], i))), ROLES["cap"],
+                    small / 1000.0, large / 1000.0, box))
+            continue
         gates, poly, diff = regions[spec["gate"]], regions[spec["poly"]], regions[spec["diffusion"]]
         if not gates:
             continue
@@ -216,15 +292,21 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
             source = net((spec["diffusion"], touching[0]))
             drain = net((spec["diffusion"], touching[-1]))
             netlist.devices.append(Device(
-                f"M{count}", spec["model"], drain, net((spec["poly"], polyOf[i])), source,
-                bulk, width / 1000.0, length / 1000.0, box))
-    used = {n for d in netlist.devices for n in (d.drain, d.gate, d.source, d.bulk)}
+                f"M{count}", spec["model"],
+                (drain, net((spec["poly"], polyOf[i])), source, bulk), ROLES["mos"],
+                width / 1000.0, length / 1000.0, box))
+    used = {n for d in netlist.devices for n in d.nets}
     for n, name in netlist.netNames.items():
         if n not in used:
             netlist.problems.append(f"Pin {name} is not connected to any transistor.")
     subNet = ids.get(union.find(substrate))
     if subNet is not None and subNet not in netlist.netNames:
         netlist.netNames[subNet] = "substrate"
+    for name in conductors:
+        for i, poly in enumerate(regions[name].polys):
+            n = ids.get(union.find((name, i)))
+            if n is not None:
+                netlist.netShapes.setdefault(n, []).append(poly.points)
     return netlist
 
 
@@ -246,12 +328,15 @@ def spiceNumber(text: str) -> float:
     return value * _SUFFIX.get(suffix[:1], 1.0) if suffix else value
 
 
-def parseNetlist(text: str, models: set) -> Netlist:
-    """Read a flat SPICE netlist of transistor instances.
+def parseNetlist(text: str, models) -> Netlist:
+    """Read a SPICE netlist of device instances, expanding sub-circuits.
 
-    ``models`` names the transistor models that can be compared. Lines for
-    anything else are listed in ``problems``.
+    ``models`` maps the device models that can be compared to their kind
+    (see ``tableModels``); a plain set of names means MOS transistors. Lines
+    for anything else are listed in ``problems``.
     """
+    if not isinstance(models, dict):
+        models = {name: "mos" for name in models}
     netlist = Netlist()
     ids: dict = {}
 
@@ -269,29 +354,73 @@ def parseNetlist(text: str, models: set) -> Netlist:
             joined[-1] += " " + line[1:]
         elif line:
             joined.append(line)
+    subckts: dict = {}
+    top: list = []
+    current = None
     for line in joined:
-        if line[0] in "*." or line.lower().startswith(("simulator", "//")):
-            if line.lower().startswith(".subckt"):
-                netlist.problems.append(
-                    "The schematic contains sub-circuits; only flat transistor "
-                    "schematics can be compared.")
+        low = line.lower()
+        if low.startswith(".subckt"):
+            tokens = [t for t in line.split()[1:] if "=" not in t]
+            current = (tokens[0].lower(), [t.lower() for t in tokens[1:]], [])
+        elif low.startswith(".ends"):
+            if current is not None:
+                subckts[current[0]] = current
+            current = None
+        elif line[0] in "*." or low.startswith(("simulator", "//")):
             continue
-        tokens = line.split()
-        plain = [t for t in tokens[1:] if "=" not in t]
-        params = dict(t.split("=", 1) for t in tokens[1:] if "=" in t)
-        params = {k.lower(): v for k, v in params.items()}
-        if len(plain) != 5 or plain[4] not in models:
-            netlist.problems.append(f"Not compared: {tokens[0]} ({plain[-1] if plain else '?'}).")
-            continue
-        try:
-            width = spiceNumber(params.get("w", "0")) * spiceNumber(params.get("m", "1"))
-            length = spiceNumber(params.get("l", "0"))
-        except ValueError:
-            netlist.problems.append(f"{tokens[0]}: width or length is not a number.")
-            continue
-        netlist.devices.append(Device(
-            tokens[0], plain[4], net(plain[0]), net(plain[1]), net(plain[2]), net(plain[3]),
-            width * 1e6, length * 1e6))
+        elif current is not None:
+            current[2].append(line)
+        else:
+            top.append(line)
+
+    def expand(lines, mapping, prefix, depth):
+        for line in lines:
+            tokens = line.split()
+            plain = [t for t in tokens[1:] if "=" not in t]
+            params = {k.lower(): v for k, v in
+                      (t.split("=", 1) for t in tokens[1:] if "=" in t)}
+            name = prefix + tokens[0]
+            if not plain:
+                netlist.problems.append(f"Not compared: {name}.")
+                continue
+            ref = plain[-1]
+
+            def resolve(node):
+                key = node.lower()
+                if key in mapping:
+                    return mapping[key]
+                if not prefix or key.endswith("!") or key == "0":
+                    return node
+                return prefix + node
+
+            nodes = [resolve(n) for n in plain[:-1]]
+            if ref.lower() in subckts and depth < 32:
+                _name, ports, body = subckts[ref.lower()]
+                if len(ports) != len(nodes):
+                    netlist.problems.append(
+                        f"{name}: {len(nodes)} connections for sub-circuit {ref}, "
+                        f"which has {len(ports)} pins.")
+                    continue
+                expand(body, dict(zip(ports, nodes)), name + "/", depth + 1)
+                continue
+            kind = models.get(ref)
+            if kind is None or len(nodes) != len(ROLES[kind]):
+                netlist.problems.append(f"Not compared: {name} ({ref}).")
+                continue
+            try:
+                width = spiceNumber(params.get("w", "0"))
+                length = spiceNumber(params.get("l", "0"))
+                multiple = spiceNumber(params.get("m", "1"))
+            except ValueError:
+                netlist.problems.append(f"{name}: width or length is not a number.")
+                continue
+            if kind == "cap":
+                width, length = sorted((width, length))
+            netlist.devices.append(Device(
+                name, ref, tuple(net(n) for n in nodes), ROLES[kind],
+                width * multiple * 1e6, length * 1e6, None, int(round(multiple)) or 1))
+
+    expand(top, {}, "", 0)
     return netlist
 
 
@@ -300,17 +429,16 @@ def parseNetlist(text: str, models: set) -> Netlist:
 # --------------------------------------------------------------------------
 
 def mergeParallel(netlist: Netlist) -> list:
-    """Transistors sharing gate, bulk and both source/drain nets become one."""
+    """Devices of one model on the same nets (and the same length) become one."""
     merged: dict = {}
     for dev in netlist.devices:
-        key = (dev.model, dev.gate, dev.bulk, frozenset((dev.source, dev.drain)),
-               dev.source == dev.drain, round(dev.length, 4))
+        key = (dev.model, tuple(sorted(zip(dev.roles, dev.nets))), round(dev.length, 4))
         if key in merged:
             merged[key].width += dev.width
             merged[key].count += dev.count
         else:
-            merged[key] = Device(dev.name, dev.model, dev.drain, dev.gate, dev.source,
-                                 dev.bulk, dev.width, dev.length, dev.box, dev.count)
+            merged[key] = Device(dev.name, dev.model, dev.nets, dev.roles, dev.width,
+                                 dev.length, dev.box, dev.count)
     return list(merged.values())
 
 
@@ -337,7 +465,7 @@ def _refine(graphs: list, withSizes: bool, anchors: set) -> list:
     """
     state = []
     for devices, names in graphs:
-        nets = {n for d in devices for n in (d.drain, d.gate, d.source, d.bulk)}
+        nets = {n for d in devices for n in d.nets}
         dcol = [hash((d.model,) + (_size(d) if withSizes else ())) for d in devices]
         ncol = {n: hash(("pin", names[n].lower())) if names.get(n, "").lower() in anchors
                 else 0 for n in nets}
@@ -348,13 +476,11 @@ def _refine(graphs: list, withSizes: bool, anchors: set) -> list:
             devices, dcol, ncol = entry
             use: dict = {n: [] for n in ncol}
             for d, c in zip(devices, dcol):
-                use[d.gate].append((c, "g"))
-                use[d.bulk].append((c, "b"))
-                use[d.source].append((c, "sd"))
-                use[d.drain].append((c, "sd"))
+                for role, n in zip(d.roles, d.nets):
+                    use[n].append((c, role))
             newN = {n: hash((ncol[n], tuple(sorted(use[n])))) for n in ncol}
-            newD = [hash((c, newN[d.gate], newN[d.bulk],
-                          tuple(sorted((newN[d.source], newN[d.drain])))))
+            newD = [hash((c, tuple(sorted((role, newN[n])
+                                          for role, n in zip(d.roles, d.nets)))))
                     for d, c in zip(devices, dcol)]
             entry[1], entry[2] = newD, newN
         classes = sum(len(set(e[1])) + len(set(e[2].values())) for e in state)
@@ -408,8 +534,8 @@ def _pairUp(layoutDevices, schematicDevices, layoutNames, schematicNames,
 
 
 def _tagged(dev: Device, tag: int) -> Device:
-    copy = Device(dev.name, f"{dev.model}\x00{tag}", dev.drain, dev.gate, dev.source,
-                  dev.bulk, dev.width, dev.length, dev.box, dev.count)
+    copy = Device(dev.name, f"{dev.model}\x00{tag}", dev.nets, dev.roles,
+                  dev.width, dev.length, dev.box, dev.count)
     return copy
 
 
@@ -468,7 +594,9 @@ def compare(layout: Netlist, schematic: Netlist) -> Comparison:
             elif other and other.lower() in anchors and not name:
                 problems.append(f"The net the schematic calls {other} carries no pin "
                                 f"{other} in the layout.")
-        return result(False, "Same circuit, but pins are on the wrong nets.",
+        swapped = any("is on the net the schematic calls" in p for p in problems)
+        return result(False, "Same circuit, but pins are on the wrong nets." if swapped
+                      else "Same circuit, but a pin does not reach it (an open is likely).",
                       [(_untag(a), _untag(b)) for a, b in unnamed[0]],
                       [(layout.name(a), schematic.name(b) if b is not None else None)
                        for a, b in unnamed[1]])
@@ -484,12 +612,19 @@ def compare(layout: Netlist, schematic: Netlist) -> Comparison:
         if lt.get(model, 0) != st.get(model, 0):
             problems.append(f"{model}: {lt.get(model, 0)} in the layout, "
                             f"{st.get(model, 0)} in the schematic.")
-    ln = len({n for d in ld for n in (d.drain, d.gate, d.source, d.bulk)})
-    sn = len({n for d in sd for n in (d.drain, d.gate, d.source, d.bulk)})
+    ln = len({n for d in ld for n in d.nets})
+    sn = len({n for d in sd for n in d.nets})
     if ln != sn:
         problems.append(f"{ln} nets in the layout, {sn} in the schematic "
                         f"({'an open' if ln > sn else 'a short'} is likely).")
     if not blocking and lt == st and ln == sn:
         problems.append("Device and net counts agree, but they are connected differently.")
+    layoutNets = {layout.name(n) for d in ld for n in d.nets}
+    schematicNets = {schematic.name(n) for d in sd
+                     for n in d.nets}
+    lowered = {name.lower() for name in layoutNets}
     return result(False, "Layout does not match schematic.",
-                  [(d, None) for d in ld] + [(None, d) for d in sd])
+                  [(d, None) for d in ld] + [(None, d) for d in sd],
+                  [(name, None) for name in sorted(layoutNets)]
+                  + [(None, name) for name in sorted(schematicNets)
+                     if name.lower() not in lowered])
