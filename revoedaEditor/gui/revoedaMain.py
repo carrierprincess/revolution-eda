@@ -476,6 +476,7 @@ class MainWindow(QMainWindow):
         self.menuInterface.addAction(self.compactLibraryAction)
         self.menuInterface.addAction(self.layersDockAction)
         self.menuInterface.addAction(self.flatFramesAction)
+        self.menuInterface.addAction(self.smoothCanvasAction)
         self.menuInterface.addAction(self.vectorIconsAction)
         self.menuInterface.addAction(self.adaptIconsAction)
         self.menuInterface.addSeparator()
@@ -558,6 +559,11 @@ class MainWindow(QMainWindow):
         self.vectorIconsAction.setCheckable(True)
         self.flatFramesAction = QAction("Flat Square Window Frames", self)
         self.flatFramesAction.setCheckable(True)
+        self.smoothCanvasAction = QAction("Smooth Canvas Drawing", self)
+        self.smoothCanvasAction.setCheckable(True)
+        self.smoothCanvasAction.setToolTip(
+            "Anti-alias schematic and layout drawing. Applies to editors "
+            "opened after the change.")
         self.layoutFillGroup = QActionGroup(self)
         self.layoutFillGroup.setExclusive(True)
         for style, label in self.LAYOUT_FILLS:
@@ -627,6 +633,8 @@ class MainWindow(QMainWindow):
         self.adaptIconsAction.toggled.connect(self._setAdaptIcons)
         self.vectorIconsAction.toggled.connect(self._setVectorIcons)
         self.flatFramesAction.toggled.connect(self._setFlatFrames)
+        self.smoothCanvasAction.toggled.connect(
+            lambda checked: self._setInterfaceOption("smoothCanvas", checked))
         self.layoutFillGroup.triggered.connect(
             lambda action: self._setLayoutFill(action.data()))
         self.quickRunSimAction.triggered.connect(self._launchQuickSim)
@@ -903,6 +911,7 @@ class MainWindow(QMainWindow):
         "adaptIcons": True,
         "vectorIcons": True,
         "flatWindowFrames": True,
+        "smoothCanvas": True,
     }
 
     @staticmethod
@@ -944,6 +953,8 @@ class MainWindow(QMainWindow):
                 self._interfaceOption("adaptIcons"))
             self.vectorIconsAction.setChecked(
                 self._interfaceOption("vectorIcons"))
+            self.smoothCanvasAction.setChecked(
+                self._interfaceOption("smoothCanvas"))
             self.flatFramesAction.setChecked(
                 self._interfaceOption("flatWindowFrames"))
             self._setLayoutFill(self._storedLayoutFill(), store=False)

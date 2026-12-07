@@ -3,6 +3,7 @@
 # RevoEDA — Independent fork of Revolution EDA
 # Copyright (c) 2024-2026 Revolution Semiconductor
 
+import os
 from collections import Counter
 
 from PySide6.QtCore import (
@@ -21,11 +22,13 @@ from PySide6.QtGui import (
     QTransform,
     QWheelEvent,
 )
+from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (
     QGraphicsView,
 )
 
+import revoedaEditor.backend.editFunctions as edf
 import revoedaEditor.common.net as net
 import revoedaEditor.backend.undoStack as us
 from revoedaEditor.backend.pdkLoader import lazyPDKModule
@@ -37,6 +40,21 @@ from revoedaEditor.scenes.symbolScene import symbolScene
 schlyr = lazyPDKModule("schLayers")
 symlyr = lazyPDKModule("symLayers")
 fabproc = lazyPDKModule("process")
+
+
+CANVAS_SAMPLES = 8
+
+
+def canvasSmoothingEnabled() -> bool:
+    """Whether editor canvases are drawn anti-aliased (interface option,
+    on by default; REVOEDA_CLASSIC_UI=1 turns it off for one run)."""
+    if os.environ.get("REVOEDA_CLASSIC_UI", "").strip().lower() in (
+            "1", "true", "yes", "on"):
+        return False
+    value = edf.appSettings().value("interface/smoothCanvas", True)
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
 
 
 class editorView(QGraphicsView):
@@ -74,6 +92,11 @@ class editorView(QGraphicsView):
         self.viewRect = None
         self.init_UI()
         glWidget = QOpenGLWidget()
+        if canvasSmoothingEnabled():
+            # the OpenGL surface only anti-aliases when it is multisampled
+            surfaceFormat = QSurfaceFormat(QSurfaceFormat.defaultFormat())
+            surfaceFormat.setSamples(CANVAS_SAMPLES)
+            glWidget.setFormat(surfaceFormat)
         glWidget.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.NoPartialUpdate)
         self.setViewport(glWidget)
 
