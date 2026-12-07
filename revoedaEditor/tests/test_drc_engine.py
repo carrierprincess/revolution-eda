@@ -100,19 +100,23 @@ def test_bundled_table_on_metal_shapes():
 
 
 def test_bundled_table_on_contacts():
+    # A lone piece of active has no tie nearby; latch-up is tested on its own.
+    def _local(shapes):
+        return [rule for rule in _rules(shapes) if not rule.startswith("LU.")]
+
     activ = [rect(0, 0, 1000, 300)]
     metal = [rect(0, 0, 1000, 300)]
     good = {"Activ.drawing": activ, "Metal1.drawing": metal,
             "Cont.drawing": [rect(100, 70, 260, 230)]}
-    assert _rules(good) == []
-    assert _rules(dict(good, **{"Cont.drawing": [rect(100, 40, 260, 200)]})) == ["Cnt.c"]
-    oversized = _rules(dict(good, **{"Cont.drawing": [rect(100, 70, 280, 250)]}))
+    assert _local(good) == []
+    assert _local(dict(good, **{"Cont.drawing": [rect(100, 40, 260, 200)]})) == ["Cnt.c"]
+    oversized = _local(dict(good, **{"Cont.drawing": [rect(100, 70, 280, 250)]}))
     assert {"Cnt.a", "CntB.a"} <= set(oversized)
     bare = dict(good, **{"Metal1.drawing": [rect(400, 0, 1000, 300)]})
-    assert _rules(bare) == ["Cnt.h", "M1.c", "M1.c1"]
+    assert _local(bare) == ["Cnt.h", "M1.c", "M1.c1"]
     lost = dict(good, **{"Cont.drawing": [rect(100, 70, 260, 230), rect(100, 1000, 260, 1160)],
                          "Metal1.drawing": metal + [rect(0, 900, 600, 1300)]})
-    assert _rules(lost) == ["Cnt.g"]
+    assert _local(lost) == ["Cnt.g"]
 
 
 def test_enclosure_ignores_an_edge_lying_on_the_outer_boundary():
@@ -161,3 +165,28 @@ def test_endcap_with_a_minimum_enclosure():
     line = drc.Region([rect(-5, -60, 195, 250)])
     assert drc.endcapViolations(cut, line, 50, minimum=10) != []
     assert drc.endcapViolations(cut, line, 50, minimum=5) == []
+
+
+def test_pin_must_sit_on_its_metal():
+    metal = [rect(0, 0, 1000, 300)]
+    assert _rules({"Metal1.drawing": metal, "Metal1.pin": [rect(100, 50, 400, 250)]}) == []
+    assert _rules({"Metal1.drawing": metal, "Metal1.pin": [rect(800, 50, 1200, 250)]}) == ["Pin.e"]
+
+
+def test_latch_up_wants_a_tie_within_reach():
+    def nmos_with_tie(distance):
+        tie = rect(distance, 0, distance + 300, 300)
+        return {"Activ.drawing": [rect(0, 0, 1000, 500), tie],
+                "pSD.drawing": [rect(distance - 30, -30, distance + 330, 330)]}
+
+    assert "LU.b" not in _rules(nmos_with_tie(5000))
+    assert "LU.b" in _rules(nmos_with_tie(30000))
+    assert "LU.b" in _rules({"Activ.drawing": [rect(0, 0, 1000, 500)]})
+
+
+def test_bent_gate_is_reported():
+    straight = {"Activ.drawing": [rect(0, 0, 1000, 600)],
+                "GatPoly.drawing": [rect(400, -200, 530, 800)]}
+    assert "Gat.f" not in _rules(straight)
+    bent = dict(straight, **{"GatPoly.drawing": [rect(400, -200, 530, 800), rect(400, 200, 800, 330)]})
+    assert "Gat.f" in _rules(bent)

@@ -64,10 +64,11 @@ class Region:
     def __or__(self, other): return self._bool(other, "or")
     def __sub__(self, other): return self._bool(other, "not")
 
-    def sized(self, amount: float) -> "Region":
+    def sized(self, amount: float, join: str = "miter") -> "Region":
+        """Grown (or, with a negative amount, shrunk) by ``amount`` nanometers."""
         if not self.polys or amount == 0:
             return Region(self.polys, merged=True)
-        return Region(gdstk.offset(self.polys, amount, join="miter", tolerance=4,
+        return Region(gdstk.offset(self.polys, amount, join=join, tolerance=4,
                                    precision=_PRECISION, use_union=True), merged=True)
 
     # per-polygon selection ---------------------------------------------------
@@ -122,6 +123,9 @@ class Region:
             elif isSquare == square:
                 out.append(poly)
         return Region(out, merged=True)
+
+    def nonRectangles(self) -> "Region":
+        return Region([p for p in self.polys if not _isRect(p)], merged=True)
 
     def holes(self) -> "Region":
         """The enclosed empty areas of the region."""
@@ -557,6 +561,9 @@ _OPS = {
     "squares": lambda a: a.rectangles(square=True),
     "non_squares": lambda a: a.rectangles(square=False),
     "holes": lambda a: a.holes(),
+    "non_rectangles": lambda a: a.nonRectangles(),
+    # everything within a distance (micrometers) of the region
+    "within": lambda a, reach: a.sized(reach * 1000.0, join="round"),
     # squares of one exact side length (micrometers), and everything else
     "squares_of": lambda a, side: a.rectangles(square=True, side=side * 1000.0),
     "not_squares_of": lambda a, side: a.rectangles(square=False, side=side * 1000.0),

@@ -16,6 +16,15 @@
   "psd": "pSD.drawing",
   "nwell": "NWell.drawing",
   "tgo": "ThickGateOx.drawing",
+  "nsd_block": "nSD.block",
+  "salblock": "SalBlock.drawing",
+  "activ_pin": "Activ.pin",
+  "gatpoly_pin": "GatPoly.pin",
+  "metal1_pin": "Metal1.pin",
+  "topmetal1": "TopMetal1.drawing",
+  "topmetal1_pin": "TopMetal1.pin",
+  "topmetal2": "TopMetal2.drawing",
+  "topmetal2_pin": "TopMetal2.pin",
   "metal1": "Metal1.drawing",
   "metal1_all": [
    "Metal1.drawing",
@@ -27,24 +36,28 @@
    "Metal2.drawing",
    "Metal2.filler"
   ],
+  "metal2_pin": "Metal2.pin",
   "via2": "Via2.drawing",
   "metal3": "Metal3.drawing",
   "metal3_all": [
    "Metal3.drawing",
    "Metal3.filler"
   ],
+  "metal3_pin": "Metal3.pin",
   "via3": "Via3.drawing",
   "metal4": "Metal4.drawing",
   "metal4_all": [
    "Metal4.drawing",
    "Metal4.filler"
   ],
+  "metal4_pin": "Metal4.pin",
   "via4": "Via4.drawing",
   "metal5": "Metal5.drawing",
   "metal5_all": [
    "Metal5.drawing",
    "Metal5.filler"
-  ]
+  ],
+  "metal5_pin": "Metal5.pin"
  },
  "derived": [
   [
@@ -60,10 +73,16 @@
    "psd"
   ],
   [
+   "not_n",
+   "or",
+   "psd",
+   "nsd_block"
+  ],
+  [
    "nactiv",
    "not",
    "activ",
-   "psd"
+   "not_n"
   ],
   [
    "pgate",
@@ -106,6 +125,119 @@
    "and",
    "activ",
    "nwell"
+  ],
+  [
+   "pact_nwell_lv",
+   "not",
+   "pact_nwell",
+   "tgo"
+  ],
+  [
+   "pact_nwell_hv",
+   "and",
+   "pact_nwell",
+   "tgo"
+  ],
+  [
+   "nact_pwell_lv",
+   "not",
+   "nact_pwell",
+   "tgo"
+  ],
+  [
+   "nact_pwell_hv",
+   "and",
+   "nact_pwell",
+   "tgo"
+  ],
+  [
+   "nact_nwell_lv",
+   "not",
+   "nact_nwell",
+   "tgo"
+  ],
+  [
+   "nact_nwell_hv",
+   "and",
+   "nact_nwell",
+   "tgo"
+  ],
+  [
+   "pact_pwell_lv",
+   "not",
+   "pact_pwell",
+   "tgo"
+  ],
+  [
+   "pact_pwell_hv",
+   "and",
+   "pact_pwell",
+   "tgo"
+  ],
+  [
+   "near_ptap",
+   "within",
+   "pact_pwell",
+   20.0
+  ],
+  [
+   "far_from_ptap",
+   "not",
+   "nact_pwell",
+   "near_ptap"
+  ],
+  [
+   "near_ntap_any",
+   "within",
+   "nact_nwell",
+   20.0
+  ],
+  [
+   "near_ntap",
+   "and",
+   "near_ntap_any",
+   "nwell"
+  ],
+  [
+   "far_from_ntap",
+   "not",
+   "pact_nwell",
+   "near_ntap"
+  ],
+  [
+   "gate_bent",
+   "non_rectangles",
+   "gate"
+  ],
+  [
+   "activ_pin_out",
+   "not",
+   "activ_pin",
+   "activ"
+  ],
+  [
+   "gatpoly_pin_out",
+   "not",
+   "gatpoly_pin",
+   "gatpoly"
+  ],
+  [
+   "metal1_pin_out",
+   "not",
+   "metal1_pin",
+   "metal1"
+  ],
+  [
+   "topmetal1_pin_out",
+   "not",
+   "topmetal1_pin",
+   "topmetal1"
+  ],
+  [
+   "topmetal2_pin_out",
+   "not",
+   "topmetal2_pin",
+   "topmetal2"
   ],
   [
    "psd_holes",
@@ -248,10 +380,22 @@
    0.19
   ],
   [
+   "metal2_pin_out",
+   "not",
+   "metal2_pin",
+   "metal2"
+  ],
+  [
    "via2_std",
    "squares_of",
    "via2",
    0.19
+  ],
+  [
+   "metal3_pin_out",
+   "not",
+   "metal3_pin",
+   "metal3"
   ],
   [
    "via3_std",
@@ -260,10 +404,22 @@
    0.19
   ],
   [
+   "metal4_pin_out",
+   "not",
+   "metal4_pin",
+   "metal4"
+  ],
+  [
    "via4_std",
    "squares_of",
    "via4",
    0.19
+  ],
+  [
+   "metal5_pin_out",
+   "not",
+   "metal5_pin",
+   "metal5"
   ]
  ],
  "checks": [
@@ -340,6 +496,12 @@
    "layer": "gatpoly",
    "to": "activ",
    "touching": true
+  },
+  {
+   "rule": "Gat.f",
+   "kind": "empty",
+   "text": "45-degree and 90-degree angles for GatPoly on Activ area are not allowed",
+   "layer": "gate_bent"
   },
   {
    "rule": "Gat.e",
@@ -548,7 +710,16 @@
    "kind": "enclosure",
    "text": "Min. NWell enclosure of P+Activ not inside ThickGateOx",
    "value": "NW_c",
-   "layer": "pact_nwell",
+   "layer": "pact_nwell_lv",
+   "by": "nwell",
+   "outside_is_error": true
+  },
+  {
+   "rule": "NW.c1",
+   "kind": "enclosure",
+   "text": "Min. NWell enclosure of P+Activ inside ThickGateOx",
+   "value": "NW_c1",
+   "layer": "pact_nwell_hv",
    "by": "nwell",
    "outside_is_error": true
   },
@@ -558,14 +729,31 @@
    "text": "Min. NWell space to external N+Activ not inside ThickGateOx",
    "value": "NW_d",
    "layer": "nwell",
-   "to": "nact_pwell"
+   "to": "nact_pwell_lv"
+  },
+  {
+   "rule": "NW.d1",
+   "kind": "separation",
+   "text": "Min. NWell space to external N+Activ inside ThickGateOx",
+   "value": "NW_d1",
+   "layer": "nwell",
+   "to": "nact_pwell_hv"
   },
   {
    "rule": "NW.e",
    "kind": "enclosure",
    "text": "Min. NWell enclosure of NWell tie in N+Activ not inside ThickGateOx",
    "value": "NW_e",
-   "layer": "nact_nwell",
+   "layer": "nact_nwell_lv",
+   "by": "nwell",
+   "outside_is_error": true
+  },
+  {
+   "rule": "NW.e1",
+   "kind": "enclosure",
+   "text": "Min. NWell enclosure of NWell tie in N+Activ inside ThickGateOx",
+   "value": "NW_e1",
+   "layer": "nact_nwell_hv",
    "by": "nwell",
    "outside_is_error": true
   },
@@ -575,7 +763,15 @@
    "text": "Min. NWell space to substrate tie in P+Activ not inside ThickGateOx",
    "value": "NW_f",
    "layer": "nwell",
-   "to": "pact_pwell"
+   "to": "pact_pwell_lv"
+  },
+  {
+   "rule": "NW.f1",
+   "kind": "separation",
+   "text": "Min. NWell space to substrate tie in P+Activ inside ThickGateOx",
+   "value": "NW_f1",
+   "layer": "nwell",
+   "to": "pact_pwell_hv"
   },
   {
    "rule": "pSD.a",
@@ -652,6 +848,56 @@
    "text": "Min. pSD enclosed area (um2)",
    "value": "pSD_l",
    "layer": "psd_holes"
+  },
+  {
+   "rule": "Sal.e",
+   "kind": "separation",
+   "text": "Min. SalBlock space to Cont",
+   "value": "Sal_e",
+   "layer": "salblock",
+   "to": "cont"
+  },
+  {
+   "rule": "LU.a",
+   "kind": "empty",
+   "text": "Max. space from any portion of P+Activ inside NWell to an nSD-NWell tie (20 um)",
+   "layer": "far_from_ntap"
+  },
+  {
+   "rule": "LU.b",
+   "kind": "empty",
+   "text": "Max. space from any portion of N+Activ inside PWell to an pSD-PWell tie (20 um)",
+   "layer": "far_from_ptap"
+  },
+  {
+   "rule": "Pin.a",
+   "kind": "empty",
+   "text": "Min. Activ enclosure of Activ:pin",
+   "layer": "activ_pin_out"
+  },
+  {
+   "rule": "Pin.b",
+   "kind": "empty",
+   "text": "Min. GatPoly enclosure of GatPoly:pin",
+   "layer": "gatpoly_pin_out"
+  },
+  {
+   "rule": "Pin.e",
+   "kind": "empty",
+   "text": "Min. Metal1 enclosure of Metal1:pin",
+   "layer": "metal1_pin_out"
+  },
+  {
+   "rule": "Pin.g",
+   "kind": "empty",
+   "text": "Min. TopMetal1 enclosure of TopMetal1:pin",
+   "layer": "topmetal1_pin_out"
+  },
+  {
+   "rule": "Pin.h",
+   "kind": "empty",
+   "text": "Min. TopMetal2 enclosure of TopMetal2:pin",
+   "layer": "topmetal2_pin_out"
   },
   {
    "rule": "M1.a",
@@ -750,6 +996,12 @@
    "by": "metal2"
   },
   {
+   "rule": "Pin.f_M2",
+   "kind": "empty",
+   "text": "Min. Metal2 enclosure of Metal2:pin",
+   "layer": "metal2_pin_out"
+  },
+  {
    "rule": "M2.d",
    "kind": "area",
    "text": "Min. Metal2 area (um2)",
@@ -816,6 +1068,12 @@
    "value": 0.05,
    "layer": "via2",
    "by": "metal3"
+  },
+  {
+   "rule": "Pin.f_M3",
+   "kind": "empty",
+   "text": "Min. Metal3 enclosure of Metal3:pin",
+   "layer": "metal3_pin_out"
   },
   {
    "rule": "M3.d",
@@ -886,6 +1144,12 @@
    "by": "metal4"
   },
   {
+   "rule": "Pin.f_M4",
+   "kind": "empty",
+   "text": "Min. Metal4 enclosure of Metal4:pin",
+   "layer": "metal4_pin_out"
+  },
+  {
    "rule": "M4.d",
    "kind": "area",
    "text": "Min. Metal4 area (um2)",
@@ -952,6 +1216,12 @@
    "value": 0.05,
    "layer": "via4",
    "by": "metal5"
+  },
+  {
+   "rule": "Pin.f_M5",
+   "kind": "empty",
+   "text": "Min. Metal5 enclosure of Metal5:pin",
+   "layer": "metal5_pin_out"
   },
   {
    "rule": "M5.d",
