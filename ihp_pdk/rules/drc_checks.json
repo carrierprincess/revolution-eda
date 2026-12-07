@@ -1,0 +1,864 @@
+{
+ "name": "IHP SG13G2 design rules",
+ "values": "sg13g2_drc_rules.json",
+ "layers": {
+  "activ": "Activ.drawing",
+  "activ_all": [
+   "Activ.drawing",
+   "Activ.filler"
+  ],
+  "gatpoly": "GatPoly.drawing",
+  "gatpoly_all": [
+   "GatPoly.drawing",
+   "GatPoly.filler"
+  ],
+  "cont": "Cont.drawing",
+  "psd": "pSD.drawing",
+  "nwell": "NWell.drawing",
+  "tgo": "ThickGateOx.drawing",
+  "metal1": "Metal1.drawing",
+  "metal1_all": [
+   "Metal1.drawing",
+   "Metal1.filler"
+  ],
+  "via1": "Via1.drawing",
+  "metal2": "Metal2.drawing",
+  "metal2_all": [
+   "Metal2.drawing",
+   "Metal2.filler"
+  ],
+  "via2": "Via2.drawing",
+  "metal3": "Metal3.drawing",
+  "metal3_all": [
+   "Metal3.drawing",
+   "Metal3.filler"
+  ],
+  "via3": "Via3.drawing",
+  "metal4": "Metal4.drawing",
+  "metal4_all": [
+   "Metal4.drawing",
+   "Metal4.filler"
+  ],
+  "via4": "Via4.drawing",
+  "metal5": "Metal5.drawing",
+  "metal5_all": [
+   "Metal5.drawing",
+   "Metal5.filler"
+  ]
+ },
+ "derived": [
+  [
+   "gate",
+   "and",
+   "gatpoly",
+   "activ"
+  ],
+  [
+   "pactiv",
+   "and",
+   "activ",
+   "psd"
+  ],
+  [
+   "nactiv",
+   "not",
+   "activ",
+   "psd"
+  ],
+  [
+   "pgate",
+   "and",
+   "gate",
+   "psd"
+  ],
+  [
+   "ngate",
+   "not",
+   "gate",
+   "psd"
+  ],
+  [
+   "pact_nwell",
+   "and",
+   "pactiv",
+   "nwell"
+  ],
+  [
+   "pact_pwell",
+   "not",
+   "pactiv",
+   "nwell"
+  ],
+  [
+   "nact_nwell",
+   "and",
+   "nactiv",
+   "nwell"
+  ],
+  [
+   "nact_pwell",
+   "not",
+   "nactiv",
+   "nwell"
+  ],
+  [
+   "act_nwell",
+   "and",
+   "activ",
+   "nwell"
+  ],
+  [
+   "psd_holes",
+   "holes",
+   "psd"
+  ],
+  [
+   "activ_holes",
+   "holes",
+   "activ"
+  ],
+  [
+   "cont_sq",
+   "squares",
+   "cont"
+  ],
+  [
+   "cont_bar",
+   "non_squares",
+   "cont"
+  ],
+  [
+   "cont_std",
+   "squares_of",
+   "cont",
+   0.16
+  ],
+  [
+   "cont_odd",
+   "not_squares_of",
+   "cont",
+   0.16
+  ],
+  [
+   "cont_on_gatpoly",
+   "and",
+   "cont_sq",
+   "gatpoly"
+  ],
+  [
+   "cont_on_activ",
+   "and",
+   "cont_std",
+   "activ"
+  ],
+  [
+   "cont_on_nactiv",
+   "and",
+   "cont_sq",
+   "nactiv"
+  ],
+  [
+   "cont_on_pactiv",
+   "and",
+   "cont_sq",
+   "pactiv"
+  ],
+  [
+   "activ_or_gatpoly",
+   "or",
+   "activ",
+   "gatpoly"
+  ],
+  [
+   "cont_nowhere",
+   "not",
+   "cont_std",
+   "activ_or_gatpoly"
+  ],
+  [
+   "cont_sq_bare",
+   "not",
+   "cont_std",
+   "metal1"
+  ],
+  [
+   "bar_nowhere",
+   "not",
+   "cont_odd",
+   "activ_or_gatpoly"
+  ],
+  [
+   "bar_bare",
+   "not",
+   "cont_odd",
+   "metal1"
+  ],
+  [
+   "bar_on_gate",
+   "and",
+   "cont_odd",
+   "gate"
+  ],
+  [
+   "bar_on_gatpoly",
+   "and",
+   "cont_odd",
+   "gatpoly"
+  ],
+  [
+   "bar_on_activ",
+   "and",
+   "cont_odd",
+   "activ"
+  ],
+  [
+   "ptap_activ",
+   "overlapping",
+   "activ",
+   "psd"
+  ],
+  [
+   "ptap_full",
+   "not",
+   "ptap_activ",
+   "nwell"
+  ],
+  [
+   "cont_bare",
+   "not",
+   "cont",
+   "metal1"
+  ],
+  [
+   "cont_on_gate",
+   "and",
+   "cont_std",
+   "gate"
+  ],
+  [
+   "gatpoly_in_activ",
+   "inside",
+   "gatpoly",
+   "activ"
+  ]
+ ],
+ "checks": [
+  {
+   "rule": "Act.a",
+   "kind": "width",
+   "text": "Min. Activ width",
+   "value": "Act_a",
+   "layer": "activ"
+  },
+  {
+   "rule": "Act.b",
+   "kind": "space",
+   "text": "Min. Activ space or notch",
+   "value": "Act_b",
+   "layer": "activ_all"
+  },
+  {
+   "rule": "Act.c",
+   "kind": "enclosure",
+   "text": "Min. Activ drain/source extension",
+   "value": "Act_c",
+   "layer": "gatpoly",
+   "by": "activ",
+   "projection": true
+  },
+  {
+   "rule": "Act.d",
+   "kind": "area",
+   "text": "Min. Activ area (um2)",
+   "value": "Act_d",
+   "layer": "activ"
+  },
+  {
+   "rule": "Act.e",
+   "kind": "area",
+   "text": "Min. Activ enclosed area (um2)",
+   "value": "Act_e",
+   "layer": "activ_holes"
+  },
+  {
+   "rule": "Gat.a",
+   "kind": "width",
+   "text": "Min. GatPoly width",
+   "value": "Gat_a",
+   "layer": "gatpoly"
+  },
+  {
+   "rule": "Gat.b",
+   "kind": "space",
+   "text": "Min. GatPoly space or notch",
+   "value": "Gat_b",
+   "layer": "gatpoly_all"
+  },
+  {
+   "rule": "Gat.c",
+   "kind": "enclosure",
+   "text": "Min. GatPoly extension over Activ (end cap)",
+   "value": "Gat_c",
+   "layer": "activ",
+   "by": "gatpoly"
+  },
+  {
+   "rule": "Gat.c",
+   "kind": "empty",
+   "text": "Min. GatPoly extension over Activ (end cap)",
+   "layer": "gatpoly_in_activ"
+  },
+  {
+   "rule": "Gat.d",
+   "kind": "separation",
+   "text": "Min. GatPoly space to Activ",
+   "value": "Gat_d",
+   "layer": "gatpoly",
+   "to": "activ",
+   "touching": true
+  },
+  {
+   "rule": "Gat.e",
+   "kind": "area",
+   "text": "Min. GatPoly area (um2)",
+   "value": "Gat_e",
+   "layer": "gatpoly"
+  },
+  {
+   "rule": "Cnt.a",
+   "kind": "size",
+   "text": "Min. and max. Cont width",
+   "value": "Cnt_a",
+   "layer": "cont_sq"
+  },
+  {
+   "rule": "Cnt.b",
+   "kind": "space",
+   "text": "Min. Cont space",
+   "value": "Cnt_b",
+   "layer": "cont_sq"
+  },
+  {
+   "rule": "Cnt.c",
+   "kind": "enclosure",
+   "text": "Min. Activ enclosure of Cont",
+   "value": "Cnt_c",
+   "layer": "cont_sq",
+   "by": "activ"
+  },
+  {
+   "rule": "Cnt.d",
+   "kind": "enclosure",
+   "text": "Min. GatPoly enclosure of Cont",
+   "value": "Cnt_d",
+   "layer": "cont_sq",
+   "by": "gatpoly"
+  },
+  {
+   "rule": "Cnt.e",
+   "kind": "separation",
+   "text": "Min. Cont on GatPoly space to Activ",
+   "value": "Cnt_e",
+   "layer": "cont_on_gatpoly",
+   "to": "activ",
+   "touching": true
+  },
+  {
+   "rule": "Cnt.f",
+   "kind": "separation",
+   "text": "Min. Cont on Activ space to GatPoly",
+   "value": "Cnt_f",
+   "layer": "cont_on_activ",
+   "to": "gatpoly",
+   "touching": true
+  },
+  {
+   "rule": "Cnt.g",
+   "kind": "empty",
+   "text": "Cont must be within Activ or GatPoly",
+   "layer": "cont_nowhere"
+  },
+  {
+   "rule": "Cnt.g1",
+   "kind": "separation",
+   "text": "Min. pSD space to Cont on nSD-Activ",
+   "value": "Cnt_g1",
+   "layer": "cont_on_nactiv",
+   "to": "psd"
+  },
+  {
+   "rule": "Cnt.g2",
+   "kind": "enclosure",
+   "text": "Min. pSD overlap of Cont on pSD-Activ",
+   "value": "Cnt_g2",
+   "layer": "cont_on_pactiv",
+   "by": "psd"
+  },
+  {
+   "rule": "Cnt.h",
+   "kind": "empty",
+   "text": "Cont must be covered with Metal1",
+   "layer": "cont_sq_bare"
+  },
+  {
+   "rule": "Cnt.j",
+   "kind": "empty",
+   "text": "Cont on GatPoly over Activ is not allowed",
+   "layer": "cont_on_gate"
+  },
+  {
+   "rule": "CntB.a",
+   "kind": "width",
+   "text": "Min. and max. ContBar width",
+   "value": "CntB_a",
+   "layer": "cont_bar"
+  },
+  {
+   "rule": "CntB.a",
+   "kind": "max_width",
+   "text": "Min. and max. ContBar width",
+   "value": "CntB_a",
+   "layer": "cont"
+  },
+  {
+   "rule": "CntB.a1",
+   "kind": "area",
+   "text": "Min. ContBar length",
+   "value": 0.0544,
+   "layer": "cont_odd"
+  },
+  {
+   "rule": "CntB.b",
+   "kind": "space",
+   "text": "Min. ContBar space",
+   "value": "CntB_b",
+   "layer": "cont_odd"
+  },
+  {
+   "rule": "CntB.b2",
+   "kind": "separation",
+   "text": "Min. ContBar space to Cont",
+   "value": "CntB_b2",
+   "layer": "cont_odd",
+   "to": "cont_std",
+   "touching": true
+  },
+  {
+   "rule": "CntB.c",
+   "kind": "enclosure",
+   "text": "Min. Activ enclosure of ContBar",
+   "value": "CntB_c",
+   "layer": "cont_odd",
+   "by": "activ",
+   "outside_is_error": true
+  },
+  {
+   "rule": "CntB.d",
+   "kind": "enclosure",
+   "text": "Min. GatPoly enclosure of ContBar",
+   "value": "CntB_d",
+   "layer": "cont_odd",
+   "by": "gatpoly",
+   "outside_is_error": true
+  },
+  {
+   "rule": "CntB.e",
+   "kind": "separation",
+   "text": "Min. ContBar on GatPoly space to Activ",
+   "value": "CntB_e",
+   "layer": "bar_on_gatpoly",
+   "to": "activ",
+   "touching": true
+  },
+  {
+   "rule": "CntB.f",
+   "kind": "separation",
+   "text": "Min. ContBar on Activ space to GatPoly",
+   "value": "CntB_f",
+   "layer": "bar_on_activ",
+   "to": "gatpoly",
+   "touching": true
+  },
+  {
+   "rule": "CntB.g",
+   "kind": "empty",
+   "text": "ContBar must be within Activ or GatPoly",
+   "layer": "bar_nowhere"
+  },
+  {
+   "rule": "CntB.h",
+   "kind": "empty",
+   "text": "ContBar must be covered with Metal1",
+   "layer": "bar_bare"
+  },
+  {
+   "rule": "CntB.h1",
+   "kind": "enclosure",
+   "text": "Min. Metal1 enclosure of ContBar",
+   "value": "CntB_h1",
+   "layer": "cont_bar",
+   "by": "metal1"
+  },
+  {
+   "rule": "CntB.j",
+   "kind": "empty",
+   "text": "ContBar on GatPoly over Activ is not allowed",
+   "layer": "bar_on_gate"
+  },
+  {
+   "rule": "NW.a",
+   "kind": "width",
+   "text": "Min. NWell width",
+   "value": "NW_a",
+   "layer": "nwell"
+  },
+  {
+   "rule": "NW.b",
+   "kind": "space",
+   "text": "Min. NWell space or notch",
+   "value": "NW_b",
+   "layer": "nwell"
+  },
+  {
+   "rule": "NW.c",
+   "kind": "enclosure",
+   "text": "Min. NWell enclosure of P+Activ not inside ThickGateOx",
+   "value": "NW_c",
+   "layer": "pact_nwell",
+   "by": "nwell",
+   "outside_is_error": true
+  },
+  {
+   "rule": "NW.d",
+   "kind": "separation",
+   "text": "Min. NWell space to external N+Activ not inside ThickGateOx",
+   "value": "NW_d",
+   "layer": "nwell",
+   "to": "nact_pwell"
+  },
+  {
+   "rule": "NW.e",
+   "kind": "enclosure",
+   "text": "Min. NWell enclosure of NWell tie in N+Activ not inside ThickGateOx",
+   "value": "NW_e",
+   "layer": "nact_nwell",
+   "by": "nwell",
+   "outside_is_error": true
+  },
+  {
+   "rule": "NW.f",
+   "kind": "separation",
+   "text": "Min. NWell space to substrate tie in P+Activ not inside ThickGateOx",
+   "value": "NW_f",
+   "layer": "nwell",
+   "to": "pact_pwell"
+  },
+  {
+   "rule": "pSD.a",
+   "kind": "width",
+   "text": "Min. pSD width",
+   "value": "pSD_a",
+   "layer": "psd"
+  },
+  {
+   "rule": "pSD.b",
+   "kind": "space",
+   "text": "Min. pSD space or notch",
+   "value": "pSD_b",
+   "layer": "psd"
+  },
+  {
+   "rule": "pSD.c",
+   "kind": "enclosure",
+   "text": "Min. pSD enclosure of P+Activ in NWell",
+   "value": "pSD_c",
+   "layer": "act_nwell",
+   "by": "psd"
+  },
+  {
+   "rule": "pSD.c1",
+   "kind": "enclosure",
+   "text": "Min. pSD enclosure of P+Activ in PWell",
+   "value": "pSD_c1",
+   "layer": "ptap_full",
+   "by": "psd"
+  },
+  {
+   "rule": "pSD.d",
+   "kind": "separation",
+   "text": "Min. pSD space to unrelated N+Activ in PWell",
+   "value": "pSD_d",
+   "layer": "psd",
+   "to": "nact_pwell"
+  },
+  {
+   "rule": "pSD.d1",
+   "kind": "separation",
+   "text": "Min. pSD space to N+Activ in NWell",
+   "value": "pSD_d1",
+   "layer": "psd",
+   "to": "nact_nwell"
+  },
+  {
+   "rule": "pSD.i",
+   "kind": "enclosure",
+   "text": "Min. pSD enclosure of PFET gate not inside ThickGateOx",
+   "value": "pSD_i",
+   "layer": "pgate",
+   "by": "psd"
+  },
+  {
+   "rule": "pSD.j",
+   "kind": "separation",
+   "text": "Min. pSD space to NFET gate not inside ThickGateOx",
+   "value": "pSD_j",
+   "layer": "psd",
+   "to": "ngate"
+  },
+  {
+   "rule": "pSD.k",
+   "kind": "area",
+   "text": "Min. pSD area (um2)",
+   "value": "pSD_k",
+   "layer": "psd"
+  },
+  {
+   "rule": "pSD.l",
+   "kind": "area",
+   "text": "Min. pSD enclosed area (um2)",
+   "value": "pSD_l",
+   "layer": "psd_holes"
+  },
+  {
+   "rule": "M1.a",
+   "kind": "width",
+   "text": "Min. Metal1 width",
+   "value": "M1_a",
+   "layer": "metal1"
+  },
+  {
+   "rule": "M1.b",
+   "kind": "space",
+   "text": "Min. Metal1 space or notch",
+   "value": "M1_b",
+   "layer": "metal1_all"
+  },
+  {
+   "rule": "M1.c",
+   "kind": "empty",
+   "text": "Min. Metal1 enclosure of Cont",
+   "layer": "cont_bare"
+  },
+  {
+   "rule": "M1.d",
+   "kind": "area",
+   "text": "Min. Metal1 area (um2)",
+   "value": "M1_d",
+   "layer": "metal1"
+  },
+  {
+   "rule": "V1.a",
+   "kind": "size",
+   "text": "Min. and max. Via1 width",
+   "value": "V1_a",
+   "layer": "via1"
+  },
+  {
+   "rule": "V1.b",
+   "kind": "space",
+   "text": "Min. Via1 space",
+   "value": "V1_b",
+   "layer": "via1"
+  },
+  {
+   "rule": "V1.c",
+   "kind": "enclosure",
+   "text": "Min. Metal1 enclosure of Via1",
+   "value": "V1_c",
+   "layer": "via1",
+   "by": "metal1"
+  },
+  {
+   "rule": "M2.a",
+   "kind": "width",
+   "text": "Min. Metal2 width",
+   "value": "Mn_a",
+   "layer": "metal2"
+  },
+  {
+   "rule": "M2.b",
+   "kind": "space",
+   "text": "Min. Metal2 space or notch",
+   "value": "Mn_b",
+   "layer": "metal2_all"
+  },
+  {
+   "rule": "M2.c",
+   "kind": "enclosure",
+   "text": "Min. Metal2 enclosure of Via1",
+   "value": "Mn_c",
+   "layer": "via1",
+   "by": "metal2"
+  },
+  {
+   "rule": "M2.d",
+   "kind": "area",
+   "text": "Min. Metal2 area (um2)",
+   "value": "Mn_d",
+   "layer": "metal2"
+  },
+  {
+   "rule": "V2.a",
+   "kind": "size",
+   "text": "Min. and max. Via2 width",
+   "value": "Vn_a",
+   "layer": "via2"
+  },
+  {
+   "rule": "V2.b",
+   "kind": "space",
+   "text": "Min. Via2 space",
+   "value": "Vn_b",
+   "layer": "via2"
+  },
+  {
+   "rule": "V2.c",
+   "kind": "enclosure",
+   "text": "Min. Metal2 enclosure of Via2",
+   "value": "Vn_c",
+   "layer": "via2",
+   "by": "metal2"
+  },
+  {
+   "rule": "M3.a",
+   "kind": "width",
+   "text": "Min. Metal3 width",
+   "value": "Mn_a",
+   "layer": "metal3"
+  },
+  {
+   "rule": "M3.b",
+   "kind": "space",
+   "text": "Min. Metal3 space or notch",
+   "value": "Mn_b",
+   "layer": "metal3_all"
+  },
+  {
+   "rule": "M3.c",
+   "kind": "enclosure",
+   "text": "Min. Metal3 enclosure of Via2",
+   "value": "Mn_c",
+   "layer": "via2",
+   "by": "metal3"
+  },
+  {
+   "rule": "M3.d",
+   "kind": "area",
+   "text": "Min. Metal3 area (um2)",
+   "value": "Mn_d",
+   "layer": "metal3"
+  },
+  {
+   "rule": "V3.a",
+   "kind": "size",
+   "text": "Min. and max. Via3 width",
+   "value": "Vn_a",
+   "layer": "via3"
+  },
+  {
+   "rule": "V3.b",
+   "kind": "space",
+   "text": "Min. Via3 space",
+   "value": "Vn_b",
+   "layer": "via3"
+  },
+  {
+   "rule": "V3.c",
+   "kind": "enclosure",
+   "text": "Min. Metal3 enclosure of Via3",
+   "value": "Vn_c",
+   "layer": "via3",
+   "by": "metal3"
+  },
+  {
+   "rule": "M4.a",
+   "kind": "width",
+   "text": "Min. Metal4 width",
+   "value": "Mn_a",
+   "layer": "metal4"
+  },
+  {
+   "rule": "M4.b",
+   "kind": "space",
+   "text": "Min. Metal4 space or notch",
+   "value": "Mn_b",
+   "layer": "metal4_all"
+  },
+  {
+   "rule": "M4.c",
+   "kind": "enclosure",
+   "text": "Min. Metal4 enclosure of Via3",
+   "value": "Mn_c",
+   "layer": "via3",
+   "by": "metal4"
+  },
+  {
+   "rule": "M4.d",
+   "kind": "area",
+   "text": "Min. Metal4 area (um2)",
+   "value": "Mn_d",
+   "layer": "metal4"
+  },
+  {
+   "rule": "V4.a",
+   "kind": "size",
+   "text": "Min. and max. Via4 width",
+   "value": "Vn_a",
+   "layer": "via4"
+  },
+  {
+   "rule": "V4.b",
+   "kind": "space",
+   "text": "Min. Via4 space",
+   "value": "Vn_b",
+   "layer": "via4"
+  },
+  {
+   "rule": "V4.c",
+   "kind": "enclosure",
+   "text": "Min. Metal4 enclosure of Via4",
+   "value": "Vn_c",
+   "layer": "via4",
+   "by": "metal4"
+  },
+  {
+   "rule": "M5.a",
+   "kind": "width",
+   "text": "Min. Metal5 width",
+   "value": "Mn_a",
+   "layer": "metal5"
+  },
+  {
+   "rule": "M5.b",
+   "kind": "space",
+   "text": "Min. Metal5 space or notch",
+   "value": "Mn_b",
+   "layer": "metal5_all"
+  },
+  {
+   "rule": "M5.c",
+   "kind": "enclosure",
+   "text": "Min. Metal5 enclosure of Via4",
+   "value": "Mn_c",
+   "layer": "via4",
+   "by": "metal5"
+  },
+  {
+   "rule": "M5.d",
+   "kind": "area",
+   "text": "Min. Metal5 area (um2)",
+   "value": "Mn_d",
+   "layer": "metal5"
+  }
+ ]
+}

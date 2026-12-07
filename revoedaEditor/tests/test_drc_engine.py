@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: MPL-2.0
+#
+# RevoEDA
+# Copyright (c) 2026 carrierprincess
+
+"""Design rule engine: measurements and the bundled IHP SG13G2 rule table."""
+
+from pathlib import Path
+
+import gdstk
+
+import revoedaEditor.common.drcEngine as drc
+
+KIT = Path(drc.__file__).resolve().parents[2] / "ihp_pdk"
+
+
+def rect(x0, y0, x1, y1):
+    return gdstk.rectangle((x0, y0), (x1, y1))
+
+
+def test_width_measures_the_narrow_side():
+    region = drc.Region([rect(0, 0, 130, 1000)])
+    pairs = drc.edgePairs(region, region, 160, "width")
+    assert [round(p[2]) for p in pairs] == [130]
+    assert drc.edgePairs(region, region, 130, "width") == []
+
+
+def test_space_between_two_shapes_and_inside_a_notch():
+    apart = drc.Region([rect(0, 0, 500, 500), rect(600, 0, 1100, 500)])
+    assert [round(p[2]) for p in drc.edgePairs(apart, apart, 180, "space")] == [100]
+    notch = drc.Region([rect(0, 0, 1000, 300), rect(0, 300, 400, 900), rect(500, 300, 1000, 900)])
+    assert [round(p[2]) for p in drc.edgePairs(notch, notch, 180, "space")] == [100]
+
+
+def test_corner_to_corner_space_is_measured_diagonally():
+    # 150 apart in x and in y: 212 along the diagonal, which clears 180.
+    region = drc.Region([rect(0, 0, 500, 500), rect(650, 650, 1150, 1150)])
+    assert drc.edgePairs(region, region, 180, "space") == []
+    close = drc.Region([rect(0, 0, 500, 500), rect(600, 600, 1100, 1100)])
+    distances = {round(p[2]) for p in drc.edgePairs(close, close, 180, "space")}
+    assert distances == {141}
+
+
+def test_touching_shapes_merge_and_do_not_report_space():
+    region = drc.Region([rect(0, 0, 500, 500), rect(500, 0, 900, 500)])
+    assert len(region) == 1
+    assert drc.edgePairs(region, region, 180, "space") == []
+
+
+def test_ring_reports_its_wall_not_the_seam_to_its_hole():
+    ring = drc.Region([rect(0, 0, 3000, 3000)]) - drc.Region([rect(300, 300, 2700, 2700)])
+    assert drc.edgePairs(ring, ring, 300, "width") == []
+    assert len(drc.edgePairs(ring, ring, 310, "width")) == 4
+    assert round(abs(ring.holes().polys[0].area())) == 2400 * 2400
+
+
+def test_enclosure_flags_the_short_side_only():
+    inner = drc.Region([rect(100, 30, 260, 190)])
+    outer = drc.Region([rect(0, 0, 1000, 220)])
+    found = sorted(round(p[2]) for p in drc.edgePairs(inner, outer, 70, "enclosure"))
+    assert found == [30, 30]
+    flush = drc.Region([rect(0, 30, 160, 190)])
+    assert 0 in [round(p[2]) for p in drc.edgePairs(flush, outer, 70, "enclosure")]
+
+
+def test_shape_in_between_shields_a_pair():
+    region = drc.Region([rect(0, 0, 100, 1000), rect(120, 0, 220, 1000), rect(240, 0, 340, 1000)])
+    distances = sorted(round(p[2]) for p in drc.edgePairs(region, region, 400, "space"))
+    assert distances == [20, 20]
+
+
+def _table():
+    return drc.loadRuleTable(KIT / "rules" / "drc_checks.json")
+
+
+def test_bundled_table_loads_and_names_its_values():
+    table = _table()
+    rules = {check["rule"] for check in table["checks"]}
+    assert {"Act.a", "Gat.c", "Cnt.c", "M1.a", "M1.b", "NW.a", "pSD.c", "V1.a", "M5.b"} <= rules
+    for check in table["checks"]:
+        if isinstance(check.get("value"), str):
+            assert check["value"] in table["_values"], check
+        for key in ("layer", "to", "by"):
+            if key in check:
+                assert check[key] in table["layers"] or any(
+                    check[key] == d[0] for d in table["derived"]), check
+
+
+def _rules(shapes):
+    violations, checked = drc.runTable(_table(), shapes)
+    assert len(checked) >= 60
+    return sorted({v.rule for v in violations})
+
+
+def test_bundled_table_on_metal_shapes():
+    assert _rules({"Metal1.drawing": [rect(0, 0, 160, 600), rect(340, 0, 500, 600)]}) == []
+    assert _rules({"Metal1.drawing": [rect(0, 0, 150, 700), rect(340, 0, 500, 600)]}) == ["M1.a"]
+    assert _rules({"Metal1.drawing": [rect(0, 0, 160, 600), rect(330, 0, 490, 600)]}) == ["M1.b"]
+    assert _rules({"Metal1.drawing": [rect(0, 0, 160, 500)]}) == ["M1.d"]
+
+
+def test_bundled_table_on_contacts():
+    activ = [rect(0, 0, 1000, 300)]
+    metal = [rect(0, 0, 1000, 300)]
+    good = {"Activ.drawing": activ, "Metal1.drawing": metal,
+            "Cont.drawing": [rect(100, 70, 260, 230)]}
+    assert _rules(good) == []
+    assert _rules(dict(good, **{"Cont.drawing": [rect(100, 40, 260, 200)]})) == ["Cnt.c"]
+    oversized = _rules(dict(good, **{"Cont.drawing": [rect(100, 70, 280, 250)]}))
+    assert {"Cnt.a", "CntB.a"} <= set(oversized)
+    bare = dict(good, **{"Metal1.drawing": [rect(400, 0, 1000, 300)]})
+    assert _rules(bare) == ["Cnt.h", "M1.c"]
+    lost = dict(good, **{"Cont.drawing": [rect(100, 70, 260, 230), rect(100, 1000, 260, 1160)],
+                         "Metal1.drawing": metal + [rect(0, 900, 600, 1300)]})
+    assert _rules(lost) == ["Cnt.g"]
+
+
+def test_enclosure_ignores_an_edge_lying_on_the_outer_boundary():
+    # H-shaped inner region whose notch walls coincide with the outer strip's sides.
+    inner = drc.Region([rect(0, 0, 300, 300), rect(430, 0, 730, 300), rect(0, 75, 730, 225)])
+    outer = drc.Region([rect(300, -105, 430, 405)])
+    assert drc.edgePairs(inner, outer, 180, "enclosure") == []
+    crossing = drc.Region([rect(0, 0, 730, 300)])
+    short = drc.Region([rect(300, -105, 430, 405)])
+    assert sorted(round(p[2]) for p in drc.edgePairs(crossing, short, 180, "enclosure")) == [105, 105]
+
+
+def test_abutting_regions_count_as_zero_space_only_when_asked():
+    bar = drc.Region([rect(70, 0, 340, 160)])
+    strip = drc.Region([rect(340, -200, 470, 400)])
+    assert drc.edgePairs(bar, strip, 110, "space") == []
+    assert [round(p[2]) for p in drc.edgePairs(bar, strip, 110, "space", touching=True)] == [0]
