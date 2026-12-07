@@ -26,6 +26,8 @@ import math
 import re
 import shutil
 import sys
+
+import shiboken6
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -2346,11 +2348,21 @@ class SimMainWindow(QMainWindow):
     # Plotter, Calculator, Log & Back-Annotation Hooks
     # ------------------------------------------------------------------
 
+    def _livePlotWindow(self) -> revplot.WaveformPlotWindow | None:
+        """The waveform window, or None once the user has closed it.
+
+        Closing the window in the workspace deletes it, which leaves this
+        reference pointing at a dead object.
+        """
+        if self.plotWindow is not None and not shiboken6.isValid(self.plotWindow):
+            self.plotWindow = None
+        return self.plotWindow
+
     def openWaveformPlotter(self,
                             initialExpressions: list[str] | None = None) -> revplot.WaveformPlotWindow | None:
         if self.lastDataset is None:
             return None
-        if self.plotWindow is None:
+        if self._livePlotWindow() is None:
             self.plotWindow = revplot.WaveformPlotWindow(parent=None)
         self.plotWindow.setDataset(self.lastDataset, initialExpressions=initialExpressions)
         host = getattr(self.appMainW, "registerWorkspaceWindow", None)
@@ -2383,7 +2395,7 @@ class SimMainWindow(QMainWindow):
 
     def openSignalCalculator(self) -> None:
         ds = self.lastDataset or revplot.SimulationDataset()
-        dlg = revplot.SignalCalculatorDialog(ds, plotWindow=self.plotWindow, parent=self)
+        dlg = revplot.SignalCalculatorDialog(ds, plotWindow=self._livePlotWindow(), parent=self)
         dlg.exec()
 
     def showSimulationLog(self) -> None:
