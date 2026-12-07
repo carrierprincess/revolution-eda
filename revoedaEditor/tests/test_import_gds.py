@@ -368,3 +368,72 @@ def test_import_places_turned_and_mirrored_cells_about_their_own_origin(tmp_path
     assert all(tuple(item["top"]) == (0, 0) for item in instances)
     assert [item["ang"] for item in instances] == [180.0, 180.0]
     assert [tuple(item["fl"]) for item in instances] == [(1, 1), (1, -1)]
+
+
+def test_import_places_every_copy_of_an_arrayed_reference(tmp_path: Path):
+    parent = _make_parent(tmp_path)
+    import_lib = _make_import_lib(tmp_path)
+
+    lib = gdstk.Library(unit=1e-6, precision=1e-9)
+    leaf = lib.new_cell("leaf")
+    leaf.add(gdstk.rectangle((0, 0), (1, 1), layer=1, datatype=0))
+    top = lib.new_cell("arrayed")
+    top.add(gdstk.Reference(leaf, (10, 20), columns=3, rows=2, spacing=(4, 5)))
+    gds_path = tmp_path / "arrayed.gds"
+    lib.write_gds(str(gds_path))
+
+    gdsImporter(parent, gds_path, import_lib).importGDS()
+
+    data = json.loads((import_lib.libraryPath / "arrayed" / "layout.json").read_text())
+    instances = [item for item in data if item.get("type") == "Inst"]
+    assert sorted(tuple(item["loc"]) for item in instances) == [
+        (10000, 20000), (10000, 25000), (14000, 20000), (14000, 25000),
+        (18000, 20000), (18000, 25000)]
+    assert len({item["nam"] for item in instances}) == 6
+
+
+def test_import_gives_cells_names_a_folder_can_take(tmp_path: Path):
+    """A cell named with a path separator still lands inside the library, once."""
+    parent = _make_parent(tmp_path)
+    import_lib = _make_import_lib(tmp_path)
+
+    lib = gdstk.Library(unit=1e-6, precision=1e-9)
+    slashed = lib.new_cell("cells/res_a")
+    slashed.add(gdstk.rectangle((0, 0), (1, 1), layer=1, datatype=0))
+    plain = lib.new_cell("cells_res_a")
+    plain.add(gdstk.rectangle((0, 0), (2, 2), layer=1, datatype=0))
+    climbing = lib.new_cell("../outside")
+    climbing.add(gdstk.rectangle((0, 0), (3, 3), layer=1, datatype=0))
+    top = lib.new_cell("holder")
+    top.add(gdstk.Reference(slashed, (0, 0)), gdstk.Reference(slashed, (5, 0)),
+            gdstk.Reference(plain, (10, 0)), gdstk.Reference(climbing, (20, 0)))
+    gds_path = tmp_path / "names.gds"
+    lib.write_gds(str(gds_path))
+
+    gdsImporter(parent, gds_path, import_lib).importGDS()
+
+    folders = sorted(p.name for p in import_lib.libraryPath.iterdir() if p.is_dir())
+    assert len(folders) == 4 and "holder" in folders
+    assert not (import_lib.libraryPath.parent / "outside").exists()
+    data = json.loads((import_lib.libraryPath / "holder" / "layout.json").read_text())
+    placed = [item["cell"] for item in data if item.get("type") == "Inst"]
+    assert placed[0] == placed[1] and len(set(placed)) == 3
+    assert all((import_lib.libraryPath / name / "layout.json").is_file() for name in set(placed))
+
+
+def test_import_keeps_the_height_of_text(tmp_path: Path):
+    parent = _make_parent(tmp_path)
+    import_lib = _make_import_lib(tmp_path)
+
+    lib = gdstk.Library(unit=1e-6, precision=1e-9)
+    top = lib.new_cell("texts")
+    top.add(gdstk.Label("big", (0, 0), layer=1, texttype=0, magnification=0.25),
+            gdstk.Label("unsized", (5, 0), layer=1, texttype=0))
+    gds_path = tmp_path / "texts.gds"
+    lib.write_gds(str(gds_path))
+
+    importer = gdsImporter(parent, gds_path, import_lib)
+
+    heights = {label.text: importer._labelHeight(label) for label in lib["texts"].labels}
+    assert heights["big"] == "25"
+    assert float(heights["unsized"]) > 0

@@ -2375,7 +2375,8 @@ class layoutLabel(layoutShape):
         center = self.boundingRect().center()
         onScreen = self._rect.height() * abs(world.determinant()) ** 0.5
         passive = getattr(self.scene(), "passiveRender", False)  # overview and magnifier draw text as it is
-        if not passive and self.LEGIBLE_FROM <= onScreen < self.LEGIBLE_PIXELS:
+        ownLabel = self.parentItem() is None  # names inside placed cells would bury the layout
+        if ownLabel and not passive and self.LEGIBLE_FROM <= onScreen < self.LEGIBLE_PIXELS:
             # Too small to read but not yet a speck: draw it at a readable
             # size about its own center, so pin names show while the pins do.
             grow = self.LEGIBLE_PIXELS / onScreen

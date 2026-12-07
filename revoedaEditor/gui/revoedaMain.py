@@ -60,6 +60,8 @@ from PySide6.QtWidgets import (
 
 import revoedaEditor.backend.bindkeys as bkeys
 import revoedaEditor.backend.kits as kits
+import revoedaEditor.backend.tinyTapeoutFetch as ttf
+import revoedaEditor.gui.tinyTapeoutImport as tti
 import revoedaEditor.backend.dataDefinitions as ddef
 import revoedaEditor.backend.editFunctions as edf
 import revoedaEditor.backend.libraryMethods as libm
@@ -457,6 +459,11 @@ class MainWindow(QMainWindow):
                 action = self.examplesMenu.addAction(f"Inverter on {kit.title}")
                 action.setToolTip(kit.technology or kit.title)
                 action.triggered.connect(partial(self.openExampleClick, kit))
+        self._tinyTapeoutKit = ttf.tileKit()
+        if self._tinyTapeoutKit is not None:
+            action = self.menuFile.addAction("Import Tiny Tapeout Project...")
+            action.setToolTip("Fetch a published Tiny Tapeout project from GitHub into a new project")
+            action.triggered.connect(self.importTinyTapeoutClick)
         self.menuFile.addSeparator()
         self.menuFile.addAction(self.exitAction)
         self.menuTools.addAction(self.libraryBrowserAction)
@@ -690,6 +697,14 @@ class MainWindow(QMainWindow):
     def newProjectClick(self):
         """File → New Project: pick a name, a folder and a kit; restarts into it."""
         dialog = newProjectDialog(self, kits.availableKits(), Path.home() / "revoeda_projects")
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.project is not None:
+            self.projectManager.switch_project(dialog.project)
+
+    def importTinyTapeoutClick(self):
+        """File → Import Tiny Tapeout Project: fetch it, then restart into the new project,
+        which imports the layout as it opens."""
+        dialog = tti.importProjectDialog(self, self._tinyTapeoutKit,
+                                         Path.home() / "revoeda_projects")
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.project is not None:
             self.projectManager.switch_project(dialog.project)
 
@@ -1884,6 +1899,8 @@ class MainWindow(QMainWindow):
             self._savedSessionItems = items.get("openCellviews", [])
             if self._savedSessionItems:
                 QTimer.singleShot(0, self._restorePendingSession)
+            if ttf.pending(self.runPath) is not None:
+                QTimer.singleShot(0, lambda: tti.finishImport(self))
 
         except (json.JSONDecodeError, IOError) as e:
             self.logger.error(f"Error loading configuration: {e}")

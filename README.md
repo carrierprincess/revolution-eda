@@ -84,7 +84,7 @@ out, check it, extract it and simulate it in one window. It is written in Python
 | Parasitic extraction | Built in: wiring capacitance and resistance, written as a post-layout netlist. |
 | Simulation | ngspice from a testbench, before or after layout, per process corner. Waveform viewer included. |
 | GDS import and export | Working. Shapes on layers the kit lacks are skipped on import and listed. |
-| Tiny Tapeout | SKY130 analog tiles: start from the tile template, write the project folder. A [ring oscillator tile](https://github.com/carrierprincess/tt-revoeda-ring5) made this way passes Tiny Tapeout's precheck. |
+| Tiny Tapeout | SKY130 analog tiles: start from the tile template or import a published project from GitHub, then write the project folder. A [ring oscillator tile](https://github.com/carrierprincess/tt-revoeda-ring5) made this way passes Tiny Tapeout's precheck. |
 | Portable builds | Scripts exist for Linux and Windows. The current build is untested on Windows. |
 
 The checks need no external layout tool.

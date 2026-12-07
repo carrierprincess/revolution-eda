@@ -5,6 +5,7 @@
 
 import json
 import math
+import re
 import pathlib
 from itertools import chain
 
@@ -58,6 +59,7 @@ class gdsImporter:
         self._snapGrid = round(float(fabproc.snapGrid) * float(fabproc.dbu))
         self._processedCells: set[str] = set()
         self._instanceCounters: dict[str, int] = {}
+        self._safeNames: dict[str, str] = {}
         # Merge mode: when a cell with the same name already exists in the
         # target library, append the imported shapes to its layout view
         # instead of creating a fresh cell. Instance names get re-offset so
@@ -76,8 +78,25 @@ class gdsImporter:
             self.skippedLayers.add((gdsLayer, datatype))
         return found
 
+    def _safeCellName(self, gdsName: str) -> str:
+        """The library cell name for a GDS cell. A cell becomes a folder, so a
+        name with a path separator or other character a folder cannot take is
+        rewritten, the same way every time and never onto another cell's name."""
+        known = self._safeNames.get(gdsName)
+        if known is not None:
+            return known
+        safe = re.sub(r"[^A-Za-z0-9_.$+\-\[\]]", "_", gdsName).lstrip(".") or "cell"
+        taken = set(self._safeNames.values())
+        candidate, count = safe, 1
+        while candidate in taken:
+            count += 1
+            candidate = f"{safe}_{count}"
+        self._safeNames[gdsName] = candidate
+        return candidate
+
     def _cellItemFor(self, cellName: str):
         """Reuse the existing cell item in merge mode; otherwise create one."""
+        cellName = self._safeCellName(cellName)
         if self.mergeMode:
             existing = libm.getCellItem(self._libItem, cellName)
             if existing is not None:
@@ -260,25 +279,33 @@ class gdsImporter:
                     ref.cell, self._viewItemFor(cellItem)
                 )
 
-            counter = self._instanceCounters.get(ref.cell_name, 0) + 1
-            self._instanceCounters[ref.cell_name] = counter
+            # An arrayed reference is one record in the file and many
+            # placements on the mask: place every one.
+            repetition = ref.repetition
+            offsets = (repetition.get_offsets()
+                       if repetition is not None and repetition.size > 1
+                       else ((0.0, 0.0),))
+            for offset in offsets:
+                counter = self._instanceCounters.get(ref.cell_name, 0) + 1
+                self._instanceCounters[ref.cell_name] = counter
 
-            layoutInstance = lshp.layoutInstance([])
-            layoutInstance.libraryName = cellItem.parent().libraryName
-            layoutInstance.cellName = cellItem.cellName
-            layoutInstance.viewName = viewItem.viewName
-            layoutInstance.counter = counter
-            layoutInstance.instanceName = f"I{counter}"
-            origin = self._scenePoint(ref.origin)
-            angle = math.degrees(ref.rotation or 0.0)
-            layoutInstance.setPos(origin)
-            # the pivot is the cell's own origin, which sits at the instance position
-            layoutInstance.setTransformOriginPoint(QPointF(0, 0))
-            layoutInstance.angle = angle
-            # gdstk mirrors about the reference's x axis before turning it; an
-            # instance with no shapes of its own yet is mirrored about its origin too.
-            layoutInstance.flipTuple = (1, -1) if ref.x_reflection else (1, 1)
-            yield layoutInstance
+                layoutInstance = lshp.layoutInstance([])
+                layoutInstance.libraryName = cellItem.parent().libraryName
+                layoutInstance.cellName = cellItem.cellName
+                layoutInstance.viewName = viewItem.viewName
+                layoutInstance.counter = counter
+                layoutInstance.instanceName = f"I{counter}"
+                origin = self._scenePoint(
+                    (ref.origin[0] + offset[0], ref.origin[1] + offset[1]))
+                angle = math.degrees(ref.rotation or 0.0)
+                layoutInstance.setPos(origin)
+                # the pivot is the cell's own origin, which sits at the instance position
+                layoutInstance.setTransformOriginPoint(QPointF(0, 0))
+                layoutInstance.angle = angle
+                # gdstk mirrors about the reference's x axis before turning it; an
+                # instance with no shapes of its own yet is mirrored about its origin too.
+                layoutInstance.flipTuple = (1, -1) if ref.x_reflection else (1, 1)
+                yield layoutInstance
 
         # Process polygons
         for polygon in cell.polygons:
