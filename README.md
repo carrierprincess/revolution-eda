@@ -78,7 +78,7 @@ out, check it, extract it and simulate it in one window. It is written in Python
 | Area | State |
 | --- | --- |
 | Schematic and symbol editors | Working. |
-| Layout editor | Working, with parametric cells and layout generated from the schematic. |
+| Layout editor | Working, with parametric cells. Devices are created from the schematic and kept in step with it, with flylines and cross-probing; placing and wiring them is done by hand. |
 | Design rule check | Built in; rules come from a table in the kit. |
 | Layout versus schematic | Built in, for transistors, resistors and capacitors. Mismatches are listed and highlighted. |
 | Parasitic extraction | Built in: wiring capacitance and resistance, written as a post-layout netlist. |

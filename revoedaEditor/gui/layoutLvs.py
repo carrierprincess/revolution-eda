@@ -14,6 +14,7 @@ zooms to it in the layout.
 
 from __future__ import annotations
 
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -31,6 +32,9 @@ from revoedaEditor.backend.pdkLoader import _get_pdk_path
 
 TABLE_FILE = Path("rules") / "lvs_extract.json"
 _HIGHLIGHT = QColor("#f0c000")
+
+
+_INCLUDE = re.compile(r'\s*\.inc(?:lude)?\s+"?([^"\s]+)"?\s*$', re.I)
 
 
 def extractTablePath() -> Path | None:
@@ -112,11 +116,25 @@ def cellNetlistText(editor) -> str | None:
     return None
 
 
+def withIncludes(text: str, depth: int = 0) -> str:
+    """A netlist with the files its include lines name written out in place,
+    so cells that come as netlist files are compared down to their devices."""
+    out = []
+    for line in text.splitlines():
+        match = _INCLUDE.match(line)
+        path = Path(match.group(1)) if match else None
+        if path is None or depth >= 8 or not path.is_file():
+            out.append(line)
+            continue
+        out.append(withIncludes(path.read_text(encoding="utf-8", errors="replace"), depth + 1))
+    return "\n".join(out)
+
+
 def schematicNetlistText(schematicEditor) -> str:
     from revoedaEditor.netlisting.xyceNetlist import xyceNetlist
     path = Path(tempfile.mkdtemp(prefix="revoeda_lvs_")) / f"{schematicEditor.cellName}.cir"
     xyceNetlist(schematicEditor, path, False, False).writeNetlist()
-    return path.read_text(encoding="utf-8", errors="replace")
+    return withIncludes(path.read_text(encoding="utf-8", errors="replace"))
 
 
 def compareEditor(editor) -> tuple[lvs.Comparison, float]:

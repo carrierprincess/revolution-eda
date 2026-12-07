@@ -141,3 +141,18 @@ def test_sky130_kit_names_its_standard_cell_library():
     assert kit.standardCells["library"] == "sky130_fd_sc_hd"
     assert "{family}" in kit.standardCells["source"] and "{cell}" in kit.standardCells["source"]
     assert all(not k.standardCells for k in kits.availableKits() if k.path.name != "sky130_pdk")
+
+
+def test_included_netlist_files_are_read_into_the_reference(tmp_path):
+    import revoedaEditor.gui.layoutLvs as llvs
+
+    inner = tmp_path / "inner.spice"
+    inner.write_text(SPICE)
+    outer = tmp_path / "outer.spice"
+    outer.write_text(f'.include {inner}\n')
+    text = llvs.withIncludes(
+        f'X1 a 0 0 v v y lib_sc__inv_1\n.INC "{outer}"\n.inc "{tmp_path / "missing.spice"}"\n')
+
+    assert ".subckt lib_sc__inv_1" in text and "missing.spice" in text
+    netlist = lvs.parseNetlist(text, {"nfet": "mos", "pfet": "mos"}, 1e-6)
+    assert len(netlist.devices) == 2 and not netlist.problems
