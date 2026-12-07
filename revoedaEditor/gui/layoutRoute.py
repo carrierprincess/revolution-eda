@@ -218,15 +218,11 @@ def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | Non
         out.violations = []
     after = conn.analyzeLayoutItems(
         [item for item in scene.items() if item.parentItem() is None], touchTolerance=1.0)[0]
-    endItems = {member.item for member in list(endGroup.shapes) + list(endGroup.vias)
-                if member.item is not None}
-    startItems = {member.item for member in list(startGroup.shapes) + list(startGroup.vias)
-                  if member.item is not None}
-    for group in after:
-        held = {member.item for member in list(group.shapes) + list(group.vias)}
-        if held & startItems:
-            out.joined = bool(held & endItems)
-            break
+    # the two ends are looked up again by place: a cell's shapes all carry
+    # the cell as their item, so items cannot tell its nets apart
+    startAfter = _groupAt([], after, order, first.x(), first.y(), layers[startLayer].name)[0]
+    endAfter = _groupAt([], after, order, second.x(), second.y(), layers[_endLayer].name)[0]
+    out.joined = startAfter is not None and startAfter is endAfter
     out.ok = out.joined and not out.violations
     if not out.joined:
         out.message = "Route drawn, but the two ends do not trace as one net"
@@ -247,7 +243,8 @@ def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | Non
 class Summary:
     routed: int = 0
     failed: list = field(default_factory=list)   # (net name, why)
-    skipped: list = field(default_factory=list)  # supply nets, left for wide metal
+    skipped: list = field(default_factory=list)  # global nets, left alone
+    supplies: list = field(default_factory=list)  # supply nets joined by a narrow wire
     done: list = field(default_factory=list)     # nets that needed nothing
     message: str = ""
 
@@ -274,8 +271,8 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
     Each net's pins are found on the layout; while they lie on more than one
     piece of metal, the nearest two pieces are joined with ``routeBetween``.
     Shorter nets go first. A route that breaks a rule or does not join its
-    ends is taken back and the net reported. Supply nets are left alone: they
-    want wide metal, not a signal wire.
+    ends is taken back and the net reported. Supply nets go last, and get the
+    same narrow wire as a signal: enough to connect them, not to carry current.
     """
     summary = Summary()
     nets = scene.schematicNetPins()
@@ -290,9 +287,24 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
         return (max(p.x() for p in points) - min(p.x() for p in points)
                 + max(p.y() for p in points) - min(p.y() for p in points))
 
-    for net, pins in sorted(nets.items(), key=lambda entry: span(entry[1])):
-        pins = [pin for pin in pins if _anchor(pin)[1] in order]
-        if net in supplies or net.endswith("!"):
+    def reach(pin):
+        """Where to route to for a pin: itself, or for a pin below the wire
+        layers (a gate) the metal its contact brings it up to."""
+        point, layer = _anchor(pin)
+        if layer in order:
+            return point, layer
+        group = scene.groupOfPin(pin)
+        for shape in (group.shapes if group is not None else ()):
+            if shape.layer_name in order:
+                box = _box(shape.footprint)
+                return QPoint(round((box[0] + box[2]) / 2), round((box[1] + box[3]) / 2)), \
+                    shape.layer_name
+        return point, ""
+
+    for net, pins in sorted(nets.items(),
+                            key=lambda entry: (entry[0] in supplies, span(entry[1]))):
+        pins = [pin for pin in pins if reach(pin)[1] in order]
+        if net.endswith("!"):
             summary.skipped.append(net)
             continue
         joined, failed = 0, False
@@ -305,13 +317,13 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
             if len(islands) < 2:
                 break
             first, *others = islands.values()
-            start, startLayer = _anchor(first)
+            start, startLayer = reach(first)
 
             def away(pin, start=start):
-                point = _anchor(pin)[0]
+                point = reach(pin)[0]
                 return abs(point.x() - start.x()) + abs(point.y() - start.y())
 
-            end, endLayer = _anchor(min(others, key=away))
+            end, endLayer = reach(min(others, key=away))
             outcome = routeBetween(scene, start, end, options, startLayer, endLayer)
             if not outcome.ok:
                 if outcome.items:
@@ -321,13 +333,18 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
                 break
             joined += 1
         summary.routed += joined
+        if joined and net in supplies:
+            summary.supplies.append(net)
         if not joined and not failed:
             summary.done.append(net)
     parts = [f"Route All: {summary.routed} connection(s) routed"]
     if summary.failed:
         parts.append(f"{len(summary.failed)} net(s) not routed: "
                      + ", ".join(name for name, _why in summary.failed))
+    if summary.supplies:
+        parts.append("supplies joined with signal-width wire: "
+                     + ", ".join(sorted(summary.supplies)))
     if summary.skipped:
-        parts.append("supplies left for you: " + ", ".join(sorted(summary.skipped)))
+        parts.append("left alone: " + ", ".join(sorted(summary.skipped)))
     summary.message = "; ".join(parts)
     return summary

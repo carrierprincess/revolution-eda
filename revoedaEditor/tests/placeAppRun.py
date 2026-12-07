@@ -8,7 +8,9 @@
 Run as ``python placeAppRun.py`` with ``HOME`` pointing at an empty folder.
 Writes a made-up buffer cell and tap cell into the SKY130 example project,
 with a schematic of three buffers in a chain and an empty layout, then runs
-Create > Place Row From Schematic twice and Route All From Schematic once.
+Create > Place From Schematic twice and Route All From Schematic once. Then
+does the same from the schematics of the example's inverter and NAND gate,
+which are made of the kit's transistors.
 """
 
 import json
@@ -146,5 +148,36 @@ scene.rebuildFlylines()
 result.update(routed=routed.routed, failed=routed.failed, routeMessage=routed.message,
               violations=sorted({v.rule for v in violations}),
               flylinesAfter=len(scene._flylines))
+
+# transistors: the example's own schematics, each on an empty layout
+import shutil  # noqa: E402
+
+result["gates"] = {}
+for source in ("inv", "nand2"):
+    name = source + "_auto"
+    (work / name).mkdir(exist_ok=True)
+    shutil.copy(work / source / "schematic.json", work / name / "schematic.json")
+    (work / name / "layout.json").write_text(json.dumps(HEAD))
+libView.reworkDesignLibrariesView(libView.libraryModel.libraryDict)
+pump(1)
+for source in ("inv", "nand2"):
+    name = source + "_auto"
+    cellItem = libm.getCellItem(libm.getLibItem(libView.libraryModel, "work"), name)
+    libView.openView(libm.getViewItem(cellItem, "layout"))
+    pump(2)
+    gate = window.openViews.get(ddef.viewNameTuple("work", name, "layout"))
+    placed = gate.placeRowClick(False)
+    pump(0.5)
+    afterPlace, _checked, _seconds = ldrc.checkScene(gate.centralW.scene)
+    wired = gate.routeAllClick(False)
+    pump(0.5)
+    afterRoute, _checked, _seconds = ldrc.checkScene(gate.centralW.scene)
+    gate.layoutVersusSchematicAction.trigger()
+    pump(2)
+    result["gates"][source] = {
+        "devices": placed.devices, "strips": placed.strips, "gates": placed.gates,
+        "pins": sorted(placed.pins), "placedHits": sorted({v.rule for v in afterPlace}),
+        "routed": wired.routed, "failed": wired.failed,
+        "hits": sorted({v.rule for v in afterRoute}), "lvs": gate._lvsPanel.summary.text()}
 print("RESULT " + json.dumps(result), flush=True)
 os._exit(0)

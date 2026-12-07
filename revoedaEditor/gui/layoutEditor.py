@@ -134,14 +134,14 @@ class layoutEditor(edw.editorWindow):
         self.routeWireAction.setToolTip(
             "Click metal to start from, then the net to reach: the wire is routed "
             "around other nets")
-        self.placeRowAction = QAction("Place Row From Schematic", self)
+        self.placeRowAction = QAction("Place From Schematic", self)
         self.placeRowAction.setToolTip(
-            "Create the schematic's cells, put connected ones side by side in "
-            "one row, and add well taps and pins")
+            "Create what the schematic holds and place it: standard cells in "
+            "abutted rows, transistors in a row per polarity, with taps and pins")
         self.routeAllAction = QAction("Route All From Schematic", self)
         self.routeAllAction.setToolTip(
-            "Route every net the schematic connects and the layout has not; "
-            "supply nets are left alone")
+            "Route every net the schematic connects and the layout has not, "
+            "the supplies last")
         self.highlightNetAction = QAction("Highlight Net", self)
         self.highlightNetAction.setToolTip(
             "Click a shape, pin, or label to highlight its whole net")
@@ -375,12 +375,12 @@ class layoutEditor(edw.editorWindow):
         self.messageLine.setText(scene.messages["routeWire"])
 
     def placeRowClick(self, s, settings=None):
-        """Place the schematic's cells in a row and say what was done."""
+        """Place what the schematic holds and say what was done."""
         from revoedaEditor.gui import layoutPlace
         scene = self.centralW.scene
         summary = layoutPlace.placeRow(scene, settings)
         self.messageLine.setText(summary.message)
-        if summary.placed:
+        if summary.placed or summary.devices or summary.others:
             scene.rebuildFlylines()
             self.fitToWindow()
         return summary

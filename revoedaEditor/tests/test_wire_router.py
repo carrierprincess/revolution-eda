@@ -119,3 +119,36 @@ def test_a_via_on_the_nets_own_metal_needs_only_its_pad():
     assert result.ok and [name for name, _x, _y in result.vias] == ["v2"]
     assert result.landings == []
     assert not wr.route(layers, vias, foreign, {"m2": [pin]}, (0, 0, "m2"), target).ok
+
+
+def test_stacked_vias_get_metal_on_the_layer_between_them():
+    # the middle layer is blocked everywhere but over the start: up twice in one place
+    layers = [wr.Layer("m1", 140, 140), wr.Layer("m2", 140, 140), wr.Layer("m3", 300, 300)]
+    vias = [wr.Via("v1", 150, 260, 260), wr.Via("v2", 200, 300, 400)]
+    foreign = {"m1": [(1000, -3000, 1200, 3000)], "m2": [(600, -3000, 800, 3000)]}
+    target = {"m3": [(4000, -200, 5000, 200)]}
+    result = wr.route(layers, vias, foreign, {"m1": [(-200, -200, 200, 200)]}, (0, 0, "m1"), target)
+    assert result.ok
+    names = [name for name, _x, _y in result.vias]
+    assert names[:2] == ["v1", "v2"] and result.vias[0][1:] == result.vias[1][1:]
+    x, y = result.vias[0][1:]
+    assert any(name == "m2" and x1 < x < x2 and y1 < y < y2
+               for name, x1, y1, x2, y2 in result.landings)
+
+
+def test_a_wire_does_not_run_beside_its_own_metal_closer_than_the_spacing():
+    # straight down from the pin is blocked, so the wire steps aside first: it
+    # must step far enough that no notch is left between it and the pin
+    layers = [wr.Layer("m1", 170, 170)]
+    pin = (185, 135, 355, 805)
+    foreign = {"m1": [(325, -340, 655, -170)]}
+    target = {"m1": [(165, -890, 575, -720)]}
+    own = {"m1": [pin, target["m1"][0]]}
+    result = wr.route(layers, [], foreign, own, (270, 470, "m1"), target)
+    assert result.ok
+    for _name, x1, y1, x2, y2, width in result.segments:
+        if x1 == x2:  # a vertical run beside the pin
+            left, right = x1 - width / 2, x1 + width / 2
+            overlapsInY = min(y1, y2) < pin[3] and max(y1, y2) > pin[1]
+            gap = max(pin[0] - right, left - pin[2])
+            assert not overlapsInY or gap <= 0 or gap >= 170, (x1, gap)

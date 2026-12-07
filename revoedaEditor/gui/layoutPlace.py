@@ -3,13 +3,14 @@
 # RevoEDA
 # Copyright (c) 2026 carrierprincess
 
-"""Place a schematic's cells in one row.
+"""Place what a schematic holds.
 
-The cells are created from the schematic when the layout lacks them, put in an
-order that keeps connected cells together, and abutted left to right by their
-placement outlines. Where the kit names a well-tap cell, one is put at each
-end of the row and often enough along it. A layout pin is made for each of
-the schematic's own pins that the layout does not have yet.
+The cells and devices are created from the schematic when the layout lacks
+them and put in an order that keeps connected ones together. Standard cells
+are abutted by their placement outlines in rows, with the kit's well-tap cell
+at the ends of each row and often enough along it. Transistors go in a row
+per polarity with a strip of taps. A layout pin is made for each of the
+schematic's own pins that the layout does not have yet.
 """
 
 from __future__ import annotations
@@ -32,6 +33,12 @@ class Summary:
     taps: int = 0
     pins: list = field(default_factory=list)
     width: float = 0.0
+    height: float = 0.0
+    rows: int = 0
+    devices: int = 0
+    strips: int = 0
+    gates: int = 0
+    others: int = 0
     message: str = ""
 
 
@@ -106,7 +113,7 @@ def outline(item) -> QRectF | None:
 
 def _drawn(shape) -> QRectF:
     """A shape's own extent in the scene, without the width of its outline pen."""
-    if isinstance(shape, lshp.layoutRect):
+    if isinstance(shape, (lshp.layoutRect, lshp.layoutPin)):
         return shape.mapRectToScene(QRectF(shape.rect))
     if isinstance(shape, lshp.layoutPolygon):
         return shape.mapToScene(shape.polygon).boundingRect()
@@ -141,115 +148,385 @@ def _pinLayer(name: str):
                  and str(layer.purpose).lower() == "pin"), None)
 
 
-def placeRow(scene, settings: dict | None = None) -> Summary:
-    """Create, order and abut the schematic's cells, add taps and pins.
+def foldRows(widths: list, height: float, aspect: float = 1.0) -> list:
+    """Split a row of cells of these widths into rows of one height so the
+    block comes out near ``aspect`` (width over height). Returns one list of
+    indexes per row; every second row runs backward, so a chain of cells
+    turns at the row's end and does not jump back to its start."""
+    total = float(sum(widths))
+    if not widths or height <= 0:
+        return [list(range(len(widths)))]
+    count = max(1, min(len(widths), round((total / (height * max(aspect, 0.05))) ** 0.5)))
+    target = total / count
+    rows, row, run = [], [], 0.0
+    for index, width in enumerate(widths):
+        if row and len(rows) < count - 1 and run + width / 2 > target:
+            rows.append(row)
+            row, run = [], 0.0
+        row.append(index)
+        run += width
+    rows.append(row)
+    return [list(reversed(r)) if number % 2 else r for number, r in enumerate(rows)]
 
-    ``settings`` are the kit's standard-cell settings (``library``, ``prefix``,
-    ``tap``, ``tapEvery``); the open kit's are used when none are given.
+
+def _layerNamed(name: str, purpose: str = "drawing"):
+    try:
+        from revoedaEditor.backend.pdkLoader import lazyPDKModule
+        layers = lazyPDKModule("layoutLayers").pdkAllLayers
+    except Exception:  # noqa: BLE001
+        return None
+    return next((layer for layer in layers if layer.name == name
+                 and str(layer.purpose).lower() == purpose), None)
+
+
+def _spaces(dbu: float) -> dict:
+    """Smallest same-layer spacing per layer name, in database units."""
+    try:
+        import revoedaEditor.common.drcEngine as drc
+        import revoedaEditor.gui.layoutDrc as ldrc
+        table = drc.loadRuleTable(ldrc.ruleTablePath())
+    except Exception:  # noqa: BLE001 - no table: the fallback gap is used
+        return {}
+    found = {}
+    for check in table.get("checks", []):
+        layer, value = check.get("layer"), check.get("value")
+        if check.get("kind") == "space" and isinstance(layer, str) \
+                and isinstance(value, (int, float)):
+            found[layer] = min(found.get(layer, value * dbu), value * dbu)
+    for alias in ("diff", "tap"):
+        if "difftap" in found:
+            found.setdefault(alias, found["difftap"])
+    return found
+
+
+def _extent(item, names=None) -> QRectF:
+    """What a device draws, in the scene; only the named layers when given."""
+    box = QRectF()
+    for child in getattr(item, "shapes", []) or []:
+        layer = getattr(getattr(child, "layer", None), "name", "")
+        if names is None or layer in names:
+            box = box.united(_drawn(child)) if not box.isNull() else _drawn(child)
+    return box
+
+
+def _gap(items, spaces: dict, least: float) -> float:
+    names = {getattr(getattr(child, "layer", None), "name", "")
+             for item in items for child in getattr(item, "shapes", []) or []}
+    return max([least] + [spaces[name] for name in names if name in spaces])
+
+
+def _tapStrip(rules: dict, kind: str, x0: float, x1: float, edge: float, upward: bool,
+              grid: int) -> tuple[list, QRectF, QRectF]:
+    """A strip of well or substrate taps from ``x0`` to ``x1``, starting
+    ``offset`` beyond ``edge``. ``kind`` is ``"n"`` for taps to an nwell."""
+    def snap(value):
+        return int(round(value / grid)) * grid
+    height, cut = rules["height"], rules["cut"]
+    x0, x1 = snap(x0), snap(max(x1, x0 + rules["minWidth"]))
+    near = snap(edge + rules["offset"] if upward else edge - rules["offset"] - height)
+    box = QRectF(x0, near, x1 - x0, height)
+    implant = rules["implant"]
+    shapes = [lshp.layoutRect(QPoint(x0, near), QPoint(x1, near + height), _layerNamed("tap")),
+              lshp.layoutRect(QPoint(x0 - implant, near - implant),
+                              QPoint(x1 + implant, near + height + implant),
+                              # taps to a well of n-channel devices' substrate are p+
+                              _layerNamed("psdm" if kind == "n" else "nsdm"))]
+    cy = near + (height - cut) // 2
+    count = max(1, int((x1 - x0 - 2 * rules["cutInset"] + rules["cutPitch"] - cut)
+                       // rules["cutPitch"]))
+    first = x0 + rules["cutInset"]
+    for index in range(count):
+        cx = first + index * rules["cutPitch"]
+        shapes.append(lshp.layoutRect(QPoint(cx, cy), QPoint(cx + cut, cy + cut),
+                                      _layerNamed("licon1")))
+    last = first + (count - 1) * rules["cutPitch"] + cut
+    wire = (first - rules["wireEnd"], cy, max(last + rules["wireEnd"], first + rules["minWire"]),
+            cy + cut)
+    shapes.append(lshp.layoutRect(QPoint(wire[0], wire[1]), QPoint(wire[2], wire[3]),
+                                  _layerNamed("li1")))
+    return shapes, QRectF(wire[0], wire[1], wire[2] - wire[0], wire[3] - wire[1]), box
+
+
+def _gateContact(rules: dict, pin: QRectF) -> list:
+    """A contact from first metal down to a gate: a poly pad beyond the gate's
+    pin on its outer (low) side, the cut, its cover layer and a metal pad."""
+    cut, reach = rules["cut"], rules["fromGate"]
+    half = rules["pad"] // 2
+    cx = int(round(pin.center().x() / rules["grid"])) * rules["grid"]
+    top = int(pin.top())
+    low, high = top - reach - cut, top - reach  # the cut, in y
+    cover = rules["cover"]
+    shapes = [
+        lshp.layoutRect(QPoint(cx - half, low - rules["polyEnd"]), QPoint(cx + half, top),
+                        _layerNamed("poly")),
+        lshp.layoutRect(QPoint(cx - cut // 2, low), QPoint(cx + cut // 2, high),
+                        _layerNamed("licon1")),
+        lshp.layoutRect(QPoint(cx - half, low), QPoint(cx + half, high), _layerNamed("li1")),
+    ]
+    coverLayer = _layerNamed(rules.get("coverLayer", ""))
+    if coverLayer is not None:
+        shapes.append(lshp.layoutRect(QPoint(cx - cut // 2 - cover, low - cover),
+                                      QPoint(cx + cut // 2 + cover, high + cover), coverLayer))
+    return shapes
+
+
+def _processRules(name: str) -> dict:
+    try:
+        from revoedaEditor.backend.pdkLoader import lazyPDKModule
+        return dict(getattr(lazyPDKModule("process"), name, {}) or {})
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _tapRules() -> dict:
+    try:
+        from revoedaEditor.backend.pdkLoader import lazyPDKModule
+        return dict(getattr(lazyPDKModule("process"), "processTapStrip", {}) or {})
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def placeRow(scene, settings: dict | None = None, aspect: float = 1.0) -> Summary:
+    """Create and place what the schematic holds, add taps and pins.
+
+    Standard cells are abutted in rows, every second row upside down so that
+    neighbors share a supply rail. Transistors go in a row of n-channel
+    devices with a row of p-channel devices above it, each with a strip of
+    taps where the kit describes one. Whatever else there is follows in a
+    row of its own. ``settings`` are the kit's standard-cell settings
+    (``library``, ``prefix``, ``tap``, ``tapEvery``); the open kit's are used
+    when none are given. ``aspect`` is the width over height aimed at.
     """
     out = Summary()
     endpoints, records = scene.schematicEndpoints()
     source = getattr(scene, "_flylineSource", None)
     if source is None or not records:
-        out.message = "Place Row: no schematic found for this layout"
+        out.message = "Place: no schematic found for this layout"
         return out
     stats = scene.updateFromSchematic(source)
     out.created = int(stats.get("added", 0)) + int(stats.get("adopted", 0))
 
     wanted = {record.get("nam") for record in records if record.get("type") == "sys"}
-    cells, taps = {}, []
+    cells, devices, others, taps = {}, {}, {}, []
     for item in scene.items():
         if item.parentItem() is not None or not isinstance(item, lshp.layoutInstance):
             continue
-        if TAP_NAME.match(item.instanceName or ""):
+        name = item.instanceName or ""
+        if TAP_NAME.match(name):
             taps.append(item)
-        elif item.instanceName in wanted and outline(item) is not None:
-            cells.setdefault(item.instanceName, item)
-    if not cells:
-        out.message = "Place Row: the schematic has no cells with a placement outline"
+        elif name not in wanted:
+            continue
+        elif outline(item) is not None:
+            cells.setdefault(name, item)
+        elif getattr(item, "polarity", None) in ("n", "p"):
+            devices.setdefault(name, item)
+        elif not _extent(item).isNull():
+            others.setdefault(name, item)
+    if not (cells or devices or others):
+        out.message = "Place: the schematic has nothing with a layout to place"
         return out
     if taps:
         scene.deleteListUndoStack(taps)
 
     nets = {net: [inst for inst, _pin in ends if inst] for net, ends in endpoints.items()}
-    order = [name for name in rowOrder(list(cells), nets)]
     settings = _kitCells() if settings is None else settings
+    dbu = float(getattr(scene, "dbu", 0) or 0) or _dbu()
+    spaces = _spaces(dbu)
+    margin = 2.0 * dbu
     tapView = None
     if settings.get("tap"):
         tapView = scene._validSourceView(
             (settings.get("library", ""), settings.get("prefix", "") + settings["tap"], "layout"))
-    dbu = float(getattr(scene, "dbu", 0) or 0) or _dbu()
     reach = float(settings.get("tapEvery", 20.0)) * dbu
-    widths = [outline(cells[name]).width() for name in order]
-    tapAt = set(tapPositions(widths, reach)) if tapView is not None else set()
 
-    def moveTo(item, x: float) -> float:
-        box = outline(item)
-        item.setPos(item.pos() + QPointF(x - box.left(), -box.top()))
-        return outline(item).width()
+    grid = int(_tapRules().get("grid", 0) or 0) or 1
 
-    def tap(x: float) -> float:
+    def snap(value: float) -> float:
+        return float(-(-round(value) // grid) * grid)  # up to the grid
+
+    def moveTo(item, x: float, y: float = 0.0, box=None) -> float:
+        box = outline(item) if box is None else box(item)
+        item.setPos(item.pos() + QPointF(x - box.left(), y - box.top()))
+        return box.width()
+
+    def tap(x: float, y: float, flipped: bool) -> float:
         item = scene.instLayout(tapView)
         item.instanceName = f"TAP{out.taps + 1}"
         scene.addUndoStack(item)
+        if flipped:
+            item.flipTuple = (1, -1)
         out.taps += 1
-        return moveTo(item, x)
+        return moveTo(item, x, y)
 
-    x = 0.0
-    scene.undoStack.beginMacro("Place Row")
+    right = 0.0  # where the next block may start
+    scene.undoStack.beginMacro("Place From Schematic")
     try:
-        for index, name in enumerate(order):
-            if index in tapAt:
-                x += tap(x)
-            x += moveTo(cells[name], x)
-            out.placed += 1
-        if len(order) in tapAt:
-            x += tap(x)
+        # standard cells: abutted rows
+        if cells:
+            order = rowOrder(list(cells), nets)
+            widths = [outline(cells[name]).width() for name in order]
+            height = max(outline(cells[name]).height() for name in order)
+            rows = foldRows(widths, height, aspect)
+            for number, row in enumerate(rows):
+                flipped = bool(number % 2)
+                tapAt = set(tapPositions([widths[i] for i in row], reach)) \
+                    if tapView is not None else set()
+                x, y = 0.0, number * height
+                for place, index in enumerate(row):
+                    if place in tapAt:
+                        x += tap(x, y, flipped)
+                    item = cells[order[index]]
+                    item.flipTuple = (1, -1) if flipped else (1, 1)
+                    x += moveTo(item, x, y)
+                    out.placed += 1
+                if len(row) in tapAt:
+                    x += tap(x, y, flipped)
+                right = max(right, x)
+            out.rows = len(rows)
+            out.width, out.height = right, len(rows) * height
+
+        # transistors: a row of n-channel devices, a row of p-channel above it
+        strips = {}
+        if devices:
+            core = ("diff", "poly", "li1", "licon1")
+            rules = _tapRules()
+            haveTaps = any(item.parentItem() is None and isinstance(item, lshp.layoutRect)
+                           and getattr(item.layer, "name", "") == "tap"
+                           for item in scene.items())
+            x0 = snap(right + margin) if right else 0.0
+            byKind = {kind: [n for n in rowOrder(list(devices), nets)
+                             if devices[n].polarity == kind] for kind in "np"}
+            # each p-channel device above the n-channel one it shares most nets with
+            where = {name: index for index, name in enumerate(byKind["n"])}
+
+            def partner(name):
+                shared = {other: sum(1 for members in nets.values()
+                                     if name in members and other in members
+                                     and len(members) <= 4) for other in where}
+                best = max(shared, key=lambda other: (shared[other], -where[other]), default=None)
+                return where.get(best, len(where)) if best and shared[best] else len(where)
+            byKind["p"].sort(key=lambda name: (partner(name), _natural(name)))
+            y = 0.0
+            for kind in "np":
+                row = [devices[name] for name in byKind[kind]]
+                if not row:
+                    continue
+                gap = _gap(row, spaces, 0.5 * dbu)
+                tall = max(_extent(item, core).height() for item in row)
+                x = x0
+                for item in row:
+                    # n-channel devices line up on the edge that faces the other row
+                    lift = (tall - _extent(item, core).height()) if kind == "n" else 0.0
+                    full, inner = _extent(item), _extent(item, core)
+                    item.setPos(item.pos() + QPointF(x - full.left(), y + lift - inner.top()))
+                    x = snap(x + full.width() + gap)
+                    out.devices += 1
+                span = QRectF()
+                for item in row:
+                    span = span.united(_extent(item, core)) if not span.isNull() \
+                        else _extent(item, core)
+                gateRules = _processRules("processGateContact")
+                if gateRules and not haveTaps:
+                    made = []
+                    for item in row:
+                        pin = scene._layoutPinInInstance(item, "G")
+                        if pin is not None and getattr(pin.layer, "name", "") == "poly":
+                            made += _gateContact(gateRules, _drawn(pin))
+                    if made:
+                        scene.addListUndoStack(made)
+                        out.gates += len(row)
+                if rules and not haveTaps:
+                    upward = kind == "p"
+                    shapes, wire, box = _tapStrip(
+                        rules, kind, span.left(), span.right(),
+                        span.bottom() if upward else span.top(), upward,
+                        int(rules.get("grid", 5)))
+                    if kind == "p":
+                        well = rules["well"]
+                        low = min(_extent(item).top() for item in row)
+                        shapes.append(lshp.layoutRect(
+                            QPoint(int(min(span.left(), box.left()) - well), int(low)),
+                            QPoint(int(max(span.right(), box.right()) + well),
+                                   int(box.bottom() + well)), _layerNamed("nwell")))
+                    scene.addListUndoStack(shapes)
+                    strips[kind] = (wire, byKind[kind])
+                    out.strips += 1
+                y = snap(span.bottom() + float(rules.get("between", 1.4 * dbu)))
+                right = max(right, x - gap)
+
+        # everything else: one row beside the rest
+        if others:
+            row = [others[name] for name in rowOrder(list(others), nets)]
+            gap = _gap(row, spaces, 1.0 * dbu)
+            x = snap(right + margin) if right else 0.0
+            for item in row:
+                x = snap(x + moveTo(item, x, 0.0, _extent) + gap)
+                out.others += 1
+            right = x - gap
     finally:
         scene.undoStack.endMacro()
-    out.width = x
 
     # a layout pin for each of the schematic's own pins, on the first cell pin of its net
     have = {item.pinName for item in scene.items()
             if item.parentItem() is None and isinstance(item, lshp.layoutPin)}
     pinRecords = {record.get("pn"): record for record in records if record.get("type") == "scp"}
+    placedItems = {**cells, **devices, **others}
     newPins = []
+
+    def addPin(pinName, anchor, layer):
+        record = pinRecords[pinName]
+        half = PIN_SIDE // 2
+        corner = QPoint(round(anchor.x()) - half, round(anchor.y()) - half)
+        newPins.append(lshp.layoutPin(
+            corner, corner + QPoint(PIN_SIDE, PIN_SIDE), pinName,
+            record.get("pd", "Inout"), record.get("pt", "Signal"), layer))
+        have.add(pinName)
+        out.pins.append(pinName)
+
+    # the net a row's bodies sit on names its tap strip
+    for kind, (wire, names) in strips.items():
+        counts = {}
+        for net, ends in endpoints.items():
+            hits = sum(1 for inst, pin in ends if inst in names and pin == "B")
+            if hits:
+                counts[net] = hits
+        bulk = max(counts, key=counts.get, default=None)
+        layer = _pinLayer("li1")
+        if bulk in pinRecords and bulk not in have and layer is not None:
+            addPin(bulk, wire.center(), layer)
     for net, ends in endpoints.items():
         for owner, pinName in ends:
             if owner or pinName in have or pinName not in pinRecords:
                 continue
-            spot = None
             for inst, cellPin in ends:
-                item = cells.get(inst)
+                item = placedItems.get(inst)
                 found = scene._layoutPinInInstance(item, cellPin) if item is not None else None
                 layer = _pinLayer(getattr(getattr(found, "layer", None), "name", ""))
                 if found is not None and layer is not None:
                     anchor = (found.mapToScene(found.start) if isinstance(found, lshp.layoutLabel)
                               else found.sceneBoundingRect().center())
-                    spot = (anchor, layer)
+                    addPin(pinName, anchor, layer)
                     break
-            if spot is None:
-                continue
-            anchor, layer = spot
-            record = pinRecords[pinName]
-            half = PIN_SIDE // 2
-            corner = QPoint(round(anchor.x()) - half, round(anchor.y()) - half)
-            newPins.append(lshp.layoutPin(
-                corner, corner + QPoint(PIN_SIDE, PIN_SIDE), pinName,
-                record.get("pd", "Inout"), record.get("pt", "Signal"), layer))
-            have.add(pinName)
-            out.pins.append(pinName)
     if newPins:
         scene.addListUndoStack(newPins)
 
-    parts = [f"Place Row: {out.placed} cell(s) in a row {out.width / dbu:g} wide"]
+    parts = []
+    if out.placed:
+        parts.append(f"{out.placed} cell(s) in {out.rows} row(s), "
+                     f"{out.width / dbu:g} by {out.height / dbu:g}")
     if out.taps:
         parts.append(f"{out.taps} tap cell(s)")
-    elif settings.get("tap"):
+    elif out.placed and settings.get("tap"):
         parts.append(f"no taps: add {settings['tap']} with File > Add Standard Cells")
+    if out.devices:
+        parts.append(f"{out.devices} transistor(s) in rows"
+                     + (f" with {out.strips} tap strip(s)" if out.strips else "")
+                     + (" and a contact on each gate" if out.gates else ""))
+    if out.others:
+        parts.append(f"{out.others} other device(s)")
     if out.pins:
         parts.append("pins " + ", ".join(sorted(out.pins)))
-    out.message = "; ".join(parts)
+    out.message = "Place: " + "; ".join(parts)
     return out
 
 

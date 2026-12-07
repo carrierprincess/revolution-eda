@@ -3,7 +3,7 @@
 # RevoEDA
 # Copyright (c) 2026 carrierprincess
 
-"""Place Row From Schematic: the order, the taps, and a run in the application."""
+"""Place From Schematic: the order, the rows, the taps, and runs in the application."""
 
 import json
 import os
@@ -41,6 +41,17 @@ def test_taps_go_at_both_ends_and_wherever_the_run_gets_too_long():
     assert lplace.tapPositions([30, 30], 20) == [0, 1, 2]
 
 
+def test_a_long_row_is_folded_toward_a_square_and_turns_at_each_end():
+    rows = lplace.foldRows([8.74] * 10 + [1.84], 2.72)
+    assert len(rows) == 6 and rows[0] == [0, 1] and rows[1] == [3, 2]
+    assert sorted(index for row in rows for index in row) == list(range(11))
+
+
+def test_a_short_row_stays_one_row_and_a_wide_aim_keeps_it_flat():
+    assert lplace.foldRows([2.0, 2.0, 2.0], 2.72) == [[0, 1, 2]]
+    assert lplace.foldRows([8.74] * 10, 2.72, aspect=40.0) == [list(range(10))]
+
+
 @pytest.fixture(scope="module")
 def run(tmp_path_factory):
     home = tmp_path_factory.mktemp("place_row_home")
@@ -73,3 +84,12 @@ def test_placing_again_keeps_the_row_and_does_not_pile_up_taps(run):
 def test_route_all_then_finishes_the_row(run):
     assert run["routed"] == 2 and run["failed"] == []
     assert run["violations"] == [] and run["flylinesAfter"] == 0
+
+
+@pytest.mark.parametrize("cell, devices, nets", [("inv", 2, 4), ("nand2", 4, 6)])
+def test_transistors_are_placed_tapped_and_routed_to_match_the_schematic(run, cell, devices, nets):
+    gate = run["gates"][cell]
+    assert gate["devices"] == devices and gate["strips"] == 2 and gate["gates"] == devices
+    assert {"VDD", "VSS", "Y"} <= set(gate["pins"])
+    assert gate["placedHits"] == [] and gate["hits"] == [] and gate["failed"] == []
+    assert gate["lvs"].startswith(f"Layout matches schematic: {devices} device(s), {nets} net(s)")

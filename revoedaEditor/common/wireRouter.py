@@ -156,7 +156,30 @@ def route(layers: list, vias: list, foreign: dict, own: dict, start: tuple,
             _mark(grid, xs, ys, box, -size / 2, True, inclusive=True)
         return grid
 
+    def notch(index: int, along: int) -> np.ndarray:
+        """Points where a wire running along x (1) or y (2) would lie beside
+        the net's own metal closer than the spacing without touching it: a
+        notch, which the spacing rule counts like any other gap. Leaving that
+        metal at a right angle crosses the same points and is fine."""
+        layer = layers[index]
+        half, space = layer.width / 2, layer.space
+        grid = np.zeros((ny, nx), dtype=bool)
+        boxes = own.get(layer.name, ())
+        for x1, y1, x2, y2 in boxes:
+            if along == 2:
+                strips = ((x2 + half, y1 - half, x2 + half + space, y2 + half),
+                          (x1 - half - space, y1 - half, x1 - half, y2 + half))
+            else:
+                strips = ((x1 - half, y2 + half, x2 + half, y2 + half + space),
+                          (x1 - half, y1 - half - space, x2 + half, y1 - half))
+            for strip in strips:
+                _mark(grid, xs, ys, strip, 0.0, True, inclusive=False)
+        for box in boxes:  # touching or overlapping another piece of the net is no notch
+            _mark(grid, xs, ys, box, half, False, inclusive=True)
+        return grid
+
     wireClosed = [tooNear(i, layers[i].width) & ~covered(i, layers[i].width) for i in range(nl)]
+    notches = [(None, notch(i, 1), notch(i, 2)) for i in range(nl)]
     sides = [(landing(layers[i], vias[i].lowerPad, snap),
               landing(layers[i + 1], vias[i].upperPad, snap)) for i in range(nl - 1)]
     # on the net's own metal a via needs only its pad; in the open it also
@@ -216,7 +239,8 @@ def route(layers: list, vias: list, foreign: dict, own: dict, start: tuple,
         blocked = wireClosed[layer]
         for di, dj, way in ((1, 0, 1), (-1, 0, 1), (0, 1, 2), (0, -1, 2)):
             ni, nj = i + di, j + dj
-            if not (0 <= ni < nx and 0 <= nj < ny) or blocked[nj, ni]:
+            if not (0 <= ni < nx and 0 <= nj < ny) or blocked[nj, ni] \
+                    or notches[layer][way][nj, ni]:
                 continue
             step = abs(xs[ni] - xs[i]) + abs(ys[nj] - ys[j])
             against = direction and (direction == "h") != (way == 1)
@@ -256,6 +280,15 @@ def route(layers: list, vias: list, foreign: dict, own: dict, start: tuple,
         layer, x, y = point
         if layer != run[-1][0]:
             _flush(result, layers, run)
+            if len(run) == 1 and run[0] is not points[0]:
+                # two vias stacked on one point: the layer between them gets
+                # real metal, so the pair is joined by more than their pads
+                middle = run[0][0]
+                side = max(sides[middle - 1][1], sides[middle][0]) if 0 < middle < nl - 1 \
+                    else landing(layers[middle], 0.0, snap)
+                result.landings.append((layers[middle].name, run[0][1] - side / 2,
+                                        run[0][2] - side / 2, run[0][1] + side / 2,
+                                        run[0][2] + side / 2))
             lower = min(layer, run[-1][0])
             result.vias.append((vias[lower].name, x, y))
             column, row = int(np.searchsorted(xs, x)), int(np.searchsorted(ys, y))

@@ -72,3 +72,20 @@ processPathNames = [item.name for item in processPaths]
 # The layers a wire may be routed on, lowest first. Poly is a path layer but
 # not one to route on: it would cross diffusion and make transistors.
 processRouteLayers = ["li1", "met1", "met2", "met3", "met4", "met5"]
+
+# A strip of taps beside a row of transistors, in database units: how far from
+# the devices it starts, its size, its implant and well margins, and its row of
+# contacts with the wire over them. ``between`` separates the two rows.
+processTapStrip = {
+    "grid": 5, "offset": 600, "height": 410, "minWidth": 730, "implant": 125, "well": 180,
+    "cut": 170, "cutInset": 120, "cutPitch": 340, "wireEnd": 80, "minWire": 330,
+    "between": 1400,
+}
+
+# A contact on a transistor's gate, in database units: a poly pad ``pad`` wide
+# reaching ``polyEnd`` past the cut, the cut ``fromGate`` beyond the gate's
+# end, and the layer that must cover a cut on poly with its margin.
+processGateContact = {
+    "grid": 5, "cut": 170, "pad": 330, "fromGate": 170, "polyEnd": 80,
+    "cover": 100, "coverLayer": "npc",
+}
