@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "simulators": {
+    "Ngspice": {
+      "modelLibraries": [
+        {
+          "select": true,
+          "modelPath": "${PDK_ROOT}/models/ngspice/sky130_tt.lib.spice",
+          "modelSection": "tt"
+        }
+      ]
+    }
+  }
+}

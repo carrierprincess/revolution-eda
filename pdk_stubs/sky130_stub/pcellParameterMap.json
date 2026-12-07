@@ -1,0 +1,14 @@
+{
+ "schemaVersion": "1.0",
+ "pinMappings": {},
+ "mappings": {
+  "nfet_01v8": {
+   "width": "@w",
+   "length": "@l"
+  },
+  "pfet_01v8": {
+   "width": "@w",
+   "length": "@l"
+  }
+ }
+}

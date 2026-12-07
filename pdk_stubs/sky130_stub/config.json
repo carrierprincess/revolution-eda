@@ -2,7 +2,15 @@
   "pdk_name": "SKY130 (stub)",
   "pdk_version": "0.1.0",
   "technology": "SkyWater 130 nm CMOS",
-  "description": "Stub kit: layers, a few design rules, transistor extraction and two transistor symbols. No parametric cells or models.",
+  "description": "Stub kit: layers, a few design rules, transistor extraction and two transistors with symbols and parametric cells. No models.",
   "copyright": "Mozilla Public License 2.0",
-  "menu_items": []
+  "menu_items": [],
+  "example": {
+    "nmos": "nfet_01v8",
+    "pmos": "pfet_01v8",
+    "wn": "0.68",
+    "wp": "1.36",
+    "l": "0.15",
+    "supply": "1.8"
+  }
 }

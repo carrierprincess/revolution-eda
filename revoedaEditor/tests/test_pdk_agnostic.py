@@ -58,7 +58,7 @@ KITS = {
                     nimplant="nplus.drawing", pimplant="pplus.drawing", pin="metal1.label"),
         netlist="XM1 Y A VSS VSS nfet_03v3 W={wn}u L={l}u\n"
                 "XM2 Y A VDD VDD pfet_03v3 W={wp}u L={l}u\n",
-        polyWidthRule="PL.1"),
+        polyWidthRule="PL.2"),
 }
 
 
@@ -233,7 +233,7 @@ def test_crowded_wires_break_the_kit_space_rule(kit):
     shapes[wire].append(rect(box[1][0] + 60, box[0][1], box[1][0] + 60 + 400, box[1][1]))
     violations, _checked = drc.runTable(rules, shapes)
     spaceRules = {c["rule"] for c in rules["checks"]
-                  if c["kind"] == "space" and rules["layers"][c["layer"]] == wire}
+                  if c["kind"] == "space" and rules["layers"].get(c["layer"]) == wire}
     assert spaceRules & {v.rule for v in violations}
 
 
@@ -245,11 +245,21 @@ def test_netlist_scale_is_what_separates_bare_numbers_from_meters():
     assert (round(suffixed.devices[0].width, 6), round(suffixed.devices[0].length, 6)) == (0.68, 0.15)
 
 
-def test_stub_kits_do_not_claim_models_or_devices():
+def test_stub_kits_say_what_they_are_and_carry_only_licensed_models():
     for kit in STUBS:
-        config = json.loads((KITS[kit]["path"] / "config.json").read_text())
+        path = KITS[kit]["path"]
+        config = json.loads((path / "config.json").read_text())
         assert "stub" in config["pdk_name"].lower()
-        assert not (KITS[kit]["path"] / "models").exists()
+        models = path / "models"
+        assert models.exists() == (path / "modelLibSettings.json").exists()
+        if models.exists():
+            settings = json.loads((path / "modelLibSettings.json").read_text())
+            for entry in settings["simulators"]["Ngspice"]["modelLibraries"]:
+                library = Path(entry["modelPath"].replace("${PDK_ROOT}", str(path)))
+                assert library.is_file()
+                assert f".lib {entry['modelSection']}" in library.read_text()
+                assert (library.parent / "LICENSE").is_file()
+                assert (library.parent / "NOTICE.md").is_file()
 
 
 def test_fallback_kit_gives_each_layer_its_own_gds_number():
@@ -278,3 +288,18 @@ def test_stub_symbols_netlist_as_models_the_extraction_knows(kit):
         assert attrs["modelName"] in models
         assert attrs["modelName"] in KITS[kit]["netlist"]
         assert attrs["pinOrder"] == "D, G, S, B"
+
+
+@pytest.mark.parametrize("kit", STUBS)
+def test_stub_cells_are_wired_to_their_symbols(kit):
+    path = KITS[kit]["path"]
+    source = (path / "pcells.py").read_text()
+    mapping = json.loads((path / "pcellParameterMap.json").read_text())["mappings"]
+    library = next(p for p in path.iterdir() if (p / "reveda.lib").exists())
+    for cell in sorted(p for p in library.iterdir() if p.is_dir()):
+        reference = json.loads((cell / "pcell.json").read_text())[1]["reference"]
+        assert f"class {reference}(" in source
+        labels = {item["nam"] for item in json.loads((cell / "symbol.json").read_text())
+                  if item.get("type") == "label"}
+        assert mapping[cell.name] == {"width": "@w", "length": "@l"}
+        assert set(mapping[cell.name].values()) <= labels

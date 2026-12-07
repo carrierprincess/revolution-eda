@@ -11,11 +11,13 @@ and the same checks and tests run on all of them.
 
 Each kit holds layout layers, process settings, a short design rule table, a transistor
 extraction table and a device library with one NMOS and one PMOS symbol, enough to draw a
-schematic and compare a layout with it. There are no parametric cells and no simulation models.
+schematic and compare a layout with it, each with a single-finger parametric cell. There are no
+simulation models in the GF180MCU kit; the SKY130 kit carries the typical-corner ngspice models
+of its two transistors (see its `models/ngspice/NOTICE.md`).
 
-**These are not sign-off data.** The layer numbers and rule values were entered by hand from
-the public process documentation and have not been checked against the foundry decks. The rule
-tables cover a handful of rules each.
+**These are not sign-off data.** The layer numbers, rule names and rule values were compared
+with the public process documentation on 2026-12-07, but each rule table covers under twenty
+rules, and none of it has been run against the foundry decks.
 
 To try one, set `REVOEDA_PDK_PATH` to the kit's folder in the `.env` file of a project and
 open that project. The project's `.env` decides the kit; a variable set in the shell is

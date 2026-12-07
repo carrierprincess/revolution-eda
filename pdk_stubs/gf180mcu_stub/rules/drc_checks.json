@@ -29,34 +29,47 @@
    "not",
    "comp",
    "nwell"
+  ],
+  [
+   "comp_sd",
+   "not",
+   "comp",
+   "poly2"
   ]
  ],
  "checks": [
   {
    "rule": "PL.1",
    "kind": "width",
-   "text": "Min. poly2 width (3.3 V)",
-   "value": 0.28,
+   "text": "Min. poly2 interconnect width",
+   "value": 0.18,
    "layer": "poly2"
   },
   {
    "rule": "PL.2",
+   "kind": "space",
+   "text": "Min. gate width (channel length, 3.3 V)",
+   "value": 0.28,
+   "layer": "comp_sd"
+  },
+  {
+   "rule": "PL.3a",
    "kind": "space",
    "text": "Min. poly2 space",
    "value": 0.24,
    "layer": "poly2"
   },
   {
-   "rule": "PL.4",
+   "rule": "DF.6",
    "kind": "enclosure",
-   "text": "Min. comp extension beyond poly2",
+   "text": "Min. comp extension beyond gate",
    "value": 0.24,
    "layer": "poly2",
    "by": "comp",
    "projection": true
   },
   {
-   "rule": "PL.5a",
+   "rule": "PL.4",
    "kind": "enclosure",
    "text": "Min. poly2 extension beyond comp (end cap)",
    "value": 0.22,
@@ -78,17 +91,17 @@
    "layer": "comp"
   },
   {
-   "rule": "DF.4",
+   "rule": "DF.4c",
    "kind": "enclosure",
-   "text": "Min. nwell enclosure of comp",
+   "text": "Min. nwell overlap of comp",
    "value": 0.43,
    "layer": "comp_in_well",
    "by": "nwell"
   },
   {
-   "rule": "DF.5",
+   "rule": "DF.16",
    "kind": "separation",
-   "text": "Min. comp space to nwell",
+   "text": "Min. space from nwell to comp outside nwell",
    "value": 0.43,
    "layer": "comp_out_well",
    "to": "nwell"

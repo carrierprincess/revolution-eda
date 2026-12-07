@@ -2,7 +2,15 @@
   "pdk_name": "GF180MCU (stub)",
   "pdk_version": "0.1.0",
   "technology": "GlobalFoundries 180 nm MCU",
-  "description": "Stub kit: layers, a few design rules, transistor extraction and two transistor symbols. No parametric cells or models.",
+  "description": "Stub kit: layers, a few design rules, transistor extraction and two transistors with symbols and parametric cells. No models.",
   "copyright": "Mozilla Public License 2.0",
-  "menu_items": []
+  "menu_items": [],
+  "example": {
+    "nmos": "nfet_03v3",
+    "pmos": "pfet_03v3",
+    "wn": "0.88u",
+    "wp": "1.76u",
+    "l": "0.28u",
+    "supply": "3.3"
+  }
 }
