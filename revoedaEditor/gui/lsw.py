@@ -58,7 +58,7 @@ class layerDataModel(QStandardItemModel):
 
             texturePath = revoeda_pdk_pathobj.joinpath(layer.btexture)
             # the same tile the layout is filled with
-            _pixmap = lshp.textureCache.getCachedPixmap(texturePath, layer.bcolor)
+            _pixmap = lshp.textureCache.getCachedPixmap(texturePath, layer.bcolor, forCanvas=False)
             brush = QBrush(QColor('black'))
             brush.setTexture(_pixmap)
             item = QStandardItem()

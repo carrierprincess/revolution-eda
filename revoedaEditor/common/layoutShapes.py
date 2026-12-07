@@ -146,11 +146,16 @@ class textureCache:
         return max(8, round(cls._TILE * cls.deviceScale() / 8) * 8)
 
     @classmethod
-    def getCachedPixmap(cls, texturePath, color):
-        cache_key = (str(texturePath), color.name(), cls.tilePixels())
+    def getCachedPixmap(cls, texturePath, color, forCanvas: bool = True):
+        """The fill tile for a layer. The canvas draws y up, which turns a
+        tile over; its copy is stored turned over already, so a hatch leans
+        the same way in the layout as in the layer palette."""
+        cache_key = (str(texturePath), color.name(), cls.tilePixels(), forCanvas)
         if cache_key not in cls._pixmap_cache:
-            cls._pixmap_cache[cache_key] = QPixmap.fromImage(
-                cls.createImage(texturePath, color))
+            image = cls.createImage(texturePath, color)
+            if forCanvas:
+                image = image.flipped(Qt.Orientation.Vertical)
+            cls._pixmap_cache[cache_key] = QPixmap.fromImage(image)
         return cls._pixmap_cache[cache_key]
 
     @classmethod
@@ -366,6 +371,15 @@ class layoutShape(QGraphicsItem):
     #     super().mousePressEvent(event)
     #     if self.scene() and self.scene().editModes.moveItem:
     #         self.setFlag(QGraphicsItem.ItemIsMovable, True)
+
+    def _moveArmed(self) -> bool:
+        """True only while the editor is in a move mode. Outside one a shape
+        must not follow the mouse: a stray drag while selecting, zooming or
+        panning would shift it off the grid and past the undo stack."""
+        scene = self.scene()
+        modes = getattr(scene, "editModes", None)
+        return bool(modes is not None and (
+            modes.moveItem or getattr(modes, "constrainedMoveItem", False)))
 
     def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         if self.scene() and self.scene().editModes.moveItem:
@@ -2238,7 +2252,7 @@ class layoutLabel(layoutShape):
     LABEL_ORIENTS: ClassVar[list] = ["R0", "R90", "R180", "R270", "MX", "MX90", "MY", "MY90"]
     LABEL_SCALE = 10
     LEGIBLE_PIXELS = 11.0  # smallest height text is drawn at on screen
-    LEGIBLE_FROM = 0.6  # below this many pixels the label stays a speck
+    LEGIBLE_FROM = 4.0  # below this many pixels it stays small: grown further, neighbors pile up
     # (family, style, pointSize) -> (template QFont, QFontMetrics). Labels copy
     # the template font (QFont is implicitly shared) so per-label setters can
     # still mutate without affecting the cache; metrics are read-only and
@@ -2360,7 +2374,8 @@ class layoutLabel(layoutShape):
         world = painter.worldTransform()
         center = self.boundingRect().center()
         onScreen = self._rect.height() * abs(world.determinant()) ** 0.5
-        if self.LEGIBLE_FROM <= onScreen < self.LEGIBLE_PIXELS:
+        passive = getattr(self.scene(), "passiveRender", False)  # overview and magnifier draw text as it is
+        if not passive and self.LEGIBLE_FROM <= onScreen < self.LEGIBLE_PIXELS:
             # Too small to read but not yet a speck: draw it at a readable
             # size about its own center, so pin names show while the pins do.
             grow = self.LEGIBLE_PIXELS / onScreen
@@ -2388,7 +2403,7 @@ class layoutLabel(layoutShape):
     def mousePressEvent(self, event):
         super().mousePressEvent(event)
         if self._layer.selectable:
-            self.setFlag(QGraphicsItem.ItemIsMovable, True)
+            self.setFlag(QGraphicsItem.ItemIsMovable, self._moveArmed())
             self.setFlag(QGraphicsItem.ItemIsSelectable, True)
         else:
             self.setFlag(QGraphicsItem.ItemIsMovable, False)
@@ -2618,7 +2633,7 @@ class layoutPin(layoutShape):
     def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         super().mousePressEvent(event)
         if self._layer.selectable:
-            self.setFlag(QGraphicsItem.ItemIsMovable, True)
+            self.setFlag(QGraphicsItem.ItemIsMovable, self._moveArmed())
             self.setFlag(QGraphicsItem.ItemIsSelectable, True)
             if self._stretchActive():
                 self.setFlag(QGraphicsItem.ItemIsMovable, False)
@@ -2660,7 +2675,7 @@ class layoutPin(layoutShape):
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
-        self.setFlag(QGraphicsItem.ItemIsMovable, True)
+        self.setFlag(QGraphicsItem.ItemIsMovable, self._moveArmed())
         super().mouseReleaseEvent(event)
         if self.stretch and self._stretchSide is not None:
             self._pushStretchUndo()
@@ -2800,7 +2815,7 @@ class layoutVia(layoutShape):
     def mousePressEvent(self, event):
         super().mousePressEvent(event)
         if self._layer.selectable:
-            self.setFlag(QGraphicsItem.ItemIsMovable, True)
+            self.setFlag(QGraphicsItem.ItemIsMovable, self._moveArmed())
             self.setFlag(QGraphicsItem.ItemIsSelectable, True)
         else:
             self.setFlag(QGraphicsItem.ItemIsMovable, False)
@@ -3149,7 +3164,7 @@ class layoutPolygon(layoutShape):
     def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         super().mousePressEvent(event)
         if self._layer.selectable:
-            self.setFlag(QGraphicsItem.ItemIsMovable, True)
+            self.setFlag(QGraphicsItem.ItemIsMovable, self._moveArmed())
             self.setFlag(QGraphicsItem.ItemIsSelectable, True)
             if self._stretchActive() and self._points:
                 self.setFlag(QGraphicsItem.ItemIsMovable, False)
@@ -3175,7 +3190,7 @@ class layoutPolygon(layoutShape):
 
     def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         super().mouseReleaseEvent(event)
-        self.setFlag(QGraphicsItem.ItemIsMovable, True)
+        self.setFlag(QGraphicsItem.ItemIsMovable, self._moveArmed())
         if self.stretch and self._selectedCornerIndex != 999:
             self._pushStretchUndo()
             self._stretchSide = None

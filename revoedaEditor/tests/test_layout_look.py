@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QPointF, QRectF
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QGraphicsView, QStyleOptionGraphicsItem
 
@@ -129,3 +129,30 @@ def test_outline_layers_are_fainter_than_filled_ones():
         return min(image.pixelColor(x, y).alpha() for x in range(image.width()) for y in range(image.height()))
 
     assert 0 < tint("outline") < tint("rising") < tint("cut")
+
+
+def test_shapes_follow_the_mouse_only_in_a_move_mode():
+    scene = makeLayoutScene()
+    instance, rect = _placedCell(scene)
+    loose = lshp.layoutRect(QPointF(0, 0), QPointF(100, 100), odLayer_drw)
+    scene.addItem(loose)
+    _alive.append(loose)
+
+    scene.editModes.setMode("selectItem")
+    assert not loose._moveArmed()
+    scene.editModes.setMode("zoomView")
+    assert not loose._moveArmed()
+    scene.editModes.setMode("moveItem")
+    assert loose._moveArmed()
+    scene.editModes.setMode("selectItem")
+
+
+def test_canvas_tile_is_the_palette_tile_turned_over():
+    cache = lshp.textureCache
+    color = QColor(59, 130, 246)
+
+    palette = cache.getCachedPixmap("stipples/rising.txt", color, forCanvas=False).toImage()
+    canvas = cache.getCachedPixmap("stipples/rising.txt", color).toImage()
+
+    assert canvas == palette.flipped(Qt.Orientation.Vertical)
+    assert canvas != palette

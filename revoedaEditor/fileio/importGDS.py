@@ -171,6 +171,13 @@ class gdsImporter:
             scaled = round(scaled / self._snapGrid) * self._snapGrid
         return int(round(scaled))
 
+    def _labelHeight(self, gds_label) -> str:
+        """The label's text height in the editor's points (ten scene units
+        each), from the height the file gives it; ten points when it gives
+        none."""
+        height = self._sceneValue(gds_label.magnification or 0.0) / 10.0
+        return f"{height:g}" if height >= 1 else "10"
+
     def _scenePoint(self, point) -> QPoint:
         """Convert a gdstk point to a snapped QPoint."""
         return QPoint(self._sceneValue(point[0]), self._sceneValue(point[1]))
@@ -301,7 +308,7 @@ class gdsImporter:
                 gds_label.text,
                 "Arial",
                 "Regular",
-                "10",
+                self._labelHeight(gds_label),
                 "Center",
                 "R0",
                 textLayer,
