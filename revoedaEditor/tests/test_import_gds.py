@@ -344,3 +344,27 @@ def test_import_leaves_out_layers_the_pdk_does_not_have(tmp_path: Path):
     data = json.loads((import_lib.libraryPath / "unknown_layer" / "layout.json").read_text())
     assert sum(1 for item in data if item.get("type") == "Polygon") == 1
     assert importer.skippedLayers == {(250, 77), (250, 78)}
+
+
+def test_import_places_turned_and_mirrored_cells_about_their_own_origin(tmp_path: Path):
+    """A turned reference pivots on the cell's origin, not on its position twice over."""
+    parent = _make_parent(tmp_path)
+    import_lib = _make_import_lib(tmp_path)
+
+    lib = gdstk.Library(unit=1e-6, precision=1e-9)
+    leaf = lib.new_cell("leaf")
+    leaf.add(gdstk.rectangle((0, 0), (1, 2), layer=1, datatype=0))
+    top = lib.new_cell("turned")
+    top.add(gdstk.Reference(leaf, (3, 5), rotation=math.pi))
+    top.add(gdstk.Reference(leaf, (7, 5), rotation=math.pi, x_reflection=True))
+    gds_path = tmp_path / "turned.gds"
+    lib.write_gds(str(gds_path))
+
+    gdsImporter(parent, gds_path, import_lib).importGDS()
+
+    data = json.loads((import_lib.libraryPath / "turned" / "layout.json").read_text())
+    instances = [item for item in data if item.get("type") == "Inst"]
+    assert [tuple(item["loc"]) for item in instances] == [(3000, 5000), (7000, 5000)]
+    assert all(tuple(item["top"]) == (0, 0) for item in instances)
+    assert [item["ang"] for item in instances] == [180.0, 180.0]
+    assert [tuple(item["fl"]) for item in instances] == [(1, 1), (1, -1)]

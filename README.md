@@ -23,8 +23,8 @@ editors, layout generated from the schematic, built-in checks and SPICE simulati
 window. It is written in Python with PySide6.
 
 <p align="center">
-  <img src="docs/assets/screenshots/overview.png" alt="Layout and schematic of an inverter side by side" width="100%" />
-  <br /><em>The IHP SG13G2 inverter example: layout and schematic in one workspace.</em>
+  <img src="docs/assets/screenshots/overview.png" alt="Schematic and layout of a ring oscillator side by side" width="100%" />
+  <br /><em>The SKY130 ring oscillator example: schematic and layout in one workspace.</em>
 </p>
 
 ## One flow, one window
@@ -48,9 +48,16 @@ window. It is written in Python with PySide6.
   </tr>
   <tr>
     <td colspan="2" valign="top">
-      <img src="docs/assets/screenshots/waveforms.png" alt="Waveform viewer showing the inverter switching" />
+      <img src="docs/assets/screenshots/waveforms.png" alt="Waveform viewer showing the ring oscillator running" />
       <br /><strong>Simulate.</strong> The testbench runs in ngspice and plots in the built-in
       waveform viewer, before or after layout.
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <img src="docs/assets/screenshots/sram.png" alt="An array of SRAM cells in the layout editor" />
+      <br /><strong>Import.</strong> SkyWater's SRAM cell with its strap and edge cells, tiled
+      eight by eight and read in from a GDS file.
     </td>
   </tr>
 </table>
@@ -61,11 +68,11 @@ window. It is written in Python with PySide6.
 | --- | --- |
 | Schematic and symbol editors | Working |
 | Layout editor, parametric cells, layout from schematic | Working |
-| Design rule check | Built in. Width, spacing, enclosure, end cap, area and a few more rule kinds, read from a table in the kit. |
+| Design rule check | Built in, read from a table in the kit. Width, spacing, enclosure, end cap, area, channel size, angles and grid; antenna ratios traced by net; density in windows; rules that apply only outside a memory core marker. |
 | Layout versus schematic | Built in. Transistors, resistors and capacitors; flat cells. Problems are listed and highlighted in the layout. |
 | Parasitic extraction | Built in. Wiring capacitance and wiring resistance, written as a post-layout netlist. Not compared with a reference extractor. |
-| Simulation | ngspice, from a testbench, with a Post-layout switch. Waveform viewer included. |
-| GDS import and export | Working |
+| Simulation | ngspice, from a testbench, with a Post-layout switch and a choice of process corner where the kit has them. Waveform viewer included. |
+| GDS import and export | Working. Shapes on layers the kit does not have are left out on import and listed. |
 | Windows and Linux portable builds | Scripts exist. The current build has not been tested on Windows. |
 
 No external layout tool is needed for the checks above.
@@ -75,7 +82,7 @@ No external layout tool is needed for the checks above.
 | Kit | Contents |
 | --- | --- |
 | IHP SG13G2 | Full device library, models, rule and extraction tables, capacitance data. The reference kit. |
-| SKY130 | Being built out: full layer stack to metal 5, 290 design rule checks from SkyWater's published rules, and nineteen devices (seven transistors, ten precision poly resistors, two MIM capacitors) with symbols, layout cells, extraction and models (five transistor corners), plus wiring resistance and capacitance extraction. |
+| SKY130 | Layer stack to metal 5 and nineteen devices (seven transistors, ten precision poly resistors, two MIM capacitors) with symbols, layout cells, extraction and models in five corners. 290 design rule checks under 224 rule names, taken from SkyWater's published rules: 213 of the 601 published periphery rules, the 13 antenna rules, and density. Wiring resistance and capacitance extraction. SkyWater's SRAM cell is included and passes the rules inside a tiled array. See `sky130_pdk/README.md` for what is and is not checked. |
 | GF180MCU (stub) | Two transistors with symbols, layout cells and typical-corner models; under twenty rules. |
 | Generic CMOS (`defaultPDK`) | Generic layers for trying the editors without a foundry kit. |
 
@@ -88,18 +95,21 @@ sign-off data.
     poetry run revoeda
 
 Then **File > Open Example** and pick a kit: each opens a finished inverter with schematic,
-layout and testbench. The IHP example also holds `ring5`, a five-stage ring oscillator built
-from five placed copies of that inverter. **File > New Project** starts an empty project on any kit. Simulation
+layout and testbench. The IHP and SKY130 examples also hold `ring5`, a five-stage ring
+oscillator built from five placed copies of that inverter. **File > New Project** starts an empty project on any kit. Simulation
 needs `ngspice` on the path.
 
 ## Known gaps
 
-- Checks have been run on small cells only (ten transistors at most); rule tables are far
-  smaller than a foundry deck.
+- Checks have been run on small cells only (ten transistors, and a 4 x 4 SRAM array). No
+  rule table has been compared with a foundry deck's results on the same layout.
+- The SKY130 table leaves out the rules of devices the kit does not have, and the rules
+  for the inside of a memory core, which SkyWater does not publish. Density is checked
+  but fill is not generated.
 - Layout versus schematic compares placed cells flat, and does not handle bipolar transistors
   or diodes.
 - Extraction treats diffusion as ideal and places coupling capacitance between whole nets.
-- No Monte Carlo or corner management beyond what the model files provide.
+- No Monte Carlo. A testbench runs one process corner at a time.
 
 ## License and origin
 

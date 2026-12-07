@@ -9,7 +9,7 @@ import pathlib
 from itertools import chain
 
 import gdstk
-from PySide6.QtCore import QLineF, QPoint
+from PySide6.QtCore import QLineF, QPoint, QPointF
 from PySide6.QtWidgets import QMainWindow
 
 import revoedaEditor.backend.dataDefinitions as ddef
@@ -263,12 +263,13 @@ class gdsImporter:
             layoutInstance.counter = counter
             layoutInstance.instanceName = f"I{counter}"
             origin = self._scenePoint(ref.origin)
+            angle = math.degrees(ref.rotation or 0.0)
             layoutInstance.setPos(origin)
-            # gdstk rotates/flips around the reference origin, so match that
-            # pivot in the editor.
-            layoutInstance.setTransformOriginPoint(origin)
-            layoutInstance.angle = math.degrees(ref.rotation or 0.0)
-            # gdstk only exposes x_reflection; map it to a flip across Y.
+            # the pivot is the cell's own origin, which sits at the instance position
+            layoutInstance.setTransformOriginPoint(QPointF(0, 0))
+            layoutInstance.angle = angle
+            # gdstk mirrors about the reference's x axis before turning it; an
+            # instance with no shapes of its own yet is mirrored about its origin too.
             layoutInstance.flipTuple = (1, -1) if ref.x_reflection else (1, 1)
             yield layoutInstance
 
