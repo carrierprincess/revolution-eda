@@ -240,6 +240,30 @@
    "inside",
    "gatpoly",
    "activ"
+  ],
+  [
+   "via1_std",
+   "squares_of",
+   "via1",
+   0.19
+  ],
+  [
+   "via2_std",
+   "squares_of",
+   "via2",
+   0.19
+  ],
+  [
+   "via3_std",
+   "squares_of",
+   "via3",
+   0.19
+  ],
+  [
+   "via4_std",
+   "squares_of",
+   "via4",
+   0.19
   ]
  ],
  "checks": [
@@ -650,6 +674,14 @@
    "layer": "cont_bare"
   },
   {
+   "rule": "M1.c1",
+   "kind": "endcap",
+   "text": "Min. Metal1 endcap enclosure of Cont",
+   "value": "M1_c1",
+   "layer": "cont",
+   "by": "metal1"
+  },
+  {
    "rule": "M1.d",
    "kind": "area",
    "text": "Min. Metal1 area (um2)",
@@ -697,6 +729,23 @@
    "kind": "enclosure",
    "text": "Min. Metal2 enclosure of Via1",
    "value": "Mn_c",
+   "layer": "via1",
+   "by": "metal2"
+  },
+  {
+   "rule": "V1.c1",
+   "kind": "endcap",
+   "text": "Min. Metal1 endcap enclosure of Via1",
+   "value": "V1_c1",
+   "layer": "via1_std",
+   "by": "metal1",
+   "min": "V1_c"
+  },
+  {
+   "rule": "M2.c1",
+   "kind": "endcap",
+   "text": "Min. Metal2 endcap enclosure of Via1",
+   "value": 0.05,
    "layer": "via1",
    "by": "metal2"
   },
@@ -752,6 +801,23 @@
    "by": "metal3"
   },
   {
+   "rule": "V2.c1",
+   "kind": "endcap",
+   "text": "Min. Metal2 endcap enclosure of Via2",
+   "value": "Vn_c1",
+   "layer": "via2_std",
+   "by": "metal2",
+   "min": "Vn_c"
+  },
+  {
+   "rule": "M3.c1",
+   "kind": "endcap",
+   "text": "Min. Metal3 endcap enclosure of Via2",
+   "value": 0.05,
+   "layer": "via2",
+   "by": "metal3"
+  },
+  {
    "rule": "M3.d",
    "kind": "area",
    "text": "Min. Metal3 area (um2)",
@@ -803,6 +869,23 @@
    "by": "metal4"
   },
   {
+   "rule": "V3.c1",
+   "kind": "endcap",
+   "text": "Min. Metal3 endcap enclosure of Via3",
+   "value": "Vn_c1",
+   "layer": "via3_std",
+   "by": "metal3",
+   "min": "Vn_c"
+  },
+  {
+   "rule": "M4.c1",
+   "kind": "endcap",
+   "text": "Min. Metal4 endcap enclosure of Via3",
+   "value": 0.05,
+   "layer": "via3",
+   "by": "metal4"
+  },
+  {
    "rule": "M4.d",
    "kind": "area",
    "text": "Min. Metal4 area (um2)",
@@ -850,6 +933,23 @@
    "kind": "enclosure",
    "text": "Min. Metal5 enclosure of Via4",
    "value": "Mn_c",
+   "layer": "via4",
+   "by": "metal5"
+  },
+  {
+   "rule": "V4.c1",
+   "kind": "endcap",
+   "text": "Min. Metal4 endcap enclosure of Via4",
+   "value": "Vn_c1",
+   "layer": "via4_std",
+   "by": "metal4",
+   "min": "Vn_c"
+  },
+  {
+   "rule": "M5.c1",
+   "kind": "endcap",
+   "text": "Min. Metal5 endcap enclosure of Via4",
+   "value": 0.05,
    "layer": "via4",
    "by": "metal5"
   },

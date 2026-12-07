@@ -109,7 +109,7 @@ def test_bundled_table_on_contacts():
     oversized = _rules(dict(good, **{"Cont.drawing": [rect(100, 70, 280, 250)]}))
     assert {"Cnt.a", "CntB.a"} <= set(oversized)
     bare = dict(good, **{"Metal1.drawing": [rect(400, 0, 1000, 300)]})
-    assert _rules(bare) == ["Cnt.h", "M1.c"]
+    assert _rules(bare) == ["Cnt.h", "M1.c", "M1.c1"]
     lost = dict(good, **{"Cont.drawing": [rect(100, 70, 260, 230), rect(100, 1000, 260, 1160)],
                          "Metal1.drawing": metal + [rect(0, 900, 600, 1300)]})
     assert _rules(lost) == ["Cnt.g"]
@@ -130,3 +130,34 @@ def test_abutting_regions_count_as_zero_space_only_when_asked():
     strip = drc.Region([rect(340, -200, 470, 400)])
     assert drc.edgePairs(bar, strip, 110, "space") == []
     assert [round(p[2]) for p in drc.edgePairs(bar, strip, 110, "space", touching=True)] == [0]
+
+
+def _endcap(west, east, south, north):
+    cut = drc.Region([rect(0, 0, 160, 160)])
+    metal = drc.Region([rect(-west, -south, 160 + east, 160 + north)])
+    return len(drc.endcapViolations(cut, metal, 50))
+
+
+def test_endcap_allows_one_short_side_or_two_opposite():
+    assert _endcap(50, 50, 50, 50) == 0
+    assert _endcap(0, 50, 50, 50) == 0      # end of a line
+    assert _endcap(0, 0, 50, 50) == 0       # line as wide as the cut
+    assert _endcap(200, 200, 45, 45) == 0
+
+
+def test_endcap_rejects_adjacent_short_sides_and_bare_cuts():
+    assert _endcap(0, 50, 0, 50) == 1       # corner
+    assert _endcap(49, 300, 49, 300) == 1
+    assert _endcap(50, 300, 50, 300) == 0
+    assert _endcap(10, 10, 10, 80) == 1
+    assert _endcap(30, 30, 30, 30) == 1
+    cut = drc.Region([rect(0, 0, 160, 160)])
+    assert len(drc.endcapViolations(cut, drc.Region([rect(100, 0, 600, 160)]), 50)) == 1
+    assert len(drc.endcapViolations(cut, drc.Region(), 50)) == 1
+
+
+def test_endcap_with_a_minimum_enclosure():
+    cut = drc.Region([rect(0, 0, 190, 190)])
+    line = drc.Region([rect(-5, -60, 195, 250)])
+    assert drc.endcapViolations(cut, line, 50, minimum=10) != []
+    assert drc.endcapViolations(cut, line, 50, minimum=5) == []

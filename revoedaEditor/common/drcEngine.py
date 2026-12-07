@@ -7,7 +7,7 @@
 
 The engine works on merged polygons per layer, in integer nanometers, and
 knows a small set of measurements: width, spacing, separation between two
-layers, enclosure, area, enclosed area, exact size, and "nothing may be here".
+layers, enclosure, end-cap enclosure, area, enclosed area, exact size, and "nothing may be here".
 A PDK describes its rules in a JSON table (see ``loadRuleTable``); nothing in
 this module is specific to one process.
 
@@ -463,6 +463,57 @@ def edgePairs(a: Region, b: Region, limit: float, mode: str,
     return result
 
 
+def endcapViolations(cuts: Region, metal: Region, limit: float,
+                     minimum: float | None = None) -> list:
+    """Cuts (contacts, vias) without enough metal past them.
+
+    A rectangular cut may have less than ``limit`` of metal beyond one side,
+    or beyond two opposite sides, as long as the other sides have it: a cut at
+    the end of a line, or in a line no wider than itself. Less than ``limit``
+    on two adjacent sides, or on three or more, is a violation, as is a cut
+    that is not a rectangle or is not covered by the metal. With ``minimum``
+    any side below that enclosure is a violation too.
+
+    Returns ``(polygon, shortestEnclosure)`` pairs.
+    """
+    if not cuts:
+        return []
+    out = []
+    sides: dict = {}
+    for n, poly in enumerate(cuts.polys):
+        if not _isRect(poly):
+            out.append((poly, None))
+            continue
+        x0, y0 = poly.points.min(axis=0)
+        x1, y1 = poly.points.max(axis=0)
+        sides[(x1, y0, x1, y1)] = (n, "E")
+        sides[(x1, y1, x0, y1)] = (n, "N")
+        sides[(x0, y1, x0, y0)] = (n, "W")
+        sides[(x0, y0, x1, y0)] = (n, "S")
+    uncovered = {_boxOf(p.points) for p in cuts.inside(metal, keep=False).polys}
+    short: dict = {}
+    least: dict = {}
+    edges = cuts.edges()
+    if metal:
+        for _ca, _cb, dist, i, _j, _marker in edgePairs(cuts, metal, limit, "enclosure",
+                                                        projection=True):
+            hit = sides.get(tuple(float(v) for v in edges[i]))
+            if hit is None:
+                continue
+            short.setdefault(hit[0], set()).add(hit[1])
+            least[hit[0]] = min(least.get(hit[0], dist), dist)
+    allowed = ({"E"}, {"W"}, {"N"}, {"S"}, {"E", "W"}, {"N", "S"})
+    for n, poly in enumerate(cuts.polys):
+        if not _isRect(poly):
+            continue
+        if _boxOf(poly.points) in uncovered:
+            out.append((poly, 0.0))
+        elif n in short and (short[n] not in allowed
+                             or (minimum is not None and least[n] < minimum - 1e-6)):
+            out.append((poly, least[n]))
+    return out
+
+
 # --------------------------------------------------------------------------
 # rule tables
 # --------------------------------------------------------------------------
@@ -572,6 +623,11 @@ def runCheck(table: dict, check: dict, regions: dict) -> list:
             w, h = np.ptp(poly.points[:, 0]), np.ptp(poly.points[:, 1])
             if not _isRect(poly) or abs(w - limit) > 0.5 or abs(h - limit) > 0.5:
                 add(poly.points, min(w, h) / 1000.0, limit / 1000.0)
+    elif kind == "endcap":
+        for poly, value in endcapViolations(
+                regions[check["layer"]], regions[check["by"]], _value(table, check) * 1000.0,
+                _value(table, check, "min") * 1000.0 if "min" in check else None):
+            add(poly.points, None if value is None else value / 1000.0, _value(table, check))
     elif kind == "max_width":
         half = _value(table, check) * 500.0
         for poly in regions[check["layer"]].sized(-half).sized(half).polys:
