@@ -151,7 +151,7 @@ class ProjectManager:
             design_view.reworkDesignLibrariesView(self._main_window.libraryDict)
             tv = getattr(design_view, "treeView", None)
             if tv is not None:
-                tv.expandAll()
+                tv.collapseAll()  # libraries open on demand
 
         # 7. Load and apply revoeda.conf state. Project loading restores the
         # saved session synchronously below.

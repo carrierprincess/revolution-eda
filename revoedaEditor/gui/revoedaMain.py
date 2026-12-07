@@ -751,7 +751,7 @@ class MainWindow(QMainWindow):
             self.libraryBrowser.selectTreeViewClick()
             tv = getattr(self.libraryBrowser.designView, "treeView", None)
             if tv is not None:
-                tv.expandAll()
+                tv.collapseAll()  # libraries open on demand
         except Exception:
             pass
         self.libraryDock = dock
