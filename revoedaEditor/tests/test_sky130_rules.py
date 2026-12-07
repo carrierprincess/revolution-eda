@@ -194,3 +194,10 @@ def test_diffusion_far_from_a_tap_is_a_latch_up_hit(table, gap, hits):
     }
     rules = sorted(v.rule for rule in ("lu.2", "lu.3") for v in found(table, shapes, rule))
     assert rules == ["lu.2", "lu.3"][:2 * hits]
+
+
+def test_tap_distance_is_left_to_the_full_check(table):
+    """While drawing, only the metal near the shape in hand is looked at; the
+    nearest tap may be outside it."""
+    live = {check["rule"]: check.get("live", True) for check in table["checks"]}
+    assert live["lu.2"] is False and live["lu.3"] is False

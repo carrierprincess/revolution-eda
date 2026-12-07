@@ -3055,6 +3055,31 @@ class layoutScene(editorScene):
                 return candidate
         return None
 
+    def schematicEndpoints(self, schematicTuple=None) -> tuple[dict, list]:
+        """``({net name: [(instance name, pin name), ...]}, records)`` read
+        from the schematic; a schematic's own pin has an empty instance name.
+
+        The schematic is the one given, the one the flylines last used, or
+        the one this layout belongs to. Both are empty when there is none or
+        it cannot be read.
+        """
+        if schematicTuple is None:
+            schematicTuple = self._flylineSource \
+                or self._inferFlylineSource()
+        if schematicTuple is None:
+            return {}, []
+        self._flylineSource = schematicTuple
+        try:
+            with schematicTuple.viewItem.viewPath.open("rb") as f:
+                data = orjson.loads(f.read())
+        except (OSError, orjson.JSONDecodeError) as e:
+            self.logger.error(f"Failed to load schematic for flylines: {e}")
+            return {}, []
+        records = data[2:] if len(data) > 2 else []
+        pinLocator = lj.makeSymbolPinLocator(self.libraryDict)
+        endpoints, _diags = corr.flylineEndpoints(records, pinLocator)
+        return endpoints, records
+
     def schematicNetPins(self, schematicTuple=None) -> dict:
         """``{net name: [layout pin items]}`` as the schematic connects them.
 
@@ -3064,21 +3089,7 @@ class layoutScene(editorScene):
         and each of its own pins on the layout pin of that name. Empty when
         no schematic is known or it cannot be read.
         """
-        if schematicTuple is None:
-            schematicTuple = self._flylineSource \
-                or self._inferFlylineSource()
-        if schematicTuple is None:
-            return {}
-        self._flylineSource = schematicTuple
-        try:
-            with schematicTuple.viewItem.viewPath.open("rb") as f:
-                data = orjson.loads(f.read())
-        except (OSError, orjson.JSONDecodeError) as e:
-            self.logger.error(f"Failed to load schematic for flylines: {e}")
-            return {}
-        pinLocator = lj.makeSymbolPinLocator(self.libraryDict)
-        endpoints, _diags = corr.flylineEndpoints(
-            data[2:] if len(data) > 2 else [], pinLocator)
+        endpoints, _records = self.schematicEndpoints(schematicTuple)
 
         sdlInsts, namedInsts, topPins = {}, {}, {}
         for item in self.items():

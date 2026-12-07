@@ -1,0 +1,150 @@
+# SPDX-License-Identifier: MPL-2.0
+#
+# RevoEDA
+# Copyright (c) 2026 carrierprincess
+
+"""Place a row from a schematic in the application, report as JSON.
+
+Run as ``python placeAppRun.py`` with ``HOME`` pointing at an empty folder.
+Writes a made-up buffer cell and tap cell into the SKY130 example project,
+with a schematic of three buffers in a chain and an empty layout, then runs
+Create > Place Row From Schematic twice and Route All From Schematic once.
+"""
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+SOURCE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(SOURCE))
+os.chdir(os.environ["HOME"])
+sys.argv = [str(SOURCE / "revoeda.py")]
+
+import revoedaEditor.backend.kits as kits  # noqa: E402
+
+kit = next(k for k in kits.availableKits(SOURCE) if k.path.name == "sky130_pdk")
+project = kits.exampleProject(Path(os.environ["HOME"]) / "projects", kit, SOURCE)
+os.chdir(project)
+
+import revoeda  # noqa: E402
+
+app = revoeda.revoedaApp(sys.argv, projectDir=project, showSplash=False)
+window = app.appMainW
+window.show()
+
+
+def pump(seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        app.processEvents()
+
+
+pump(4)
+import revoedaEditor.backend.dataDefinitions as ddef  # noqa: E402
+import revoedaEditor.backend.libraryMethods as libm  # noqa: E402
+import revoedaEditor.backend.standardCells as sc  # noqa: E402
+import revoedaEditor.common.layoutShapes as lshp  # noqa: E402
+import revoedaEditor.gui.layoutDrc as ldrc  # noqa: E402
+import revoedaEditor.gui.layoutPlace as lplace  # noqa: E402
+from revoedaEditor.backend.pdkLoader import lazyPDKModule  # noqa: E402
+
+layers = lazyPDKModule("layoutLayers").pdkAllLayers
+
+
+def index(name, purpose):
+    return next(i for i, layer in enumerate(layers)
+                if layer.name == name and str(layer.purpose) == purpose)
+
+
+OUTLINE, LI, TEXT = index("prBoundary", "boundary"), index("li1", "drawing"), index("li1", "label")
+HEAD = [{"viewType": "layout", "schemaVersion": "1.0"}, {"snapGrid": [5, 5]}]
+
+
+def rect(layer, x0, y0, x1, y1):
+    return {"type": "Rect", "tl": [x0, y0], "br": [x1, y1], "ln": layer}
+
+
+def label(text, x, y):
+    return {"type": "Label", "st": [x, y], "lt": text, "ff": "Arial", "fs": "Regular",
+            "fh": "10", "la": "Center", "lo": "R0", "ang": 0.0, "fl": [1, 1], "ln": TEXT}
+
+
+work = project / "libraries" / "work"
+for name in ("blk", "blktap", "chain"):
+    (work / name).mkdir(exist_ok=True)
+(work / "blk" / "layout.json").write_text(json.dumps(HEAD + [
+    rect(OUTLINE, 0, 0, 2000, 2720),
+    rect(LI, 300, 1000, 500, 1600), label("A", 400, 1300),
+    rect(LI, 1500, 1000, 1700, 1600), label("Y", 1600, 1300)]))
+(work / "blktap" / "layout.json").write_text(json.dumps(HEAD + [rect(OUTLINE, 0, 0, 460, 2720)]))
+symbol = sc.symbolItems("blk", "blk", [sc.Pin("A", "Input"), sc.Pin("Y", "Output")], "")
+symbol = [item for item in symbol if item.get("nam") != "SpiceIncludeLine"]
+(work / "blk" / "symbol.json").write_text(json.dumps(symbol))
+at = {item["nam"]: item["st"] for item in symbol if item.get("type") == "pin"}
+
+
+def net(start, dx, name):
+    return {"type": "scn", "st": list(start), "end": [start[0] + dx, start[1]],
+            "nam": name, "ns": 3}
+
+
+# the chain runs X3 -> X1 -> X2, so the row's order must come from the wiring
+schematic = [{"viewType": "schematic", "schemaVersion": "1.0"},
+             {"snapGrid": [10, 10], "snapConnectDistance": 20}]
+chain = [("X3", "IN", "n1"), ("X1", "n1", "n2"), ("X2", "n2", "OUT")]
+ends = {}
+for number, (name, inNet, outNet) in enumerate(chain):
+    x = number * 300
+    a, y = (x + at["A"][0], at["A"][1]), (x + at["Y"][0], at["Y"][1])
+    ends[inNet], ends[outNet] = (a[0] - 40, a[1]), (y[0] + 40, y[1])
+    schematic += [
+        {"type": "sys", "lib": "work", "cell": "blk", "view": "symbol", "nam": name,
+         "ic": number + 1, "ld": {"@instName": [name, True], "@cellName": ["blk", False]},
+         "loc": [x, 0], "ang": 0, "ign": 0, "fl": [1, 1]},
+        net(a, -40, inNet), net(y, 40, outNet)]
+schematic += [
+    {"type": "scp", "st": list(ends["IN"]), "pn": "IN", "pd": "Input", "pt": "Signal",
+     "ang": 0, "fl": [1.0, 1.0]},
+    {"type": "scp", "st": list(ends["OUT"]), "pn": "OUT", "pd": "Output", "pt": "Signal",
+     "ang": 0, "fl": [1.0, 1.0]}]
+(work / "chain" / "schematic.json").write_text(json.dumps(schematic))
+(work / "chain" / "layout.json").write_text(json.dumps(HEAD))
+
+libView = window.libraryBrowser.designView
+libView.reworkDesignLibrariesView(libView.libraryModel.libraryDict)
+pump(1)
+cellItem = libm.getCellItem(libm.getLibItem(libView.libraryModel, "work"), "chain")
+libView.openView(libm.getViewItem(cellItem, "layout"))
+pump(2)
+editor = window.openViews.get(ddef.viewNameTuple("work", "chain", "layout"))
+scene = editor.centralW.scene
+SETTINGS = {"library": "work", "prefix": "", "tap": "blktap", "tapEvery": 20.0}
+
+
+def row():
+    cells = [item for item in scene.items()
+             if item.parentItem() is None and isinstance(item, lshp.layoutInstance)]
+    spans = [(item.instanceName, lplace.outline(item)) for item in cells]
+    return sorted(([name, box.left(), box.right()] for name, box in spans),
+                  key=lambda entry: entry[1])
+
+
+summary = editor.placeRowClick(False, SETTINGS)
+pump(0.5)
+result = {"placed": summary.placed, "created": summary.created, "taps": summary.taps,
+          "pins": sorted(summary.pins), "width": summary.width, "message": summary.message,
+          "row": row(), "flylines": len(scene._flylines)}
+again = editor.placeRowClick(False, SETTINGS)
+pump(0.5)
+result.update(again=row(), againPins=again.pins)
+routed = editor.routeAllClick(False)
+pump(0.5)
+violations, _checked, _seconds = ldrc.checkScene(scene)
+scene.rebuildFlylines()
+result.update(routed=routed.routed, failed=routed.failed, routeMessage=routed.message,
+              violations=sorted({v.rule for v in violations}),
+              flylinesAfter=len(scene._flylines))
+print("RESULT " + json.dumps(result), flush=True)
+os._exit(0)

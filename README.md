@@ -85,7 +85,8 @@ out, check it, extract it and simulate it in one window. It is written in Python
 | Area | State |
 | --- | --- |
 | Schematic and symbol editors | Working. |
-| Layout editor | Working, with parametric cells. Devices are created from the schematic and kept in step with it, with flylines and cross-probing. Placing them is done by hand. |
+| Layout editor | Working, with parametric cells. Devices are created from the schematic and kept in step with it, with flylines and cross-probing. |
+| Placement | **Create > Place Row From Schematic** creates the schematic's cells, puts connected ones side by side in one abutted row, adds well taps where the kit names a tap cell, and makes the layout's pins. Anything else is placed by hand. |
 | Wiring | **Create > Route Wire** routes one wire between two clicked points, around other nets' metal and across layers with vias. **Create > Route All From Schematic** does that for every net the schematic connects and the layout has not, leaving the supplies. A wire drawn by hand starts on the metal under the cursor at its legal width. |
 | Checks while drawing | Spacing and width against the kit's rules, and shorts: joining two different nets is flagged, with unnamed nets known from the schematic. Off, notify or enforce. |
 | Design rule check | Built in; rules come from a table in the kit. |
@@ -139,7 +140,10 @@ Simulation needs `ngspice` on the path.
 - **Routing.** One net at a time with no second try: a wire routed early can block a later
   one, and that net is reported, not solved. Wires are the smallest legal width, supplies are
   left to draw by hand, and antenna rules are checked only afterwards. Layout cells are matched
-  to the schematic by instance name. There is no placer.
+  to the schematic by instance name.
+- **Placement.** One row of cells that carry a placement outline, which standard cells do and
+  the kit's transistors do not. The order follows the wiring but is not optimized, and nothing
+  is flipped or stacked into several rows.
 - **Extraction.** Diffusion is treated as ideal, coupling capacitance is placed between whole
   nets, and results have not been compared with a reference extractor.
 - **Simulation.** One process corner per run; no Monte Carlo.

@@ -134,6 +134,10 @@ class layoutEditor(edw.editorWindow):
         self.routeWireAction.setToolTip(
             "Click metal to start from, then the net to reach: the wire is routed "
             "around other nets")
+        self.placeRowAction = QAction("Place Row From Schematic", self)
+        self.placeRowAction.setToolTip(
+            "Create the schematic's cells, put connected ones side by side in "
+            "one row, and add well taps and pins")
         self.routeAllAction = QAction("Route All From Schematic", self)
         self.routeAllAction.setToolTip(
             "Route every net the schematic connects and the layout has not; "
@@ -191,6 +195,7 @@ class layoutEditor(edw.editorWindow):
         self.menuCreate.addAction(self.createRectAction)
         self.menuCreate.addAction(self.createPathAction)
         self.menuCreate.addAction(self.routeWireAction)
+        self.menuCreate.addAction(self.placeRowAction)
         self.menuCreate.addAction(self.routeAllAction)
         self.menuCreate.addAction(self.createPinAction)
         self.menuCreate.addAction(self.createLabelAction)
@@ -341,6 +346,7 @@ class layoutEditor(edw.editorWindow):
         self.highlightNetAction.triggered.connect(self.highlightNetClick)
         self.routeWireAction.triggered.connect(self.routeWireClick)
         self.routeAllAction.triggered.connect(self.routeAllClick)
+        self.placeRowAction.triggered.connect(self.placeRowClick)
         self.clearNetHighlightsAction.triggered.connect(
             self.clearNetHighlightsClick)
 
@@ -367,6 +373,17 @@ class layoutEditor(edw.editorWindow):
         scene.routeFrom = None
         scene.editModes.setMode("routeWire")
         self.messageLine.setText(scene.messages["routeWire"])
+
+    def placeRowClick(self, s, settings=None):
+        """Place the schematic's cells in a row and say what was done."""
+        from revoedaEditor.gui import layoutPlace
+        scene = self.centralW.scene
+        summary = layoutPlace.placeRow(scene, settings)
+        self.messageLine.setText(summary.message)
+        if summary.placed:
+            scene.rebuildFlylines()
+            self.fitToWindow()
+        return summary
 
     def routeAllClick(self, s):
         """Route what the schematic connects and report it on the message

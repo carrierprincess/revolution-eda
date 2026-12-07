@@ -18,6 +18,8 @@
     "prefix": "sky130_fd_sc_hd__",
     "title": "SkyWater high-density standard cells",
     "source": "https://raw.githubusercontent.com/google/skywater-pdk-libs-sky130_fd_sc_hd/main/cells/{family}/{cell}.{ext}",
-    "examples": "dfxtp_1 inv_1 nand2_1 buf_2"
+    "examples": "dfxtp_1 inv_1 nand2_1 buf_2",
+    "tap": "tapvpwrvgnd_1",
+    "tapEvery": 20.0
   }
 }

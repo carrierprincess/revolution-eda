@@ -2185,13 +2185,15 @@
    "rule": "lu.2",
    "kind": "empty",
    "text": "N-diffusion must be within 15 um of a P-tap (latch-up)",
-   "layer": "ndiff_far_from_tap"
+   "layer": "ndiff_far_from_tap",
+   "live": false
   },
   {
    "rule": "lu.3",
    "kind": "empty",
    "text": "P-diffusion must be within 15 um of an N-tap in its well (latch-up)",
-   "layer": "pdiff_far_from_tap"
+   "layer": "pdiff_far_from_tap",
+   "live": false
   },
   {
    "rule": "dnwell.5",

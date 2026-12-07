@@ -233,7 +233,7 @@ def _layoutEditorForPluginMenu(pluginsObj):
         "createPolygonAction", "multipartAction", "rulerAction",
         "delSelectedRulerAction", "delRulerAction", "renumberInstanceAction",
         "exportGDSAction", "exportOASAction", "highlightNetAction",
-        "routeWireAction", "routeAllAction",
+        "routeWireAction", "routeAllAction", "placeRowAction",
         "clearNetHighlightsAction", "goUpAction", "goDownAction",
         "flattenAction", "makeCellAction",
     ):
