@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import math
 import re
 import shutil
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -1892,13 +1894,39 @@ class SimMainWindow(QMainWindow):
             if "ngspice" in low:
                 return "Ngspice"
             return "Xyce"
-        if shutil.which("Xyce") or shutil.which("xyce"):
-            return "Xyce"
-        if shutil.which("vacask"):
-            return "VACASK"
-        if shutil.which("ngspice"):
-            return "Ngspice"
+        # An installed simulator is only the automatic choice when there are
+        # device models for it; without any, the built-in engine (which
+        # carries its own) is the one that can run the design.
+        installed = (
+            ("Xyce", shutil.which("Xyce") or shutil.which("xyce")),
+            ("VACASK", shutil.which("vacask")),
+            ("Ngspice", shutil.which("ngspice")),
+        )
+        for name, found in installed:
+            if found and self._hasModelsFor(name):
+                return name
         return "Built-in SPICE"
+
+    def _simulatorsWithModelsNotInstalled(self) -> list[str]:
+        """Simulators the PDK or project has models for that are not installed."""
+        names = {"Xyce": ("Xyce", "xyce"), "VACASK": ("vacask",), "Ngspice": ("ngspice",)}
+        missing = []
+        for name, binaries in names.items():
+            settings = simulatorModelSettings(name, self._projectDir())
+            if (settings["libraries"] or settings["osdi"]) and not any(
+                    shutil.which(binary) for binary in binaries):
+                missing.append(name.lower() if name == "Ngspice" else name)
+        return missing
+
+    def _projectDir(self) -> Path | None:
+        runPath = getattr(self.appMainW, "runPath", None)
+        return Path(runPath) if runPath else None
+
+    def _hasModelsFor(self, flavor: str) -> bool:
+        if self.benchState.get("modelLibraries") or self.benchState.get("includePaths"):
+            return True
+        settings = simulatorModelSettings(flavor, self._projectDir())
+        return bool(settings["libraries"] or settings["osdi"])
 
     def buildCompleteNetlistText(self, coreBodyText: str | None = None,
                                  paramOverrides: dict[str, float] | None = None) -> str:
@@ -1937,6 +1965,14 @@ class SimMainWindow(QMainWindow):
     def _appendSpiceControlCards(self, body: str, flavor: str, tempC: float,
                                  paramOverrides: dict[str, float] | None = None) -> str:
         lines = [ln for ln in body.splitlines() if ln.strip().upper() != ".END"]
+        if flavor == "Ngspice":
+            # ngspice knows only node 0 as ground; the schematic's global
+            # ground net is called gnd!
+            lines = [
+                ln if ln.lstrip().startswith("*")
+                else re.sub(r"(?<![\w!.])gnd!(?![\w!])", "0", ln)
+                for ln in lines
+            ]
         headerCards: list[str] = [f".TEMP {tempC:.4g}"]
 
         mergedVars: dict[str, Any] = {
@@ -1947,8 +1983,22 @@ class SimMainWindow(QMainWindow):
         for name, val in mergedVars.items():
             headerCards.append(f".PARAM {name}={val}")
 
-        for mlib in self.benchState.get("modelLibraries", []):
+        benchLibraries = self.benchState.get("modelLibraries", [])
+        for mlib in benchLibraries:
             headerCards.append(f'.INCLUDE "{mlib}"')
+        if not benchLibraries:
+            # nothing chosen on the bench: use what the PDK or project
+            # declares for this simulator
+            settings = simulatorModelSettings(flavor, self._projectDir())
+            for path, section in settings["libraries"]:
+                headerCards.append(
+                    f'.LIB "{path}" {section}' if section else f'.INCLUDE "{path}"')
+            if flavor == "Ngspice" and settings["osdi"]:
+                # compiled Verilog-A models must be loaded before the
+                # circuit is parsed
+                headerCards.append(".control")
+                headerCards.extend(f"pre_osdi {path}" for path in settings["osdi"])
+                headerCards.append(".endc")
         for inc in self.benchState.get("includePaths", []):
             headerCards.append(f'.INCLUDE "{inc}"')
 
@@ -2087,6 +2137,15 @@ class SimMainWindow(QMainWindow):
 
         flavor = self._selectedSimulatorFlavor()
         if flavor == "Built-in SPICE":
+            missing = self._simulatorsWithModelsNotInstalled()
+            if missing and self.simCombo.currentText() not in (
+                    "Xyce", "VACASK", "Ngspice", "Built-in SPICE"):
+                # The PDK's device models are written for a simulator that is
+                # not on this machine; the built-in engine cannot read them.
+                self.statusLine.setText(
+                    "Cannot simulate: this PDK's device models need "
+                    f"{' or '.join(missing)}, which was not found on this machine.")
+                return
             self._runWithBuiltinEngine(self.lastNetlistPath)
             return
 
@@ -2126,9 +2185,20 @@ class SimMainWindow(QMainWindow):
         proc.finished.connect(_onFinished)
         proc.start(exe, args)
 
-    def _runWithBuiltinEngine(self, netlistPath: Path) -> revplot.SimulationDataset:
+    def _runWithBuiltinEngine(
+            self, netlistPath: Path) -> revplot.SimulationDataset | None:
         self._syncStateFromUi()
         deckText = netlistPath.read_text(encoding="utf-8")
+        if not BuiltinSpiceEngine(deckText).elements:
+            des = self.benchState.get("design", {})
+            if des.get("lib") and des.get("cell"):
+                reason = (f"The netlist for {des['lib']}/{des['cell']} has no "
+                          "devices to simulate.")
+            else:
+                reason = ("No schematic is linked to this bench. Choose a "
+                          "design, or open a schematic and press Run Sim.")
+            self.statusLine.setText(f"Nothing to simulate. {reason}")
+            return None
         tempVal = float(self.benchState.get("temperature", 27.0))
         tempC = (
             tempVal - 273.15
@@ -2260,9 +2330,15 @@ class SimMainWindow(QMainWindow):
                 if pIt is None or pIt.checkState() == Qt.CheckState.Checked:
                     plotExprs.append(expr)
 
-        self.statusLine.setText(
-            f"Simulation complete: {ds.plotName} ({len(ds.runs)} run(s))"
-        )
+        status = f"Simulation complete: {ds.plotName} ({len(ds.runs)} run(s))"
+        try:
+            if self.lastNetlistPath is not None and not deckHasSources(
+                    self.lastNetlistPath.read_text(encoding="utf-8")):
+                status += (" — the netlist has no voltage or current source, "
+                           "so every node sits at 0 V")
+        except OSError:
+            pass
+        self.statusLine.setText(status)
         if plotExprs or ds.signalNames():
             self.openWaveformPlotter(initialExpressions=plotExprs or None)
 
@@ -2365,6 +2441,109 @@ def openCellView(viewItemT: ddef.viewItemTuple) -> SimMainWindow:
         return createCellView(viewItemT)
     win = SimMainWindow(viewItemTuple=viewItemT)
     return _registerOpenSimWindow(win)
+
+
+def simulatorModelSettings(flavor: str, projectDir: Path | None = None) -> dict:
+    """Model files a PDK or project declares for one simulator.
+
+    Reads ``modelLibSettings.json`` from the active PDK folder and, when
+    given, from the project folder; a simulator section in the project file
+    replaces the PDK's section for that simulator. Returns
+    ``{"libraries": [(path, section), ...], "osdi": [path, ...]}`` with
+    ``${PDK_ROOT}``, ``${PROJECT}``, ``${OSDI_PLATFORM}`` (``linux`` or
+    ``windows``), environment variables and ``~`` expanded.
+    Entries with ``"select": false`` are left out.
+    """
+    try:
+        from revoedaEditor.backend.pdkLoader import _get_pdk_path
+        pdkDir = _get_pdk_path()
+    except Exception:
+        pdkDir = None
+    section = None
+    for folder in (pdkDir, projectDir):
+        if folder is None:
+            continue
+        try:
+            data = json.loads(
+                (Path(folder) / "modelLibSettings.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        simulators = data.get("simulators", {}) if isinstance(data, dict) else {}
+        for name, entry in simulators.items():
+            if str(name).lower() == flavor.lower() and isinstance(entry, dict):
+                section = entry
+    result: dict = {"libraries": [], "osdi": []}
+    if section is None:
+        return result
+
+    def expand(text: str) -> str:
+        text = str(text).replace("${PDK_ROOT}", str(pdkDir or ""))
+        text = text.replace("${PROJECT}", str(projectDir or ""))
+        text = text.replace("${OSDI_PLATFORM}",
+                            "windows" if sys.platform.startswith("win") else "linux")
+        return os.path.expanduser(os.path.expandvars(text))
+
+    for entry in section.get("modelLibraries", []) or []:
+        if isinstance(entry, dict) and entry.get("select", True) and entry.get("modelPath"):
+            result["libraries"].append(
+                (expand(entry["modelPath"]), str(entry.get("modelSection", "") or "")))
+    for entry in section.get("osdi", []) or []:
+        result["osdi"].append(expand(entry))
+    return result
+
+
+def deckHasSources(deckText: str) -> bool:
+    """Whether a netlist holds at least one independent V or I source."""
+    return any(el.kind in ("V", "I") for el in BuiltinSpiceEngine(deckText).elements)
+
+
+def testbenchCellsFor(libraryDict: dict, libName: str, cellName: str) -> list[tuple[str, str]]:
+    """Cells whose schematic instantiates ``libName/cellName``.
+
+    Cells of the same library come first, then ones named ``tb_*`` or
+    ``*_tb``; the rest follow alphabetically.
+    """
+    found: list[tuple[str, str]] = []
+    for otherLib, libDir in (libraryDict or {}).items():
+        try:
+            cellDirs = sorted(p for p in Path(libDir).iterdir() if p.is_dir())
+        except OSError:
+            continue
+        for cellDir in cellDirs:
+            if (otherLib, cellDir.name) == (libName, cellName):
+                continue
+            try:
+                items = json.loads(
+                    (cellDir / "schematic.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if any(isinstance(it, dict) and it.get("type") == "sys"
+                   and it.get("lib") == libName and it.get("cell") == cellName
+                   for it in items):
+                found.append((otherLib, cellDir.name))
+
+    def rank(entry: tuple[str, str]):
+        name = entry[1].lower()
+        named = name.startswith("tb_") or name.endswith("_tb") or "testbench" in name
+        return (entry[0] != libName, not named, entry[1])
+
+    return sorted(found, key=rank)
+
+
+def startRevoedasimForCell(libraryDict: dict, libName: str, cellName: str) -> SimMainWindow | None:
+    """Open the bench of a cell that has no schematic window open yet."""
+    libDir = (libraryDict or {}).get(libName)
+    if libDir is None:
+        return None
+    cellDir = Path(libDir) / cellName
+    benchFile = cellDir / "revbench.json"
+    if not benchFile.is_file():
+        benchFile.write_text(
+            json.dumps(defaultRevbenchData(libName, cellName, "schematic"), indent=2),
+            encoding="utf-8")
+    vt = ddef.viewItemTuple(
+        libb.libraryItem(Path(libDir)), libb.cellItem(cellDir), libb.viewItem(benchFile))
+    return _registerOpenSimWindow(SimMainWindow(viewItemTuple=vt))
 
 
 def startRevoedasim(schematicEditorWindow) -> SimMainWindow:
