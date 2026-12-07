@@ -21,6 +21,7 @@ odLayer_drw = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=0,
+    datatype=0,
 )
 
 odLayer_pin = ddef.layLayer(
@@ -35,6 +36,7 @@ odLayer_pin = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=0,
+    datatype=1,
 )
 odLayer_txt = ddef.layLayer(
     name="od",
@@ -48,6 +50,7 @@ odLayer_txt = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=0,
+    datatype=2,
 )
 activeLayer_drw = ddef.layLayer(
     name="active",
@@ -61,6 +64,7 @@ activeLayer_drw = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=1,
+    datatype=0,
 )
 activeLayer_pin = ddef.layLayer(
     name="active",
@@ -74,6 +78,7 @@ activeLayer_pin = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=1,
+    datatype=1,
 )
 activeLayer_txt = ddef.layLayer(
     name="active",
@@ -87,6 +92,7 @@ activeLayer_txt = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=1,
+    datatype=2,
 )
 contactLayer_drw = ddef.layLayer(
     name="contact",
@@ -100,6 +106,7 @@ contactLayer_drw = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=2,
+    datatype=0,
 )
 contactLayer_pin = ddef.layLayer(
     name="contact",
@@ -113,6 +120,7 @@ contactLayer_pin = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=2,
+    datatype=1,
 )
 contactLayer_txt = ddef.layLayer(
     name="contact",
@@ -126,6 +134,7 @@ contactLayer_txt = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=2,
+    datatype=2,
 )
 poLayer_drw = ddef.layLayer(
     name="po",
@@ -139,6 +148,7 @@ poLayer_drw = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=3,
+    datatype=0,
 )
 poLayer_pin = ddef.layLayer(
     name="po",
@@ -152,6 +162,7 @@ poLayer_pin = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=3,
+    datatype=1,
 )
 poLayer_txt = ddef.layLayer(
     name="po",
@@ -165,6 +176,7 @@ poLayer_txt = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=3,
+    datatype=2,
 )
 m1Layer_drw = ddef.layLayer(
     name="m1",
@@ -177,7 +189,8 @@ m1Layer_drw = ddef.layLayer(
     z=4,
     visible=True,
     selectable=True,
-    gdsLayer=3,
+    gdsLayer=6,
+    datatype=0,
 )
 m1layer_pin = ddef.layLayer(
     name="m1",
@@ -190,7 +203,8 @@ m1layer_pin = ddef.layLayer(
     z=4,
     visible=True,
     selectable=True,
-    gdsLayer=3,
+    gdsLayer=6,
+    datatype=1,
 )
 m1layer_txt = ddef.layLayer(
     name="m1",
@@ -203,7 +217,8 @@ m1layer_txt = ddef.layLayer(
     z=4,
     visible=True,
     selectable=True,
-    gdsLayer=3,
+    gdsLayer=6,
+    datatype=2,
 )
 m2Layer_drw = ddef.layLayer(
     name="m2",
@@ -217,6 +232,7 @@ m2Layer_drw = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=4,
+    datatype=0,
 )
 m2Layer_pin = ddef.layLayer(
     name="m2",
@@ -230,6 +246,7 @@ m2Layer_pin = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=4,
+    datatype=1,
 )
 m2Layer_txt = ddef.layLayer(
     name="m2",
@@ -243,6 +260,7 @@ m2Layer_txt = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=4,
+    datatype=2,
 )
 via1Layer_drw = ddef.layLayer(
     name="via1",
@@ -256,6 +274,7 @@ via1Layer_drw = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=5,
+    datatype=0,
 )
 via1Layer_pin = ddef.layLayer(
     name="via1",
@@ -269,6 +288,7 @@ via1Layer_pin = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=5,
+    datatype=1,
 )
 via1Layer_txt = ddef.layLayer(
     name="via1",
@@ -282,6 +302,7 @@ via1Layer_txt = ddef.layLayer(
     visible=True,
     selectable=True,
     gdsLayer=5,
+    datatype=2,
 )
 pdkDrawingLayers = [
     odLayer_drw,
