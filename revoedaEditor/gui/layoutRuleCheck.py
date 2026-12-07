@@ -20,6 +20,7 @@ changes the design.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 from PySide6.QtCore import QRectF
@@ -236,23 +237,83 @@ def _checkWithTable(scene, activeTops, table) -> list[Violation]:
     return out
 
 
+_AUTO_NET = re.compile(r"net\d+$")
+_netCache: dict = {}
+
+
+def _named(name: str) -> str:
+    """A net's name, or "" for one the connectivity made up."""
+    return "" if not name or _AUTO_NET.match(name) else name
+
+
+def shorts(scene, activeItems) -> list[Violation]:
+    """Shapes in hand that would join two nets carrying different names.
+
+    The nets are those of the layout without the shapes in hand. Joining an
+    unnamed net to anything is how a wire is meant to end, so only a meeting
+    of two different names counts.
+    """
+    import revoedaEditor.connectivity as conn
+    activeTops = {_topItem(item) for item in activeItems if item is not None}
+    held = [(top, top.layer.name, footprint(top)) for top in activeTops
+            if getattr(getattr(top, "layer", None), "name", None)]
+    held = [(top, layer, box) for top, layer, box in held if box is not None]
+    if not held:
+        return []
+    key = (id(scene), scene.undoStack.index(), frozenset(id(top) for top in activeTops))
+    if _netCache.get("key") != key:
+        rest = [item for item in scene.items()
+                if item.parentItem() is None and item not in activeTops]
+        groups = conn.analyzeLayoutItems(rest, touchTolerance=1.0)[0]
+        _netCache.clear()
+        _netCache.update(key=key, groups=[g for g in groups if _named(g.name)])
+    out = []
+    for top, layer, box in held:
+        met = {}
+        own = _named(getattr(top, "name", "") or "")
+        if own:
+            met[own] = box
+        for group in _netCache["groups"]:
+            if group.name in met:
+                continue
+            for shape in group.shapes:
+                f = shape.footprint
+                if shape.layer_name != layer:
+                    continue
+                if (box.left() <= f.x2 and box.right() >= f.x1
+                        and box.top() <= f.y2 and box.bottom() >= f.y1):
+                    touch = box.intersected(QRectF(f.x1, f.y1, f.x2 - f.x1, f.y2 - f.y1))
+                    met[group.name] = box if touch.isEmpty() else touch
+                    break
+        if len(met) > 1:
+            names = sorted(met)
+            region = met[names[-1] if names[-1] != own else names[0]]
+            out.append(Violation("short", layer, region, None, None,
+                                 f"joins net {names[0]} to net {names[1]}"))
+    return out
+
+
 def check(scene, activeItems) -> tuple[list[Halo], list[Violation]]:
     """Check the shapes in hand against the geometry around them."""
     halos, violations = _checkByBoxes(scene, activeItems)
+    try:
+        joined = shorts(scene, activeItems)
+    except Exception:  # noqa: BLE001 - connectivity trouble must not stop drawing
+        joined = []
     try:
         table = _liveTable()
     except Exception:  # noqa: BLE001 - a broken table must not stop drawing
         table = None
     if table is None:
-        return halos, violations
+        return halos, joined + violations
     activeTops = {_topItem(item) for item in activeItems if item is not None}
     try:
-        return halos, _checkWithTable(scene, activeTops, table)
+        return halos, joined + _checkWithTable(scene, activeTops, table)
     except Exception as error:  # noqa: BLE001
         logger = getattr(scene, "logger", None)
         if logger is not None:
             logger.warning(f"Live rule check failed: {error}")
-        return halos, violations
+        return halos, joined + violations
 
 
 def _checkByBoxes(scene, activeItems) -> tuple[list[Halo], list[Violation]]:

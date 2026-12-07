@@ -168,13 +168,15 @@ class layoutScene(editorScene):
             defaultPathDefTuple = ddef.layoutPathDefTuple(
                 "m1", laylyr.pdkDrawingLayers[0], "", 0.2, 10.0, 0.0, 0.0, 0.1, 10.0
             )
+        # the definition gives the width in layout units; the path wants database units
+        defaultWidth = float(defaultPathDefTuple.minWidth) * float(getattr(fabproc, "dbu", 1) or 1)
         self.newPathTuple = ddef.layoutPathTuple(
             "",
             defaultPathDefTuple.layer,
             0,
-            defaultPathDefTuple.minWidth,
-            int(defaultPathDefTuple.minWidth / 2),
-            int(defaultPathDefTuple.minWidth / 2),
+            defaultWidth,
+            int(defaultWidth / 2),
+            int(defaultWidth / 2),
         )
         self.draftLine = None
         self.m45Rotate = QTransform().rotate(-45)
@@ -1119,6 +1121,12 @@ class layoutScene(editorScene):
         else:
             startPoint = point
             continuation = False
+            from revoedaEditor.gui import layoutTools
+            started = layoutTools.startOnMetal(self, point)
+            if started is not None:
+                net = self.newPathTuple.name
+                self.editorWindow.messageLine.setText(
+                    f"Path on {started}" + (f", net {net}" if net else ""))
         self._createLayoutPath(startPoint, continuation)
 
     _PATH_MODE_NAMES: ClassVar = {0: "Manhattan", 1: "Diagonal", 2: "Any Angle",

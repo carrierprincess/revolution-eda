@@ -25,6 +25,9 @@ import revoedaEditor.common.layoutShapes as lshp
 from revoedaEditor.common.layoutMerge import _GDSTK_PRECISION
 
 
+_AUTO_NET = re.compile(r"net\d+$")
+
+
 def _process():
     from revoedaEditor.backend.pdkLoader import lazyPDKModule
     return lazyPDKModule("process")
@@ -37,6 +40,45 @@ def _layers():
 
 def _isDrawing(layer) -> bool:
     return str(getattr(layer, "purpose", "")).lower() in ("drw", "drawing")
+
+
+# ---- start a path on the metal under the cursor -----------------------------
+def startOnMetal(scene, point) -> str | None:
+    """Before a new path starts at ``point``: take the layer and the net name
+    of the highest wire layer there, at no less than its smallest legal width.
+
+    Returns that layer's name, or None when the point is on no wire layer and
+    the path settings stay as they were.
+    """
+    spec = scene.newPathTuple
+    if spec is None:
+        return None
+    process = _process()
+    paths = list(getattr(process, "processPaths", []))
+    order = {item.layer.name: index for index, item in enumerate(paths)}
+    x, y = point.x(), point.y()
+    best = None
+    for group in scene.connectivity:
+        for shape in group.shapes:
+            index = order.get(shape.layer_name)
+            if index is None or not shape.footprint.contains_point(x, y, 1.0):
+                continue
+            if best is None or index > best[0]:
+                best = (index, group.name)
+    if best is None:
+        return None
+    pathDef = paths[best[0]]
+    # a name the connectivity made up for an unnamed net is not worth keeping
+    netName = "" if _AUTO_NET.match(best[1] or "") else best[1]
+    smallest = float(pathDef.minWidth) * process.dbu
+    sameLayer = pathDef.layer.name == getattr(spec.layer, "name", None)
+    width = max(spec.width, smallest) if sameLayer else smallest
+    scene.newPathTuple = spec._replace(
+        name=netName or spec.name, layer=pathDef.layer, width=width,
+        startExtend=spec.startExtend if width == spec.width else width / 2,
+        endExtend=spec.endExtend if width == spec.width else width / 2)
+    scene.selectEdLayer = pathDef.layer
+    return pathDef.layer.name
 
 
 # ---- layer hop with a via ---------------------------------------------------
