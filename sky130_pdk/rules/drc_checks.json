@@ -42,7 +42,36 @@
   "met4_pin": "met4.pin",
   "met5_pin": "met5.pin",
   "li1_res_id": "li1.res",
-  "diff_hv_tag": "diff.hv"
+  "diff_hv_tag": "diff.hv",
+  "pd_fom": [
+   "diff.drawing",
+   "tap.drawing",
+   "diff.fill"
+  ],
+  "pd_li": [
+   "li1.drawing",
+   "li1.fill"
+  ],
+  "pd_met1": [
+   "met1.drawing",
+   "met1.fill"
+  ],
+  "pd_met2": [
+   "met2.drawing",
+   "met2.fill"
+  ],
+  "pd_met3": [
+   "met3.drawing",
+   "met3.fill"
+  ],
+  "pd_met4": [
+   "met4.drawing",
+   "met4.fill"
+  ],
+  "pd_met5": [
+   "met5.drawing",
+   "met5.fill"
+  ]
  },
  "derived": [
   [
@@ -1005,6 +1034,30 @@
    "interacting",
    "diff",
    "lvtn"
+  ],
+  [
+   "sd_not_hv",
+   "not",
+   "sd_diff",
+   "hv_sd"
+  ],
+  [
+   "hv_net_c",
+   "connected",
+   "difftap_c",
+   "hv_c"
+  ],
+  [
+   "hv_net_diff",
+   "and",
+   "hv_net_c",
+   "diff"
+  ],
+  [
+   "hv_untagged",
+   "not_interacting",
+   "hv_net_diff",
+   "diff_hv_tag"
   ]
  ],
  "checks": [
@@ -3072,8 +3125,8 @@
   {
    "rule": "pd.fom",
    "kind": "density",
-   "text": "fom must cover at least 0.33 of every 700 um window",
-   "layer": "difftap",
+   "text": "fom with its fill must cover at least 0.33 of every 700 um window",
+   "layer": "pd_fom",
    "window": 700,
    "step": 70,
    "min": 0.33
@@ -3081,8 +3134,8 @@
   {
    "rule": "pd.fom",
    "kind": "density",
-   "text": "fom must cover at most 0.57 of every 700 um window",
-   "layer": "difftap",
+   "text": "fom with its fill must cover at most 0.57 of every 700 um window",
+   "layer": "pd_fom",
    "window": 700,
    "step": 70,
    "max": 0.57
@@ -3090,8 +3143,8 @@
   {
    "rule": "pd.li",
    "kind": "density",
-   "text": "li must cover at least 0.35 of every 700 um window",
-   "layer": "li1",
+   "text": "li with its fill must cover at least 0.35 of every 700 um window",
+   "layer": "pd_li",
    "window": 700,
    "step": 70,
    "min": 0.35
@@ -3099,8 +3152,8 @@
   {
    "rule": "pd.li",
    "kind": "density",
-   "text": "li must cover at most 0.60 of every 700 um window",
-   "layer": "li1",
+   "text": "li with its fill must cover at most 0.60 of every 700 um window",
+   "layer": "pd_li",
    "window": 700,
    "step": 70,
    "max": 0.6
@@ -3108,8 +3161,8 @@
   {
    "rule": "pd.met1",
    "kind": "density",
-   "text": "met1 must cover at least 0.35 of every 700 um window",
-   "layer": "met1",
+   "text": "met1 with its fill must cover at least 0.35 of every 700 um window",
+   "layer": "pd_met1",
    "window": 700,
    "step": 70,
    "min": 0.35
@@ -3117,8 +3170,8 @@
   {
    "rule": "pd.met1",
    "kind": "density",
-   "text": "met1 must cover at most 0.60 of every 700 um window",
-   "layer": "met1",
+   "text": "met1 with its fill must cover at most 0.60 of every 700 um window",
+   "layer": "pd_met1",
    "window": 700,
    "step": 70,
    "max": 0.6
@@ -3126,8 +3179,8 @@
   {
    "rule": "pd.met2",
    "kind": "density",
-   "text": "met2 must cover at least 0.35 of every 700 um window",
-   "layer": "met2",
+   "text": "met2 with its fill must cover at least 0.35 of every 700 um window",
+   "layer": "pd_met2",
    "window": 700,
    "step": 70,
    "min": 0.35
@@ -3135,8 +3188,8 @@
   {
    "rule": "pd.met2",
    "kind": "density",
-   "text": "met2 must cover at most 0.60 of every 700 um window",
-   "layer": "met2",
+   "text": "met2 with its fill must cover at most 0.60 of every 700 um window",
+   "layer": "pd_met2",
    "window": 700,
    "step": 70,
    "max": 0.6
@@ -3144,8 +3197,8 @@
   {
    "rule": "pd.met3",
    "kind": "density",
-   "text": "met3 must cover at least 0.35 of every 700 um window",
-   "layer": "met3",
+   "text": "met3 with its fill must cover at least 0.35 of every 700 um window",
+   "layer": "pd_met3",
    "window": 700,
    "step": 70,
    "min": 0.35
@@ -3153,8 +3206,8 @@
   {
    "rule": "pd.met3",
    "kind": "density",
-   "text": "met3 must cover at most 0.60 of every 700 um window",
-   "layer": "met3",
+   "text": "met3 with its fill must cover at most 0.60 of every 700 um window",
+   "layer": "pd_met3",
    "window": 700,
    "step": 70,
    "max": 0.6
@@ -3162,8 +3215,8 @@
   {
    "rule": "pd.met4",
    "kind": "density",
-   "text": "met4 must cover at least 0.35 of every 700 um window",
-   "layer": "met4",
+   "text": "met4 with its fill must cover at least 0.35 of every 700 um window",
+   "layer": "pd_met4",
    "window": 700,
    "step": 70,
    "min": 0.35
@@ -3171,8 +3224,8 @@
   {
    "rule": "pd.met4",
    "kind": "density",
-   "text": "met4 must cover at most 0.60 of every 700 um window",
-   "layer": "met4",
+   "text": "met4 with its fill must cover at most 0.60 of every 700 um window",
+   "layer": "pd_met4",
    "window": 700,
    "step": 70,
    "max": 0.6
@@ -3180,8 +3233,8 @@
   {
    "rule": "pd.met5",
    "kind": "density",
-   "text": "met5 must cover at least 0.45 of every 700 um window",
-   "layer": "met5",
+   "text": "met5 with its fill must cover at least 0.45 of every 700 um window",
+   "layer": "pd_met5",
    "window": 700,
    "step": 70,
    "min": 0.45
@@ -3189,8 +3242,8 @@
   {
    "rule": "pd.met5",
    "kind": "density",
-   "text": "met5 must cover at most 0.76 of every 700 um window",
-   "layer": "met5",
+   "text": "met5 with its fill must cover at most 0.76 of every 700 um window",
+   "layer": "pd_met5",
    "window": 700,
    "step": 70,
    "max": 0.76
@@ -3256,12 +3309,25 @@
    "periphery": true
   },
   {
+   "rule": "hv.X.1",
+   "kind": "empty",
+   "text": "A source or drain on a high-voltage net must be marked with diff.hv",
+   "layer": "hv_untagged"
+  },
+  {
    "rule": "hv.diff.1a",
    "kind": "separation",
    "text": "Min. space of a high-voltage source or drain to other diff",
    "value": 0.3,
    "layer": "hv_sd",
-   "to": "diff_untagged"
+   "to": "sd_not_hv"
+  },
+  {
+   "rule": "hv.diff.1a",
+   "kind": "space",
+   "text": "Min. space between high-voltage sources and drains",
+   "value": 0.3,
+   "layer": "hv_sd"
   },
   {
    "rule": "hv.diff.2",

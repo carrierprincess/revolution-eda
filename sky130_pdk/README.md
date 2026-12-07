@@ -11,7 +11,7 @@ RevoEDA's table format. It has not been run against the foundry decks.
 | Part | State |
 | --- | --- |
 | Layers | The drawn stack from wells to metal 5, implants, resistor and device markers, pins and labels. |
-| Design rules | 287 checks under 222 rule names: wells, diffusion and tap, poly, implants, contacts, local interconnect, metal 1 to 5 and their vias, 5 V and threshold layers. |
+| Design rules | 289 checks under 223 rule names: wells, diffusion and tap, poly, implants, contacts, local interconnect, metal 1 to 5 and their vias, 5 V and threshold layers. |
 | Devices | Nineteen cells, each with a symbol, a layout cell and extraction. Seven transistors with multi-finger cells: 1.8 V NMOS and PMOS, their low-threshold versions, the high-threshold PMOS, and the 5 V NMOS and PMOS. Ten precision poly resistors: 300 and 2000 ohm/square, each in five fixed widths. Two MIM capacitors. |
 | Models | Every device. The transistors come in five process corners (tt, ff, ss, sf, fs); resistors and capacitors are typical only. A testbench's first PVT corner picks the section. See `models/ngspice/NOTICE.md`. |
 | Example | An inverter and a five-stage ring oscillator made of five placed inverters, each with a layout, a schematic and a testbench. |
@@ -31,11 +31,15 @@ there in their place.
   on the same net as it stands when that layer is etched. A diffusion on the net raises the
   limit as published, and a net tied to a substrate tap is not checked.
 - Density (`pd.*`) is checked in 700 um windows stepped by 70 um, with the limits the open
-  PDK installer's density check uses. SkyWater's published sheet names an oxide density
+  PDK installer's density check uses, counting each layer's drawn shapes together with its
+  fill purpose, as that check does. SkyWater's published sheet names an oxide density
   without defining it, so its own figure is not used. A layout smaller than one window is
-  not checked, and fill shapes are not counted because the kit has no fill layers.
+  not checked. The kit does not generate fill.
 - The high-voltage rules (`hv.*`) apply to sources and drains marked with `diff.hv`, to
-  poly and nwell on their nets, and to gates beside them.
+  poly and nwell on their nets, and to gates beside them. A source or drain wired to a
+  marked one must carry the marker too (hv.X.1). No cell of the kit draws the marker;
+  `revoedaEditor/tests/test_sky130_rules.py` breaks and keeps each of these rules on a
+  small drawn case.
 
 ## Rules that are not checked
 

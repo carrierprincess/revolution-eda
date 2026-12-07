@@ -91,6 +91,14 @@ _LAYERS = [
     # memory core marker; periphery-only rules are not checked inside it
     ('areaid', 'core', 81, 2, (120, 120, 170), 'd'),
     ('diff', 'hv', 65, 8, (200, 150, 90), 'd'),
+    ('diff', 'fill', 23, 28, (120, 200, 120), 'd'),
+    ('poly', 'fill', 28, 28, (220, 70, 70), 'd'),
+    ('li1', 'fill', 56, 28, (200, 150, 110), 'd'),
+    ('met1', 'fill', 36, 28, (80, 130, 230), 'd'),
+    ('met2', 'fill', 41, 28, (230, 110, 200), 'd'),
+    ('met3', 'fill', 34, 28, (80, 200, 220), 'd'),
+    ('met4', 'fill', 51, 28, (140, 110, 230), 'd'),
+    ('met5', 'fill', 59, 28, (230, 190, 70), 'd'),
 ]
 
 LAYERS = {}
