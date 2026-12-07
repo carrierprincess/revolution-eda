@@ -1,6 +1,6 @@
 # GF180MCU model files
 
-`design.ngspice` and `sm141064.ngspice` are unmodified copies from the GlobalFoundries
+`design.ngspice` and `sm141064.ngspice` are copies, unchanged except for line endings, from the GlobalFoundries
 GF180MCU open source PDK primitive library (`globalfoundries-pdk-libs-gf180mcu_fd_pr`),
 Apache License 2.0; see `LICENSE`.
 
