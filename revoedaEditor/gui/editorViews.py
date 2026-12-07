@@ -279,8 +279,11 @@ class editorView(QGraphicsView):
             case Qt.Key.Key_PageUp:
                 self.cycleSelection(event)
             case Qt.Key.Key_Z:
+                # Ctrl+Z and Ctrl+Shift+Z are undo and redo, handled by the
+                # window's actions; only the bare key and Shift+Z zoom.
                 if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-                    self.viewScene.zoomInBy2()
+                    event.ignore()
+                    return
                 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
                     self.viewScene.zoomOutBy2()
                 else:

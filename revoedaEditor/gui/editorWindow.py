@@ -553,8 +553,9 @@ class editorWindow(QMainWindow):
         self.aboutAction.triggered.connect(self.aboutClick)
 
     def _createShortcuts(self):
-        self.redoAction.setShortcut("Shift+U")
-        self.undoAction.setShortcut(Qt.Key.Key_U)
+        self.redoAction.setShortcuts(
+            [QKeySequence("Shift+U"), QKeySequence("Ctrl+Shift+Z"), QKeySequence("Ctrl+Y")])
+        self.undoAction.setShortcuts([QKeySequence("U"), QKeySequence("Ctrl+Z")])
         self.objPropAction.setShortcut(Qt.Key.Key_Q)
         self.constrainedMoveAction.setShortcut("Shift+M")
         self.copyAction.setShortcuts([Qt.Key.Key_C, "Ctrl+C"])
