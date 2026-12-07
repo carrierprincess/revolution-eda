@@ -1,0 +1,313 @@
+[
+  {
+    "viewType": "symbol",
+    "schemaVersion": "1.0"
+  },
+  {
+    "snapGrid": [
+      10,
+      10
+    ]
+  },
+  {
+    "type": "line",
+    "st": [
+      -60,
+      0
+    ],
+    "end": [
+      -30,
+      0
+    ],
+    "loc": [
+      0,
+      0
+    ],
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "line",
+    "st": [
+      32,
+      0
+    ],
+    "end": [
+      60,
+      0
+    ],
+    "loc": [
+      0,
+      0
+    ],
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "line",
+    "st": [
+      -30,
+      -32
+    ],
+    "end": [
+      -30,
+      32
+    ],
+    "loc": [
+      0,
+      0
+    ],
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "line",
+    "st": [
+      -30,
+      -32
+    ],
+    "end": [
+      20,
+      0
+    ],
+    "loc": [
+      0,
+      0
+    ],
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "line",
+    "st": [
+      -30,
+      32
+    ],
+    "end": [
+      20,
+      0
+    ],
+    "loc": [
+      0,
+      0
+    ],
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "circle",
+    "cen": [
+      26,
+      0
+    ],
+    "end": [
+      32,
+      0
+    ],
+    "loc": [
+      0,
+      0
+    ],
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "line",
+    "st": [
+      0,
+      -50
+    ],
+    "end": [
+      0,
+      -13
+    ],
+    "loc": [
+      0,
+      0
+    ],
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "line",
+    "st": [
+      0,
+      13
+    ],
+    "end": [
+      0,
+      50
+    ],
+    "loc": [
+      0,
+      0
+    ],
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "pin",
+    "st": [
+      -60,
+      0
+    ],
+    "nam": "A",
+    "pd": "Input",
+    "pt": "Signal",
+    "loc": [
+      0,
+      0
+    ],
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "pin",
+    "st": [
+      60,
+      0
+    ],
+    "nam": "Y",
+    "pd": "Output",
+    "pt": "Signal",
+    "loc": [
+      0,
+      0
+    ],
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "pin",
+    "st": [
+      0,
+      -50
+    ],
+    "nam": "VDD",
+    "pd": "Inout",
+    "pt": "Power",
+    "loc": [
+      0,
+      0
+    ],
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "pin",
+    "st": [
+      0,
+      50
+    ],
+    "nam": "VSS",
+    "pd": "Inout",
+    "pt": "Ground",
+    "loc": [
+      0,
+      0
+    ],
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "attr",
+    "nam": "pinOrder",
+    "def": "A,Y,VDD,VSS"
+  },
+  {
+    "type": "attr",
+    "nam": "SpiceNetlistLine",
+    "def": "@instName %pinOrder inv"
+  },
+  {
+    "type": "attr",
+    "nam": "lvsNetlistLine",
+    "def": "@instName %pinOrder inv"
+  },
+  {
+    "type": "label",
+    "st": [
+      -24,
+      -52
+    ],
+    "nam": "@instName",
+    "def": "[@instName]",
+    "txt": "X1",
+    "val": "X1",
+    "vis": true,
+    "lt": "NLPLabel",
+    "ht": 9,
+    "al": "Left",
+    "or": "R0",
+    "use": "Instance",
+    "loc": [
+      0,
+      0
+    ],
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "label",
+    "st": [
+      -24,
+      38
+    ],
+    "nam": "@cellName",
+    "def": "[@cellName]",
+    "txt": "inv",
+    "val": "inv",
+    "vis": true,
+    "lt": "NLPLabel",
+    "ht": 8,
+    "al": "Left",
+    "or": "R0",
+    "use": "Instance",
+    "loc": [
+      0,
+      0
+    ],
+    "fl": [
+      1,
+      1
+    ]
+  }
+]

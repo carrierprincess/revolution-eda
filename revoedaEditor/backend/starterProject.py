@@ -3,22 +3,46 @@
 # RevoEDA — Independent fork of Revolution EDA
 # Copyright (c) 2026 carrierprincess
 
-"""First-run CMOS Inverter starter project bootstrap for RevoEDA.
+"""First-run starter project bootstrap for RevoEDA.
 
-Seeds a ready-to-explore ``cmos_inverter_demo`` workspace on first launch so new
-users immediately see a recognizable CMOS inverter schematic, symbol, layout,
-and interactive testbench (`cmos_demo/cmos_inverter/schematic` + `tb_cmos_inverter`)
-that checks cleanly, cross-probes with SDL, and simulates out of the box with
-Built-in SPICE (or Xyce / VACASK / Ngspice).
+When the IHP SG13G2 kit is bundled with the application, the first launch
+seeds ``ihp_inverter_demo``: an inverter drawn from the kit's own transistor
+cells (`ihp_demo/inv` schematic, symbol and layout) with a testbench
+(`ihp_demo/tb_inv`) that simulates in ngspice with the foundry models.
+
+Without the kit it seeds ``cmos_inverter_demo``: a generic inverter on the
+default PDK that simulates with Built-in SPICE and needs nothing installed.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import shutil
 from pathlib import Path
 
 STARTER_PROJECT_NAME = "cmos_inverter_demo"
+IHP_STARTER_PROJECT_NAME = "ihp_inverter_demo"
+IHP_KIT_DIR = "ihp_pdk"
+_IHP_STARTER_FILES = (
+    Path(__file__).resolve().parent.parent
+    / "resources" / "starterProjects" / IHP_STARTER_PROJECT_NAME
+)
+
+
+def bundledIhpKit(base_path: Path | None) -> Path | None:
+    """The IHP kit folder shipped beside the application, if it is there."""
+    if base_path is None:
+        return None
+    kit = Path(base_path) / IHP_KIT_DIR
+    if (kit / "sg13g2_pr").is_dir() and (_IHP_STARTER_FILES / "ihp_demo").is_dir():
+        return kit.resolve()
+    return None
+
+
+def starterProjectName(base_path: Path | None) -> str:
+    """Folder name of the project a first launch creates."""
+    return IHP_STARTER_PROJECT_NAME if bundledIhpKit(base_path) else STARTER_PROJECT_NAME
 
 
 def _line(x1: int, y1: int, x2: int, y2: int) -> dict:
@@ -652,6 +676,59 @@ def _write_json(path: Path, payload: object) -> None:
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
+def _write_analog_lib(project_dir: Path) -> None:
+    """Sources, passives and generic transistors used by either starter."""
+    analog_dir = project_dir / "libraries" / "analogLib"
+    analog_dir.mkdir(parents=True, exist_ok=True)
+    (analog_dir / "revoeda.lib").write_text("", encoding="utf-8")
+    _write_json(analog_dir / "nmos" / "symbol.json", _nmos_symbol())
+    _write_json(analog_dir / "pmos" / "symbol.json", _pmos_symbol())
+    _write_json(analog_dir / "cap" / "symbol.json", _cap_symbol())
+    _write_json(analog_dir / "res" / "symbol.json", _res_symbol())
+    _write_json(analog_dir / "vdc" / "symbol.json", _vdc_symbol())
+    _write_json(analog_dir / "vpulse" / "symbol.json", _vpulse_symbol())
+    _write_json(analog_dir / "gnd" / "symbol.json", _gnd_symbol())
+
+
+def _write_ihp_starter(project_dir: Path, kit: Path, lib_json: Path,
+                       conf_json: Path, logger) -> Path:
+    """IHP SG13G2 inverter: schematic, symbol, layout and testbench."""
+    demo_dir = project_dir / "libraries" / "ihp_demo"
+    shutil.copytree(_IHP_STARTER_FILES / "ihp_demo", demo_dir, dirs_exist_ok=True)
+    (demo_dir / "revoeda.lib").write_text("", encoding="utf-8")
+    _write_json(
+        lib_json,
+        {
+            "libdefs": {
+                "sg13g2_pr": str(kit / "sg13g2_pr"),
+                "analogLib": "libraries/analogLib",
+                "ihp_demo": "libraries/ihp_demo",
+            }
+        },
+    )
+    (project_dir / ".env").write_text(
+        f"REVOEDA_PDK_PATH={kit}\nREVOEDA_PLUGIN_PATH=plugins\n", encoding="utf-8")
+    _write_json(
+        conf_json,
+        {
+            "runPath": str(project_dir),
+            "pdkPath": str(kit),
+            "outputPrefixPath": str(project_dir / "testbenches"),
+            "switchViewList": ["schematic", "veriloga", "spice", "spectre", "vacask", "symbol"],
+            "stopViewList": ["symbol"],
+            "windowGeometry": [40, 40, 1720, 980],
+            "autosaveEnabled": True,
+            "autosaveIntervalSec": 300,
+            "openCellviews": [
+                {"library": "ihp_demo", "cell": "inv", "view": "schematic"},
+                {"library": "ihp_demo", "cell": "inv", "view": "layout"},
+            ],
+        },
+    )
+    logger.info(f"Initialized IHP SG13G2 inverter starter project at {project_dir}")
+    return project_dir
+
+
 def ensureStarterProject(project_dir: Path, base_path: Path | None = None) -> Path:
     """Populate ``project_dir`` with the CMOS Inverter starter project if empty/uninitialized.
 
@@ -668,16 +745,11 @@ def ensureStarterProject(project_dir: Path, base_path: Path | None = None) -> Pa
         return project_dir
 
     # 1. Primitive library: analogLib
-    analog_dir = project_dir / "libraries" / "analogLib"
-    analog_dir.mkdir(parents=True, exist_ok=True)
-    (analog_dir / "revoeda.lib").write_text("", encoding="utf-8")
-    _write_json(analog_dir / "nmos" / "symbol.json", _nmos_symbol())
-    _write_json(analog_dir / "pmos" / "symbol.json", _pmos_symbol())
-    _write_json(analog_dir / "cap" / "symbol.json", _cap_symbol())
-    _write_json(analog_dir / "res" / "symbol.json", _res_symbol())
-    _write_json(analog_dir / "vdc" / "symbol.json", _vdc_symbol())
-    _write_json(analog_dir / "vpulse" / "symbol.json", _vpulse_symbol())
-    _write_json(analog_dir / "gnd" / "symbol.json", _gnd_symbol())
+    _write_analog_lib(project_dir)
+
+    kit = bundledIhpKit(base_path)
+    if kit is not None and project_dir.name == IHP_STARTER_PROJECT_NAME:
+        return _write_ihp_starter(project_dir, kit, lib_json, conf_json, logger)
 
     # 2. Starter design library: cmos_demo
     demo_dir = project_dir / "libraries" / "cmos_demo"

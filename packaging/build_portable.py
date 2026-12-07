@@ -42,6 +42,7 @@ def _common_pyinstaller_flags() -> list[str]:
         "--windowed",
         f"--paths={REPO_ROOT}",
         _data_arg("defaultPDK", "defaultPDK"),
+        _data_arg("ihp_pdk", "ihp_pdk"),
         _data_arg("docs", "docs"),
         _data_arg("registry", "registry"),
         _data_arg(".env.example", "."),

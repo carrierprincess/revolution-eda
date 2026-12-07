@@ -1,0 +1,40 @@
+{
+  "version": "1.0",
+  "simulators": {
+    "Ngspice": {
+      "modelLibraries": [
+        {
+          "select": true,
+          "modelPath": "${PDK_ROOT}/models/ngspice/cornerMOSlv.lib",
+          "modelSection": "mos_tt"
+        },
+        {
+          "select": true,
+          "modelPath": "${PDK_ROOT}/models/ngspice/cornerMOShv.lib",
+          "modelSection": "mos_tt"
+        },
+        {
+          "select": true,
+          "modelPath": "${PDK_ROOT}/models/ngspice/cornerRES.lib",
+          "modelSection": "res_typ"
+        },
+        {
+          "select": true,
+          "modelPath": "${PDK_ROOT}/models/ngspice/cornerCAP.lib",
+          "modelSection": "cap_typ"
+        },
+        {
+          "select": true,
+          "modelPath": "${PDK_ROOT}/models/ngspice/cornerHBT.lib",
+          "modelSection": "hbt_typ"
+        }
+      ],
+      "osdi": [
+        "${PDK_ROOT}/models/osdi/${OSDI_PLATFORM}/psp103.osdi",
+        "${PDK_ROOT}/models/osdi/${OSDI_PLATFORM}/psp103_nqs.osdi",
+        "${PDK_ROOT}/models/osdi/${OSDI_PLATFORM}/r3_cmc.osdi",
+        "${PDK_ROOT}/models/osdi/${OSDI_PLATFORM}/mosvar.osdi"
+      ]
+    }
+  }
+}

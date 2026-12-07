@@ -1,0 +1,62 @@
+[
+  {
+    "viewType": "revbench",
+    "version": "2.0"
+  },
+  {
+    "design": {
+      "lib": "ihp_demo",
+      "cell": "tb_inv",
+      "view": "schematic"
+    },
+    "simulator": "Auto",
+    "simulatorBin": "",
+    "temperature": 27.0,
+    "tempUnit": "C",
+    "includePaths": [],
+    "modelLibraries": [],
+    "icSet": {},
+    "nodeset": {},
+    "options": {
+      "reltol": "1e-4",
+      "abstol": "1e-12",
+      "vntol": "1e-6"
+    },
+    "pvt": {
+      "corners": [
+        "TT"
+      ],
+      "temps": [
+        27.0
+      ]
+    },
+    "variables": [],
+    "sweeps": [],
+    "analyses": [
+      {
+        "type": "tran",
+        "enabled": true,
+        "params": {
+          "tstep": "10p",
+          "tstop": "12n",
+          "tstart": "0",
+          "uic": false
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "VIN",
+        "expr": "V(vin)",
+        "plot": true,
+        "save": true
+      },
+      {
+        "name": "VOUT",
+        "expr": "V(vout)",
+        "plot": true,
+        "save": true
+      }
+    ]
+  }
+]

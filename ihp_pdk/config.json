@@ -1,0 +1,66 @@
+{
+  "pdk_name": "IHP SG13G2",
+  "pdk_version": "0.3.0",
+  "technology": "SG13G2 130nm BiCMOS",
+  "description": "IHP SG13G2 130nm SiGe BiCMOS PDK. Includes schematic/symbol/layout layers, parametric cells, device library and ngspice models.",
+  "copyright": "Apache 2.0 license",
+  "binary": 0,
+  "menu_items": [
+    {
+      "location": "menuBar",
+      "menu": "Check",
+      "action": "RCExtraction",
+      "text": "RC Extraction (PEX)...",
+      "module": "pexExtraction",
+      "callback": "pexExtractionClick",
+      "shortcut": "Ctrl+Shift+X",
+      "apply": [
+        "layoutEditor"
+      ]
+    },
+    {
+      "location": "menuBar",
+      "menu": "Create/Guard Ring",
+      "action": "SubstrateTapRing",
+      "text": "Substrate Tap (p+)...",
+      "module": "guardRing",
+      "callback": "guardRingClick",
+      "apply": [
+        "layoutEditor"
+      ]
+    },
+    {
+      "location": "menuBar",
+      "menu": "Create/Guard Ring",
+      "action": "NWellTapRing",
+      "text": "N-Well Tap (n+)...",
+      "module": "guardRing",
+      "callback": "nwellGuardRingClick",
+      "apply": [
+        "layoutEditor"
+      ]
+    },
+    {
+      "location": "menuBar",
+      "menu": "Create/Substrate Tap",
+      "action": "PSubTapLine",
+      "text": "P+ Tap Line",
+      "module": "tapLine",
+      "callback": "psubTapClick",
+      "apply": [
+        "layoutEditor"
+      ]
+    },
+    {
+      "location": "menuBar",
+      "menu": "Create/Substrate Tap",
+      "action": "NWellTapLine",
+      "text": "N-Well Tap Line",
+      "module": "tapLine",
+      "callback": "nwellTapClick",
+      "apply": [
+        "layoutEditor"
+      ]
+    }
+  ]
+}

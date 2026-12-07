@@ -1,0 +1,6 @@
+.VSCodeCounter/
+.vscode/
+aiDocuments/
+*.pyc
+__pycache__
+

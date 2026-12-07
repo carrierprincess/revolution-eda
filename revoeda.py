@@ -197,7 +197,9 @@ def _early_load_env():
         if (cwd / "library.json").exists() or (cwd / "revoeda.conf").exists() or (cwd / "reveda.conf").exists():
             project_dir = cwd
         else:
-            project_dir = (Path.home() / "revoeda_projects" / "cmos_inverter_demo").resolve()
+            from revoedaEditor.backend.starterProject import starterProjectName
+            project_dir = (Path.home() / "revoeda_projects"
+                           / starterProjectName(base_path)).resolve()
 
     # Load .env with same priority chain as revoedaApp.__init__
     project_env = project_dir / ".env"
@@ -254,7 +256,7 @@ from revoedaEditor.backend.pluginsLoader import (
     unimportPluginPath,
 )
 from revoedaEditor.backend.starterProject import (
-    STARTER_PROJECT_NAME,
+    starterProjectName,
     ensureStarterProject,
 )
 
@@ -401,8 +403,9 @@ class revoedaApp(QApplication):
            ``revoeda.conf`` exists) and is writable, open CWD directly.
         2. If the user has a valid most-recent project in ``RecentProjectsStore``,
            reopen that project.
-        3. Otherwise (first launch), create and open the CMOS Inverter starter
-           project at ``~/revoeda_projects/cmos_inverter_demo``.
+        3. Otherwise (first launch), create and open the starter project under
+           ``~/revoeda_projects``: the IHP SG13G2 inverter when the kit is
+           bundled, the generic CMOS inverter otherwise.
         """
         cwd = Path.cwd().resolve()
         if (cwd / "library.json").exists() or (cwd / "revoeda.conf").exists() or (cwd / "reveda.conf").exists():
@@ -422,7 +425,7 @@ class revoedaApp(QApplication):
         except Exception:
             pass
 
-        return (self._userProjectsDir() / STARTER_PROJECT_NAME).resolve()
+        return (self._userProjectsDir() / starterProjectName(self.basePath)).resolve()
 
     def _userProjectsDir(self) -> Path:
         """Return the default user projects directory path (without creating it).

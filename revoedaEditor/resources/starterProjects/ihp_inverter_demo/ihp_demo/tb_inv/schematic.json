@@ -1,0 +1,427 @@
+[
+  {
+    "viewType": "schematic",
+    "schemaVersion": "1.0"
+  },
+  {
+    "snapGrid": [
+      10,
+      10
+    ]
+  },
+  {
+    "type": "txt",
+    "st": [
+      -240,
+      -140
+    ],
+    "tc": "CMOS Inverter Transient & DC Sweep Testbench (Press Ctrl+R -> Run)",
+    "ff": "Arial",
+    "fs": "Regular",
+    "th": 12,
+    "ta": "Left",
+    "to": "R0",
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "sys",
+    "lib": "analogLib",
+    "cell": "vdc",
+    "view": "symbol",
+    "nam": "VSUP",
+    "ic": 1,
+    "ld": {
+      "@instName": [
+        "VSUP",
+        true
+      ],
+      "@VDC": [
+        "1.2",
+        true
+      ]
+    },
+    "loc": [
+      -240,
+      0
+    ],
+    "ang": 0,
+    "ign": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "sys",
+    "lib": "analogLib",
+    "cell": "vpulse",
+    "view": "symbol",
+    "nam": "VIN",
+    "ic": 2,
+    "ld": {
+      "@instName": [
+        "VIN",
+        true
+      ],
+      "@V1": [
+        "0",
+        false
+      ],
+      "@V2": [
+        "1.2",
+        false
+      ],
+      "@TD": [
+        "1n",
+        false
+      ],
+      "@TR": [
+        "200p",
+        false
+      ],
+      "@TF": [
+        "200p",
+        false
+      ],
+      "@PW": [
+        "4.8n",
+        false
+      ],
+      "@PER": [
+        "10n",
+        true
+      ]
+    },
+    "loc": [
+      -90,
+      0
+    ],
+    "ang": 0,
+    "ign": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "sys",
+    "lib": "ihp_demo",
+    "cell": "inv",
+    "view": "symbol",
+    "nam": "X1",
+    "ic": 3,
+    "ld": {
+      "@instName": [
+        "X1",
+        true
+      ],
+      "@cellName": [
+        "inv",
+        false
+      ]
+    },
+    "loc": [
+      100,
+      0
+    ],
+    "ang": 0,
+    "ign": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "sys",
+    "lib": "analogLib",
+    "cell": "cap",
+    "view": "symbol",
+    "nam": "CL",
+    "ic": 4,
+    "ld": {
+      "@instName": [
+        "CL",
+        true
+      ],
+      "@C": [
+        "20f",
+        true
+      ]
+    },
+    "loc": [
+      260,
+      30
+    ],
+    "ang": 0,
+    "ign": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "sys",
+    "lib": "analogLib",
+    "cell": "gnd",
+    "view": "symbol",
+    "nam": "GND1",
+    "ic": 5,
+    "ld": {},
+    "loc": [
+      -240,
+      80
+    ],
+    "ang": 0,
+    "ign": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "sys",
+    "lib": "analogLib",
+    "cell": "gnd",
+    "view": "symbol",
+    "nam": "GND2",
+    "ic": 6,
+    "ld": {},
+    "loc": [
+      100,
+      80
+    ],
+    "ang": 0,
+    "ign": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "scn",
+    "st": [
+      -240,
+      -40
+    ],
+    "end": [
+      -240,
+      -90
+    ],
+    "nam": "",
+    "ns": 0
+  },
+  {
+    "type": "scn",
+    "st": [
+      -240,
+      -90
+    ],
+    "end": [
+      100,
+      -90
+    ],
+    "nam": "vdd",
+    "ns": 3
+  },
+  {
+    "type": "scn",
+    "st": [
+      100,
+      -90
+    ],
+    "end": [
+      100,
+      -50
+    ],
+    "nam": "",
+    "ns": 0
+  },
+  {
+    "type": "scn",
+    "st": [
+      -90,
+      -40
+    ],
+    "end": [
+      -90,
+      -60
+    ],
+    "nam": "",
+    "ns": 0
+  },
+  {
+    "type": "scn",
+    "st": [
+      -90,
+      -60
+    ],
+    "end": [
+      0,
+      -60
+    ],
+    "nam": "",
+    "ns": 0
+  },
+  {
+    "type": "scn",
+    "st": [
+      0,
+      -60
+    ],
+    "end": [
+      0,
+      0
+    ],
+    "nam": "",
+    "ns": 0
+  },
+  {
+    "type": "scn",
+    "st": [
+      0,
+      0
+    ],
+    "end": [
+      40,
+      0
+    ],
+    "nam": "vin",
+    "ns": 3
+  },
+  {
+    "type": "scn",
+    "st": [
+      160,
+      0
+    ],
+    "end": [
+      260,
+      0
+    ],
+    "nam": "vout",
+    "ns": 3
+  },
+  {
+    "type": "scn",
+    "st": [
+      260,
+      0
+    ],
+    "end": [
+      340,
+      0
+    ],
+    "nam": "",
+    "ns": 0
+  },
+  {
+    "type": "scp",
+    "st": [
+      340,
+      0
+    ],
+    "pn": "vout",
+    "pd": "Output",
+    "pt": "Signal",
+    "ang": 0,
+    "fl": [
+      1,
+      1
+    ]
+  },
+  {
+    "type": "scn",
+    "st": [
+      -240,
+      40
+    ],
+    "end": [
+      -240,
+      80
+    ],
+    "nam": "",
+    "ns": 0
+  },
+  {
+    "type": "scn",
+    "st": [
+      -240,
+      80
+    ],
+    "end": [
+      -90,
+      80
+    ],
+    "nam": "",
+    "ns": 0
+  },
+  {
+    "type": "scn",
+    "st": [
+      -90,
+      40
+    ],
+    "end": [
+      -90,
+      80
+    ],
+    "nam": "",
+    "ns": 0
+  },
+  {
+    "type": "scn",
+    "st": [
+      -90,
+      80
+    ],
+    "end": [
+      100,
+      80
+    ],
+    "nam": "",
+    "ns": 0
+  },
+  {
+    "type": "scn",
+    "st": [
+      100,
+      50
+    ],
+    "end": [
+      100,
+      80
+    ],
+    "nam": "",
+    "ns": 0
+  },
+  {
+    "type": "scn",
+    "st": [
+      100,
+      80
+    ],
+    "end": [
+      260,
+      80
+    ],
+    "nam": "",
+    "ns": 0
+  },
+  {
+    "type": "scn",
+    "st": [
+      260,
+      60
+    ],
+    "end": [
+      260,
+      80
+    ],
+    "nam": "",
+    "ns": 0
+  }
+]

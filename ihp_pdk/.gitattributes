@@ -1,0 +1,8 @@
+* text=auto
+*.so binary
+*.dll binary
+*.gds binary
+*.png binary
+*.pdf binary
+*.lib text
+*.vadata binary
