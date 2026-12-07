@@ -195,3 +195,39 @@ def test_bent_gate_is_reported():
 def test_whole_cell_rules_are_marked_as_not_for_live_feedback():
     whole_cell = {check["rule"] for check in _table()["checks"] if not check.get("live", True)}
     assert whole_cell == {"LU.a", "LU.b"}
+
+
+def _smallTable(checks, **extra):
+    return {"layers": {"cut": "cut.drawing", "core": "core.drawing"}, "derived": [],
+            "checks": checks, "_values": {}, **extra}
+
+
+def test_size_with_a_length_takes_a_slot_lying_either_way():
+    check = {"rule": "slot", "kind": "size", "value": 0.19, "length": 2.0, "layer": "cut"}
+    good = {"cut.drawing": [rect(0, 0, 190, 2000), rect(1000, 0, 3000, 190)]}
+    assert drc.runTable(_smallTable([check]), good)[0] == []
+    bad = {"cut.drawing": [rect(0, 0, 190, 1900), rect(1000, 0, 1190, 190)]}
+    assert len(drc.runTable(_smallTable([check]), bad)[0]) == 2
+
+
+def test_space_can_leave_out_edges_that_face_over_a_short_run():
+    side = {"rule": "side", "kind": "space", "value": 0.51, "layer": "cut", "exempt_run": 0.19}
+    ends = {"rule": "ends", "kind": "space", "value": 0.35, "layer": "cut"}
+    table = _smallTable([side, ends])
+    endToEnd = {"cut.drawing": [rect(0, 0, 190, 2000), rect(0, 2400, 190, 4400)]}
+    assert drc.runTable(table, endToEnd)[0] == []  # 0.40 apart across the 0.19 ends
+    sideBySide = {"cut.drawing": [rect(0, 0, 190, 2000), rect(590, 0, 780, 2000)]}
+    assert {v.rule for v in drc.runTable(table, sideBySide)[0]} == {"side"}  # 0.40 along 2.0
+    tooClose = {"cut.drawing": [rect(0, 0, 190, 2000), rect(0, 2300, 190, 4300)]}
+    assert {v.rule for v in drc.runTable(table, tooClose)[0]} == {"ends"}  # 0.30 at the ends
+
+
+def test_a_periphery_rule_is_not_reported_inside_the_memory_core():
+    narrow = {"cut.drawing": [rect(0, 0, 100, 1000), rect(5000, 0, 5100, 1000)],
+              "core.drawing": [rect(4000, -1000, 6000, 2000)]}
+    everywhere = {"rule": "w", "kind": "width", "value": 0.15, "layer": "cut"}
+    periphery = dict(everywhere, periphery=True)
+    assert len(drc.runTable(_smallTable([everywhere], core="core"), narrow)[0]) == 2
+    found = drc.runTable(_smallTable([periphery], core="core"), narrow)[0]
+    assert len(found) == 1 and found[0].box[0] < 1000  # only the one outside the core
+    assert len(drc.runTable(_smallTable([periphery]), narrow)[0]) == 2  # no core named: checked

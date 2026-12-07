@@ -88,6 +88,8 @@ _LAYERS = [
     ('pwell', 'label', 64, 59, (170, 170, 110), 't'),
     ('nwell', 'label', 64, 5, (120, 160, 120), 't'),
     ('text', 'label', 83, 44, (255, 255, 255), 't'),
+    # memory core marker; periphery-only rules are not checked inside it
+    ('areaid', 'core', 81, 2, (120, 120, 170), 'd'),
 ]
 
 LAYERS = {}

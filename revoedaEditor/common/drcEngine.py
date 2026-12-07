@@ -529,7 +529,10 @@ def loadRuleTable(path: Path) -> dict:
     list of ``[name, operation, operand, ...]``; ``checks`` is a list of
     objects with ``rule``, ``kind``, ``text``, ``value`` and the layers the
     kind needs. ``values`` names a JSON file of rule values beside the table;
-    a check's ``value`` is a key in it or a number in micrometers.
+    a check's ``value`` is a key in it or a number in micrometers. ``core``
+    names the region that marks a memory core; a check with ``"periphery":
+    true`` is not reported inside it. ``covers`` on a check lists further
+    published rule names the same check settles.
     """
     path = Path(path)
     table = json.loads(path.read_text(encoding="utf-8"))
@@ -614,6 +617,13 @@ def runCheck(table: dict, check: dict, regions: dict) -> list:
         for _ca, _cb, dist, _i, _j, marker in edgePairs(
                 a, b, limit * 1000.0, mode, projection=bool(check.get("projection")),
                 touching=bool(check.get("touching"))):
+            if "exempt_run" in check:
+                # leave out edges that face each other over no more than this length,
+                # such as the short ends of two slots; another check covers those
+                x0, y0, x1, y1 = _boxOf(marker)
+                spans = sorted((x1 - x0, y1 - y0), key=lambda span: abs(span - dist))
+                if spans[1] <= _value(table, check, "exempt_run") * 1000.0 + 0.5:
+                    continue
             add(marker, dist / 1000.0, limit)
         if kind == "enclosure" and check.get("outside_is_error"):
             for poly in (a.overlapping(b) - b).polys:
@@ -626,10 +636,13 @@ def runCheck(table: dict, check: dict, regions: dict) -> list:
                 add(poly.points, area, limit)
     elif kind == "size":
         limit = _value(table, check) * 1000.0
+        # "length" makes it a rectangle of value x length, lying either way
+        other = _value(table, check, "length") * 1000.0 if "length" in check else limit
         for poly in regions[check["layer"]].polys:
-            w, h = np.ptp(poly.points[:, 0]), np.ptp(poly.points[:, 1])
-            if not _isRect(poly) or abs(w - limit) > 0.5 or abs(h - limit) > 0.5:
-                add(poly.points, min(w, h) / 1000.0, limit / 1000.0)
+            w, h = sorted((np.ptp(poly.points[:, 0]), np.ptp(poly.points[:, 1])))
+            if not _isRect(poly) or abs(w - min(limit, other)) > 0.5 \
+                    or abs(h - max(limit, other)) > 0.5:
+                add(poly.points, w / 1000.0, limit / 1000.0)
     elif kind == "endcap":
         for poly, value in endcapViolations(
                 regions[check["layer"]], regions[check["by"]], _value(table, check) * 1000.0,
@@ -657,7 +670,14 @@ def runTable(table: dict, shapes: dict, only: set | None = None) -> tuple[list, 
     for check in table.get("checks", []):
         if only is not None and check["rule"] not in only:
             continue
-        violations.extend(runCheck(table, check, regions))
+        found = runCheck(table, check, regions)
+        core = regions.get(table.get("core", ""))
+        if found and check.get("periphery") and core:
+            # a periphery-only rule is not checked inside the memory core marker
+            centers = [((v.box[0] + v.box[2]) / 2.0, (v.box[1] + v.box[3]) / 2.0) for v in found]
+            inside = gdstk.inside(centers, core.polys)
+            found = [v for v, hit in zip(found, inside) if not hit]
+        violations.extend(found)
         if check["rule"] not in checked:
             checked.append(check["rule"])
     return violations, checked

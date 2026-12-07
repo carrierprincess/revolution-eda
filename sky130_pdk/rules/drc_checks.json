@@ -29,7 +29,9 @@
   "urpm": "urpm.drawing",
   "capm": "capm.drawing",
   "cap2m": "cap2m.drawing",
-  "poly_res_id": "poly.res"
+  "poly_res_id": "poly.res",
+  "hvtr": "hvtr.drawing",
+  "core": "areaid.core"
  },
  "derived": [
   [
@@ -393,6 +395,188 @@
    "met4_holes",
    "holes",
    "met4"
+  ],
+  [
+   "hvtp_holes",
+   "holes",
+   "hvtp"
+  ],
+  [
+   "lvtn_holes",
+   "holes",
+   "lvtn"
+  ],
+  [
+   "nsdm_holes",
+   "holes",
+   "nsdm"
+  ],
+  [
+   "psdm_holes",
+   "holes",
+   "psdm"
+  ],
+  [
+   "nwell_core",
+   "and",
+   "nwell",
+   "core"
+  ],
+  [
+   "hvntm_core",
+   "and",
+   "hvntm",
+   "core"
+  ],
+  [
+   "hvntm_no_hvi",
+   "not_interacting",
+   "hvntm",
+   "hvi"
+  ],
+  [
+   "pgate_lvt",
+   "and",
+   "pgate",
+   "lvtn"
+  ],
+  [
+   "pgate_hvtr",
+   "and",
+   "pgate",
+   "hvtr"
+  ],
+  [
+   "lvtn_in_nwell",
+   "inside",
+   "lvtn",
+   "nwell"
+  ],
+  [
+   "licon_res",
+   "interacting",
+   "licon1",
+   "resistor_implant"
+  ],
+  [
+   "res_body_implant",
+   "and",
+   "poly_resistor",
+   "resistor_implant"
+  ],
+  [
+   "poly_at_implant",
+   "overlapping",
+   "poly",
+   "resistor_implant"
+  ],
+  [
+   "poly_straddles_implant",
+   "not_inside",
+   "poly_at_implant",
+   "resistor_implant"
+  ],
+  [
+   "difftap_at_hvi",
+   "overlapping",
+   "difftap",
+   "hvi"
+  ],
+  [
+   "difftap_straddles_hvi",
+   "not_inside",
+   "difftap_at_hvi",
+   "hvi"
+  ],
+  [
+   "gate_at_hvi",
+   "overlapping",
+   "gate",
+   "hvi"
+  ],
+  [
+   "gate_straddles_hvi",
+   "not_inside",
+   "gate_at_hvi",
+   "hvi"
+  ],
+  [
+   "nwell_hv",
+   "overlapping",
+   "nwell",
+   "hvi"
+  ],
+  [
+   "nwell_hv_out",
+   "not_inside",
+   "nwell_hv",
+   "hvi"
+  ],
+  [
+   "pdiff_at_dnwell",
+   "overlapping",
+   "p_active",
+   "dnwell"
+  ],
+  [
+   "pdiff_straddles_dnwell",
+   "not_inside",
+   "pdiff_at_dnwell",
+   "dnwell"
+  ],
+  [
+   "ntap_all",
+   "or",
+   "ntap_lv",
+   "ntap_hv"
+  ],
+  [
+   "licon_ntap",
+   "and",
+   "licon_std",
+   "ntap_all"
+  ],
+  [
+   "nwell_untapped",
+   "not_interacting",
+   "nwell",
+   "licon_ntap"
+  ],
+  [
+   "tap_no_licon",
+   "not_interacting",
+   "tap",
+   "licon1"
+  ],
+  [
+   "licon_cut_tap",
+   "and",
+   "licon_std",
+   "tap"
+  ],
+  [
+   "licon_straddles_tap",
+   "not_squares_of",
+   "licon_cut_tap",
+   0.17
+  ],
+  [
+   "nwell_not_hvi",
+   "not",
+   "nwell",
+   "hvi"
+  ],
+  [
+   "poly_out_lv_well",
+   "not",
+   "poly",
+   "nwell_not_hvi"
+  ],
+  [
+   "poly_on_tap",
+   "and",
+   "poly_out_lv_well",
+   "tap"
   ]
  ],
  "checks": [
@@ -429,7 +613,8 @@
    "kind": "width",
    "text": "Min. diff or tap width",
    "value": 0.15,
-   "layer": "difftap"
+   "layer": "difftap",
+   "periphery": true
   },
   {
    "rule": "difftap.3",
@@ -445,7 +630,8 @@
    "value": 0.18,
    "layer": "pdiff_lv",
    "by": "nwell",
-   "outside_is_error": true
+   "outside_is_error": true,
+   "periphery": true
   },
   {
    "rule": "difftap.9",
@@ -453,7 +639,8 @@
    "text": "Min. n+ diff space to nwell",
    "value": 0.34,
    "layer": "ndiff_lv",
-   "to": "nwell"
+   "to": "nwell",
+   "periphery": true
   },
   {
    "rule": "difftap.10",
@@ -462,7 +649,8 @@
    "value": 0.18,
    "layer": "ntap_lv",
    "by": "nwell",
-   "outside_is_error": true
+   "outside_is_error": true,
+   "periphery": true
   },
   {
    "rule": "difftap.11",
@@ -500,7 +688,8 @@
    "value": 0.075,
    "layer": "poly_field",
    "to": "diff",
-   "projection": true
+   "projection": true,
+   "periphery": true
   },
   {
    "rule": "poly.5",
@@ -508,7 +697,8 @@
    "text": "Min. space of poly on field to tap",
    "value": 0.055,
    "layer": "poly_field",
-   "to": "tap"
+   "to": "tap",
+   "periphery": true
   },
   {
    "rule": "poly.6",
@@ -516,7 +706,8 @@
    "text": "Min. space of poly on diff to abutting tap",
    "value": 0.3,
    "layer": "gate",
-   "to": "tap"
+   "to": "tap",
+   "periphery": true
   },
   {
    "rule": "poly.7",
@@ -525,7 +716,8 @@
    "value": 0.25,
    "layer": "poly",
    "by": "diff",
-   "projection": true
+   "projection": true,
+   "periphery": true
   },
   {
    "rule": "poly.8",
@@ -533,7 +725,8 @@
    "text": "Min. poly extension beyond diff (end cap)",
    "value": 0.13,
    "layer": "diff",
-   "by": "poly"
+   "by": "poly",
+   "periphery": true
   },
   {
    "rule": "poly.9",
@@ -556,17 +749,19 @@
    "kind": "width",
    "text": "Min. nsdm width",
    "value": 0.38,
-   "layer": "nsdm"
+   "layer": "nsdm",
+   "periphery": true
   },
   {
    "rule": "nsd.2",
    "kind": "space",
    "text": "Min. nsdm space",
    "value": 0.38,
-   "layer": "nsdm"
+   "layer": "nsdm",
+   "periphery": true
   },
   {
-   "rule": "nsd.10",
+   "rule": "nsd.10a",
    "kind": "area",
    "text": "Min. nsdm area (um2)",
    "value": 0.265,
@@ -577,17 +772,19 @@
    "kind": "width",
    "text": "Min. psdm width",
    "value": 0.38,
-   "layer": "psdm"
+   "layer": "psdm",
+   "periphery": true
   },
   {
    "rule": "psd.2",
    "kind": "space",
    "text": "Min. psdm space",
    "value": 0.38,
-   "layer": "psdm"
+   "layer": "psdm",
+   "periphery": true
   },
   {
-   "rule": "psd.10",
+   "rule": "psd.10b",
    "kind": "area",
    "text": "Min. psdm area (um2)",
    "value": 0.255,
@@ -651,7 +848,8 @@
    "kind": "space",
    "text": "Min. licon space",
    "value": 0.17,
-   "layer": "licon_std"
+   "layer": "licon_std",
+   "periphery": true
   },
   {
    "rule": "licon.4",
@@ -666,13 +864,17 @@
    "layer": "licon_no_li"
   },
   {
-   "rule": "licon.5",
+   "rule": "licon.5a",
    "kind": "endcap",
    "text": "Min. diff enclosure of licon (0.04, and 0.06 on one of two adjacent sides)",
    "value": 0.06,
    "layer": "licon_diff",
    "by": "diff",
-   "min": 0.04
+   "min": 0.04,
+   "covers": [
+    "licon.5c"
+   ],
+   "periphery": true
   },
   {
    "rule": "licon.7",
@@ -681,7 +883,8 @@
    "value": 0.12,
    "layer": "licon_tap",
    "by": "tap",
-   "min": 0.0
+   "min": 0.0,
+   "periphery": true
   },
   {
    "rule": "licon.8",
@@ -690,7 +893,11 @@
    "value": 0.08,
    "layer": "licon_poly",
    "by": "poly",
-   "min": 0.05
+   "min": 0.05,
+   "covers": [
+    "licon.8a"
+   ],
+   "periphery": true
   },
   {
    "rule": "licon.11",
@@ -698,7 +905,8 @@
    "text": "Min. space of licon on diff or tap to gate",
    "value": 0.055,
    "layer": "licon_difftap",
-   "to": "gate"
+   "to": "gate",
+   "periphery": true
   },
   {
    "rule": "licon.13",
@@ -706,7 +914,8 @@
    "text": "Min. npc space to licon on diff or tap",
    "value": 0.09,
    "layer": "npc",
-   "to": "licon_difftap"
+   "to": "licon_difftap",
+   "periphery": true
   },
   {
    "rule": "licon.14",
@@ -714,7 +923,8 @@
    "text": "Min. space of licon on poly to diff or tap",
    "value": 0.19,
    "layer": "licon_poly",
-   "to": "difftap"
+   "to": "difftap",
+   "periphery": true
   },
   {
    "rule": "licon.15",
@@ -723,7 +933,8 @@
    "value": 0.1,
    "layer": "licon_poly",
    "by": "npc",
-   "outside_is_error": true
+   "outside_is_error": true,
+   "periphery": true
   },
   {
    "rule": "licon.18",
@@ -742,14 +953,16 @@
    "kind": "width",
    "text": "Min. li1 width",
    "value": 0.17,
-   "layer": "li1"
+   "layer": "li1",
+   "periphery": true
   },
   {
    "rule": "li.3",
    "kind": "space",
    "text": "Min. li1 space",
    "value": 0.17,
-   "layer": "li1"
+   "layer": "li1",
+   "periphery": true
   },
   {
    "rule": "li.5",
@@ -758,14 +971,16 @@
    "value": 0.08,
    "layer": "licon_std",
    "by": "li1",
-   "min": 0.0
+   "min": 0.0,
+   "periphery": true
   },
   {
    "rule": "li.6",
    "kind": "area",
    "text": "Min. li1 area (um2)",
    "value": 0.0561,
-   "layer": "li1"
+   "layer": "li1",
+   "periphery": true
   },
   {
    "rule": "ct.1",
@@ -785,7 +1000,8 @@
    "rule": "ct.4",
    "kind": "empty",
    "text": "Mcon must be covered by li1",
-   "layer": "mcon_no_li"
+   "layer": "mcon_no_li",
+   "periphery": true
   },
   {
    "rule": "m1.1",
@@ -814,7 +1030,11 @@
    "value": 0.06,
    "layer": "mcon",
    "by": "met1",
-   "min": 0.03
+   "min": 0.03,
+   "covers": [
+    "m1.5"
+   ],
+   "periphery": true
   },
   {
    "rule": "m1.6",
@@ -831,7 +1051,7 @@
    "layer": "met1_holes"
   },
   {
-   "rule": "via.1",
+   "rule": "via.1a",
    "kind": "size",
    "text": "Via size",
    "value": 0.15,
@@ -851,13 +1071,16 @@
    "layer": "via_no_met1"
   },
   {
-   "rule": "via.4",
+   "rule": "via.4a",
    "kind": "endcap",
    "text": "Min. met1 enclosure of via (0.055, and 0.085 on one of two adjacent sides)",
    "value": 0.085,
    "layer": "via",
    "by": "met1",
-   "min": 0.055
+   "min": 0.055,
+   "covers": [
+    "via.5a"
+   ]
   },
   {
    "rule": "m2.1",
@@ -886,7 +1109,11 @@
    "value": 0.085,
    "layer": "via",
    "by": "met2",
-   "min": 0.055
+   "min": 0.055,
+   "covers": [
+    "m2.5"
+   ],
+   "periphery": true
   },
   {
    "rule": "m2.6",
@@ -903,7 +1130,7 @@
    "layer": "met2_holes"
   },
   {
-   "rule": "via2.1",
+   "rule": "via2.1a",
    "kind": "size",
    "text": "Via2 size",
    "value": 0.2,
@@ -929,7 +1156,10 @@
    "value": 0.085,
    "layer": "via2",
    "by": "met2",
-   "min": 0.04
+   "min": 0.04,
+   "covers": [
+    "via2.5"
+   ]
   },
   {
    "rule": "m3.1",
@@ -1000,7 +1230,10 @@
    "value": 0.09,
    "layer": "via3",
    "by": "met3",
-   "min": 0.06
+   "min": 0.06,
+   "covers": [
+    "via3.5"
+   ]
   },
   {
    "rule": "m4.1",
@@ -1112,14 +1345,16 @@
    "kind": "width",
    "text": "Min. hvi width",
    "value": 0.6,
-   "layer": "hvi"
+   "layer": "hvi",
+   "periphery": true
   },
   {
    "rule": "hvi.2a",
    "kind": "space",
    "text": "Min. hvi space",
    "value": 0.7,
-   "layer": "hvi"
+   "layer": "hvi",
+   "periphery": true
   },
   {
    "rule": "hvi.5",
@@ -1134,14 +1369,16 @@
    "kind": "width",
    "text": "Min. diff width inside hvi",
    "value": 0.29,
-   "layer": "diff_hv"
+   "layer": "diff_hv",
+   "periphery": true
   },
   {
    "rule": "hvdifftap.15a",
    "kind": "space",
    "text": "Min. diff space inside hvi",
    "value": 0.3,
-   "layer": "diff_hv"
+   "layer": "diff_hv",
+   "periphery": true
   },
   {
    "rule": "hvdifftap.17",
@@ -1184,7 +1421,8 @@
    "value": 0.18,
    "layer": "difftap_hv",
    "by": "hvi",
-   "outside_is_error": true
+   "outside_is_error": true,
+   "periphery": true
   },
   {
    "rule": "hvdifftap.23",
@@ -1192,21 +1430,24 @@
    "text": "Min. space of diff or tap outside hvi to hvi",
    "value": 0.18,
    "layer": "difftap_lv",
-   "to": "hvi"
+   "to": "hvi",
+   "periphery": true
   },
   {
    "rule": "hvntm.1",
    "kind": "width",
    "text": "Min. hvntm width",
    "value": 0.7,
-   "layer": "hvntm"
+   "layer": "hvntm",
+   "periphery": true
   },
   {
    "rule": "hvntm.2",
    "kind": "space",
    "text": "Min. hvntm space",
    "value": 0.7,
-   "layer": "hvntm"
+   "layer": "hvntm",
+   "periphery": true
   },
   {
    "rule": "hvntm.3",
@@ -1215,7 +1456,8 @@
    "value": 0.185,
    "layer": "ndiff_hv",
    "by": "hvntm",
-   "outside_is_error": true
+   "outside_is_error": true,
+   "periphery": true
   },
   {
    "rule": "lvtn.1a",
@@ -1237,7 +1479,8 @@
    "text": "Min. lvtn space to gate",
    "value": 0.18,
    "layer": "lvtn",
-   "to": "gate_not_lvt"
+   "to": "gate_not_lvt",
+   "periphery": true
   },
   {
    "rule": "lvtn.4b",
@@ -1246,7 +1489,8 @@
    "value": 0.18,
    "layer": "gate_lvt",
    "by": "lvtn",
-   "outside_is_error": true
+   "outside_is_error": true,
+   "periphery": true
   },
   {
    "rule": "lvtn.13",
@@ -1276,7 +1520,8 @@
    "value": 0.18,
    "layer": "pgate_hvt",
    "by": "hvtp",
-   "outside_is_error": true
+   "outside_is_error": true,
+   "periphery": true
   },
   {
    "rule": "hvtp.4",
@@ -1284,7 +1529,8 @@
    "text": "Min. hvtp space to pfet gate",
    "value": 0.18,
    "layer": "hvtp",
-   "to": "pgate_not_hvt"
+   "to": "pgate_not_hvt",
+   "periphery": true
   },
   {
    "rule": "hvtp.5",
@@ -1314,6 +1560,280 @@
    "value": 0.2,
    "layer": "rpm",
    "to": "poly_outside_rpm"
+  },
+  {
+   "rule": "nwell.4",
+   "kind": "empty",
+   "text": "Every nwell must contain a tap with a licon",
+   "layer": "nwell_untapped"
+  },
+  {
+   "rule": "dnwell.5",
+   "kind": "empty",
+   "text": "p+ diff may not straddle deep nwell",
+   "layer": "pdiff_straddles_dnwell"
+  },
+  {
+   "rule": "hvtp.6",
+   "kind": "area",
+   "text": "Min. area of hvtp holes (um2)",
+   "value": 0.265,
+   "layer": "hvtp_holes"
+  },
+  {
+   "rule": "lvtn.14",
+   "kind": "area",
+   "text": "Min. area of lvtn holes (um2)",
+   "value": 0.265,
+   "layer": "lvtn_holes"
+  },
+  {
+   "rule": "nsd.11",
+   "kind": "area",
+   "text": "Min. area of nsdm holes (um2)",
+   "value": 0.265,
+   "layer": "nsdm_holes"
+  },
+  {
+   "rule": "psd.11",
+   "kind": "area",
+   "text": "Min. area of psdm holes (um2)",
+   "value": 0.265,
+   "layer": "psdm_holes"
+  },
+  {
+   "rule": "hvtr.1",
+   "kind": "width",
+   "text": "Min. hvtr width",
+   "value": 0.38,
+   "layer": "hvtr"
+  },
+  {
+   "rule": "hvtr.2",
+   "kind": "separation",
+   "text": "Min. hvtp space to hvtr",
+   "value": 0.38,
+   "layer": "hvtp",
+   "to": "hvtr"
+  },
+  {
+   "rule": "hvtr.3",
+   "kind": "enclosure",
+   "text": "Min. hvtr enclosure of pfet gate",
+   "value": 0.18,
+   "layer": "pgate_hvtr",
+   "by": "hvtr",
+   "outside_is_error": true,
+   "periphery": true
+  },
+  {
+   "rule": "lvtn.9",
+   "kind": "separation",
+   "text": "Min. lvtn space to hvtp",
+   "value": 0.38,
+   "layer": "lvtn",
+   "to": "hvtp"
+  },
+  {
+   "rule": "lvtn.10",
+   "kind": "enclosure",
+   "text": "Min. nwell enclosure of lvtn",
+   "value": 0.38,
+   "layer": "lvtn_in_nwell",
+   "by": "nwell"
+  },
+  {
+   "rule": "lvtn.12",
+   "kind": "separation",
+   "text": "Min. lvtn space to nwell inside the memory core",
+   "value": 0.38,
+   "layer": "lvtn",
+   "to": "nwell_core"
+  },
+  {
+   "rule": "poly.1b",
+   "kind": "width",
+   "text": "Min. gate length of a pfet over lvtn",
+   "value": 0.35,
+   "layer": "pgate_lvt"
+  },
+  {
+   "rule": "poly.12",
+   "kind": "empty",
+   "text": "Poly outside a low-voltage nwell may not overlap tap",
+   "layer": "poly_on_tap",
+   "periphery": true
+  },
+  {
+   "rule": "licon.1b",
+   "kind": "size",
+   "text": "Licon in a precision resistor is 0.19 by 2.0",
+   "value": 0.19,
+   "length": 2.0,
+   "layer": "licon_res",
+   "covers": [
+    "licon.1c"
+   ]
+  },
+  {
+   "rule": "licon.2b",
+   "kind": "space",
+   "text": "Min. space between the ends of slotted licons",
+   "value": 0.35,
+   "layer": "licon_res"
+  },
+  {
+   "rule": "licon.2c",
+   "kind": "space",
+   "text": "Min. space between slotted licons along their length",
+   "value": 0.51,
+   "layer": "licon_res",
+   "exempt_run": 0.19
+  },
+  {
+   "rule": "licon.2d",
+   "kind": "separation",
+   "text": "Min. space of a slotted licon to a square licon",
+   "value": 0.51,
+   "layer": "licon_res",
+   "to": "licon_std"
+  },
+  {
+   "rule": "licon.6",
+   "kind": "empty",
+   "text": "Licon may not straddle tap",
+   "layer": "licon_straddles_tap",
+   "periphery": true
+  },
+  {
+   "rule": "licon.9",
+   "kind": "separation",
+   "text": "Min. space of licon on poly to psdm",
+   "value": 0.11,
+   "layer": "licon_poly",
+   "to": "psdm",
+   "periphery": true
+  },
+  {
+   "rule": "licon.16",
+   "kind": "empty",
+   "text": "Every tap must enclose a licon",
+   "layer": "tap_no_licon",
+   "periphery": true
+  },
+  {
+   "rule": "rpm.3",
+   "kind": "enclosure",
+   "text": "Min. resistor implant enclosure of the precision resistor",
+   "value": 0.2,
+   "layer": "res_body_implant",
+   "by": "resistor_implant"
+  },
+  {
+   "rule": "rpm.4",
+   "kind": "enclosure",
+   "text": "Min. psdm enclosure of the precision resistor",
+   "value": 0.11,
+   "layer": "res_body_implant",
+   "by": "psdm",
+   "outside_is_error": true
+  },
+  {
+   "rule": "rpm.5",
+   "kind": "enclosure",
+   "text": "Min. npc enclosure of the precision resistor",
+   "value": 0.095,
+   "layer": "res_body_implant",
+   "by": "npc",
+   "outside_is_error": true
+  },
+  {
+   "rule": "rpm.6",
+   "kind": "separation",
+   "text": "Min. rpm space to nsdm",
+   "value": 0.2,
+   "layer": "rpm",
+   "to": "nsdm"
+  },
+  {
+   "rule": "rpm.8",
+   "kind": "empty",
+   "text": "Poly may not straddle the resistor implant",
+   "layer": "poly_straddles_implant"
+  },
+  {
+   "rule": "rpm.9",
+   "kind": "separation",
+   "text": "Min. precision resistor space to hvntm",
+   "value": 0.185,
+   "layer": "res_body_implant",
+   "to": "hvntm"
+  },
+  {
+   "rule": "hvnwell.8",
+   "kind": "separation",
+   "text": "Min. space of a high-voltage nwell to any other nwell",
+   "value": 2.0,
+   "layer": "nwell_hv",
+   "to": "nwell_lv"
+  },
+  {
+   "rule": "hvnwell.9",
+   "kind": "empty",
+   "text": "An nwell overlapping hvi must be enclosed by hvi",
+   "layer": "nwell_hv_out"
+  },
+  {
+   "rule": "hvdifftap.21",
+   "kind": "empty",
+   "text": "Diff or tap may not straddle hvi",
+   "layer": "difftap_straddles_hvi",
+   "periphery": true
+  },
+  {
+   "rule": "hvdifftap.24",
+   "kind": "separation",
+   "text": "Min. space of nwell to n+ diff inside hvi",
+   "value": 0.43,
+   "layer": "ndiff_hv",
+   "to": "nwell"
+  },
+  {
+   "rule": "hvpoly.14",
+   "kind": "empty",
+   "text": "A gate may not straddle hvi",
+   "layer": "gate_straddles_hvi"
+  },
+  {
+   "rule": "hvntm.4",
+   "kind": "separation",
+   "text": "Min. space of n+ diff outside hvi to hvntm",
+   "value": 0.185,
+   "layer": "ndiff_lv",
+   "to": "hvntm",
+   "periphery": true
+  },
+  {
+   "rule": "hvntm.5",
+   "kind": "separation",
+   "text": "Min. space of p+ diff to hvntm",
+   "value": 0.185,
+   "layer": "p_active",
+   "to": "hvntm",
+   "periphery": true
+  },
+  {
+   "rule": "hvntm.9",
+   "kind": "empty",
+   "text": "Hvntm may not overlap the memory core",
+   "layer": "hvntm_core"
+  },
+  {
+   "rule": "hvntm.10",
+   "kind": "empty",
+   "text": "Hvntm must overlap hvi",
+   "layer": "hvntm_no_hvi"
   }
- ]
+ ],
+ "core": "core"
 }

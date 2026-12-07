@@ -62,8 +62,10 @@ def test_library_holds_every_device(run):
 
 
 def test_every_cell_passes_the_rules_at_every_size(run):
+    # a transistor cell brings no well tap, so a PMOS on its own breaks nwell.4 and nothing else
+    alone = {r["cell"]: ["nwell.4"] if r["cell"].startswith("pfet") else [] for r in run["runs"]}
     dirty = [(r["cell"], r["width"], r["length"], r["violations"])
-             for r in run["runs"] if r["violations"]]
+             for r in run["runs"] if r["violations"] != alone[r["cell"]]]
     assert dirty == []
     assert all(r["rules"] > 100 for r in run["runs"])
     assert [r for r in run["runs"] if r["problems"]] == []

@@ -35,6 +35,7 @@ _HVI, _HVNTM = 250, 185  # hvi and hvntm around 5 V n+ diffusion
 _THRESHOLD = 180  # lvtn or hvtp around a gate
 _BAR, _BAR_GAP = 170, 250  # strap bars: width, and distance from the diffusion
 _POLY_BAR = 150
+_LVTN_IN_WELL = 380  # nwell around lvtn
 _RES_HEAD = 2080  # contacted head at each end of a resistor
 _RES_CUT, _RES_CUT_LENGTH, _RES_CUT_SPACE = 190, 2000, 510  # slotted licon
 _RES_CUT_END = 80  # poly past the slotted licon
@@ -96,9 +97,13 @@ class _mosfet(lshp.layoutPcell):
         if self.polarity == "p":
             well = _WELL_HV if self.highVoltage else _WELL
             tall = max(well, -(-(_WELL_MIN - w) // 2 // _GRID) * _GRID)  # keep nwell.1
-            shapes.append(_rect(-well, -tall, right + well, w + tall, "nwell"))
+            wide = well
+            if self.threshold == "lvtn":  # the well encloses lvtn by its own margin (lvtn.10)
+                wide = max(wide, _LVTN_IN_WELL + _THRESHOLD - side)
+                tall = max(tall, _LVTN_IN_WELL + _THRESHOLD)
+            shapes.append(_rect(-wide, -tall, right + wide, w + tall, "nwell"))
             if self.highVoltage:  # hvi covers the whole well
-                shapes.append(_rect(-well, -tall, right + well, w + tall, "hvi"))
+                shapes.append(_rect(-wide, -tall, right + wide, w + tall, "hvi"))
         elif self.highVoltage:
             shapes.append(_rect(-_HVI, -_HVI, right + _HVI, w + _HVI, "hvi"))
             shapes.append(_rect(-_HVNTM, -_HVNTM, right + _HVNTM, w + _HVNTM, "hvntm"))
