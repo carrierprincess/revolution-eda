@@ -74,3 +74,23 @@ def test_connections_are_not_shorts(scene, box):
 
 def test_another_layer_passing_over_is_not_a_short(scene):
     assert lrc.shorts(scene, [held("VDD", "met3", 0, 400, 1000, 500)]) == []
+
+
+def test_an_unnamed_net_is_known_by_the_schematic_net_of_its_pins():
+    pinA, pinB, pinC, pinD = (object() for _ in range(4))
+
+    def piece(name, item, x):
+        shape = metal("met1", x, 0, x + 100, 100)
+        shape.item = item
+        return NetGroup(shapes=[shape], name=name)
+
+    named, bare, second, mixed = (piece("OUT", pinA, 0), piece("net12", pinB, 200),
+                                  piece("", pinC, 400), piece("", pinD, 600))
+    spare = NetGroup(shapes=[metal("met1", 800, 0, 900, 100)], name="net9")
+    nets = {"y": [pinA, pinC], "mid": [pinB], "other": [pinD], "more": [pinD]}
+    scene = types.SimpleNamespace(schematicNetPins=lambda: nets)
+    labels = {id(group): name for name, group in
+              lrc._labeled(scene, [named, bare, second, mixed, spare])}
+    # the layout's own name stands for the whole schematic net; a piece that
+    # already holds two schematic nets, and metal on no pin, stay unknown
+    assert labels == {id(named): "OUT", id(second): "OUT", id(bare): "mid"}

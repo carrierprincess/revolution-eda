@@ -2974,11 +2974,17 @@ class layoutScene(editorScene):
         self._flylinePins = {}
 
     def _inferFlylineSource(self):
-        """Locate the schematic cellview named by an SDL-stamped instance."""
+        """Locate the schematic cellview named by an SDL-stamped instance,
+        or failing that the schematic view of this layout's own cell."""
         for key in self._stampedSourceKeys():
             view = self._validSourceView(key)
             if view is not None:
                 return view
+        editor = getattr(self, "editorWindow", None)
+        libName = getattr(editor, "libName", "")
+        cellName = getattr(editor, "cellName", "")
+        if isinstance(libName, str) and isinstance(cellName, str) and libName and cellName:
+            return self._validSourceView((libName, cellName, "schematic"))
         return None
 
     @staticmethod
@@ -2998,27 +3004,27 @@ class layoutScene(editorScene):
             stack += list(getattr(child, "arrayShapes", []) or [])
         return pins
 
-    def rebuildFlylines(self, schematicTuple=None) -> int:
-        """Redraw the schematic->layout rat's nest.
+    def schematicNetPins(self, schematicTuple=None) -> dict:
+        """``{net name: [layout pin items]}`` as the schematic connects them.
 
-        Schematic pin->net endpoints (``corr.flylineEndpoints``) are mapped
-        onto layout pin positions; a flyline is drawn between connectivity
-        islands the schematic joins but the layout has not merged, so routed
-        segments produce no line. Returns the number of flylines drawn.
+        The schematic is the one given, the one the flylines last used, or
+        the one the layout's devices were created from. Each of its
+        instance pins is found on the layout device made from that instance,
+        and each of its own pins on the layout pin of that name. Empty when
+        no schematic is known or it cannot be read.
         """
-        self.clearFlylines()
         if schematicTuple is None:
             schematicTuple = self._flylineSource \
                 or self._inferFlylineSource()
         if schematicTuple is None:
-            return 0
+            return {}
         self._flylineSource = schematicTuple
         try:
             with schematicTuple.viewItem.viewPath.open("rb") as f:
                 data = orjson.loads(f.read())
         except (OSError, orjson.JSONDecodeError) as e:
             self.logger.error(f"Failed to load schematic for flylines: {e}")
-            return 0
+            return {}
         pinLocator = lj.makeSymbolPinLocator(self.libraryDict)
         endpoints, _diags = corr.flylineEndpoints(
             data[2:] if len(data) > 2 else [], pinLocator)
@@ -3042,26 +3048,38 @@ class layoutScene(editorScene):
         def resolveEndpoint(endpoint):
             instName, pinName = endpoint
             if not instName:
-                pin = topPins.get(pinName)
-                return (pin.sceneBoundingRect().center(), pin) \
-                    if pin else None
+                return topPins.get(pinName)
             inst = sdlInsts.get(instName) or namedInsts.get(instName)
             if inst is None:
                 return None
             cellName = getattr(inst, "cellName", "")
             if cellName not in pinMaps:
                 pinMaps[cellName] = self._getPcellPinMap(cellName)
-            pin = self._layoutPinInInstance(inst, pinName,
-                                            pinMaps[cellName])
-            return (pin.sceneBoundingRect().center(), pin) \
-                if pin is not None else None
+            return self._layoutPinInInstance(inst, pinName,
+                                             pinMaps[cellName])
 
+        nets = {}
+        for netName, eps in endpoints.items():
+            pins = [pin for pin in (resolveEndpoint(e) for e in eps)
+                    if pin is not None]
+            if pins:
+                nets[netName] = pins
+        return nets
+
+    def rebuildFlylines(self, schematicTuple=None) -> int:
+        """Redraw the schematic->layout rat's nest.
+
+        The schematic's nets (``schematicNetPins``) are mapped onto layout
+        pin positions; a flyline is drawn between connectivity islands the
+        schematic joins but the layout has not merged, so routed segments
+        produce no line. Returns the number of flylines drawn.
+        """
+        self.clearFlylines()
+        nets = self.schematicNetPins(schematicTuple)
         _ = self.connectivity  # ensure the item->group map is fresh
         self._flylinePins = {}
         drawn = 0
-        for netName, eps in endpoints.items():
-            pins = [r[1] for r in
-                    (resolveEndpoint(e) for e in eps) if r]
+        for netName, pins in nets.items():
             if len(pins) < 2:
                 continue
             # Cache endpoint items so _syncFlylines re-resolves islands

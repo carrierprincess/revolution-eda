@@ -246,12 +246,48 @@ def _named(name: str) -> str:
     return "" if not name or _AUTO_NET.match(name) else name
 
 
-def shorts(scene, activeItems) -> list[Violation]:
-    """Shapes in hand that would join two nets carrying different names.
+def _labeled(scene, groups) -> list:
+    """``(net name, group)`` for every group whose net is known.
 
-    The nets are those of the layout without the shapes in hand. Joining an
-    unnamed net to anything is how a wire is meant to end, so only a meeting
-    of two different names counts.
+    A group is known by the name its own pins and labels give it. One without
+    such a name takes the net the schematic puts its device pins on; that net
+    goes by the layout's name for it where another piece of it has one.
+    """
+    labels = {id(g): _named(g.name) for g in groups}
+    pinsOf = getattr(scene, "schematicNetPins", None)
+    try:
+        nets = pinsOf() if pinsOf is not None else {}
+    except Exception:  # noqa: BLE001 - no usable schematic: names only
+        nets = {}
+    if nets:
+        groupOf = {}
+        for group in groups:
+            for member in list(group.shapes) + list(group.vias):
+                if member.item is not None:
+                    groupOf[member.item] = group
+        wanted = {}  # group -> the schematic nets whose pins it holds
+        for net, pins in nets.items():
+            for pin in pins:
+                group = groupOf.get(pin)
+                if group is not None:
+                    wanted.setdefault(id(group), set()).add(net)
+        for net, pins in nets.items():
+            pieces = {id(groupOf[pin]) for pin in pins if pin in groupOf}
+            given = {labels[piece] for piece in pieces if labels[piece]}
+            name = next(iter(given)) if len(given) == 1 else ("" if given else net)
+            for piece in pieces:
+                # a piece already holding two of the schematic's nets is left alone
+                if not labels[piece] and len(wanted[piece]) == 1:
+                    labels[piece] = name
+    return [(labels[id(g)], g) for g in groups if labels[id(g)]]
+
+
+def shorts(scene, activeItems) -> list[Violation]:
+    """Shapes in hand that would join two different nets.
+
+    The nets are those of the layout without the shapes in hand, each known by
+    its own name or by the schematic net of the device pins on it. Metal that
+    belongs to no known net can be joined to anything.
     """
     import revoedaEditor.connectivity as conn
     activeTops = {_topItem(item) for item in activeItems if item is not None}
@@ -266,15 +302,15 @@ def shorts(scene, activeItems) -> list[Violation]:
                 if item.parentItem() is None and item not in activeTops]
         groups = conn.analyzeLayoutItems(rest, touchTolerance=1.0)[0]
         _netCache.clear()
-        _netCache.update(key=key, groups=[g for g in groups if _named(g.name)])
+        _netCache.update(key=key, groups=_labeled(scene, groups))
     out = []
     for top, layer, box in held:
         met = {}
         own = _named(getattr(top, "name", "") or "")
         if own:
             met[own] = box
-        for group in _netCache["groups"]:
-            if group.name in met:
+        for name, group in _netCache["groups"]:
+            if name in met:
                 continue
             for shape in group.shapes:
                 f = shape.footprint
@@ -283,7 +319,7 @@ def shorts(scene, activeItems) -> list[Violation]:
                 if (box.left() <= f.x2 and box.right() >= f.x1
                         and box.top() <= f.y2 and box.bottom() >= f.y1):
                     touch = box.intersected(QRectF(f.x1, f.y1, f.x2 - f.x1, f.y2 - f.y1))
-                    met[group.name] = box if touch.isEmpty() else touch
+                    met[name] = box if touch.isEmpty() else touch
                     break
         if len(met) > 1:
             names = sorted(met)

@@ -242,6 +242,31 @@ def _viaLayers(viaDefTuple) -> tuple[str, str, str]:
     )
 
 
+# Diffusion is cut into source and drain by the gates over it, which this
+# tracing does not model: a contact down to it must not join what it lands on.
+_DEVICE_LAYERS = frozenset({"diff", "tap"})
+
+
+def _cutLayers() -> dict:
+    """``{(layer name, purpose): [(via type, lower, upper), ...]}`` for the
+    cut layers of the PDK's via definitions; empty when there is no PDK."""
+    try:
+        from revoedaEditor.backend.pdkLoader import lazyPDKModule
+        definitions = list(getattr(lazyPDKModule("process"), "processVias", []) or [])
+    except Exception:  # noqa: BLE001 - no PDK loaded: no drawn cuts are known
+        return {}
+    cuts: dict = {}
+    for viaDef in definitions:
+        layer = getattr(viaDef, "layer", None)
+        viaType, lower, upper = _viaLayers(viaDef)
+        if layer is None or not lower or not upper or lower in _DEVICE_LAYERS:
+            continue
+        key = (getattr(layer, "name", ""), getattr(layer, "purpose", ""))
+        if (viaType, lower, upper) not in cuts.setdefault(key, []):
+            cuts[key].append((viaType, lower, upper))
+    return cuts
+
+
 def fromLayoutItems(items: Iterable,
                     ) -> tuple[list, list, list, dict[int, object],
                                dict[int, object], dict[int, object]]:
@@ -250,7 +275,9 @@ def fromLayoutItems(items: Iterable,
     Duck-typed by class name so the adapter stays Qt-free:
 
         layoutPath     -> LayShape(kind="path") with centerline/width
-        layoutRect     -> LayShape(kind="rect") from sceneBoundingRect
+        layoutRect     -> LayShape(kind="rect") from sceneBoundingRect; on a
+                          cut layer of the PDK's via definitions it is a
+                          LayVia for each pair of layers that cut joins
         layoutPolygon  -> LayShape(kind="polygon") from sceneBoundingRect
         layoutPin      -> LayShape(kind="pin") + name anchor at its start
         layoutLabel    -> name anchor at mapToScene(start) (not a shape)
@@ -280,6 +307,7 @@ def fromLayoutItems(items: Iterable,
     viaItemByIdx: dict[int, object] = {}
     anchorItemByIdx: dict[int, object] = {}
     seenContainers: set[int] = set()
+    cutLayers = _cutLayers()
 
     def addAnchor(name, point, item):
         if not name:
@@ -318,6 +346,18 @@ def fromLayoutItems(items: Iterable,
                 centerline=(x1, y1, x2, y2), width=width)
             shape.item = item
             shapes.append(shape)
+        elif clsName == "layoutRect" and cutLayers.get(
+                (getattr(item.layer, "name", ""), getattr(item.layer, "purpose", ""))):
+            # a contact or via drawn as a plain rectangle still joins its layers
+            footprint = _layRectFromSceneRect(item.sceneBoundingRect())
+            for viaType, lower, upper in cutLayers[(item.layer.name, item.layer.purpose)]:
+                viaItemByIdx[len(vias)] = item
+                via = LayVia(
+                    via_type=viaType, lower_layer=lower, upper_layer=upper,
+                    footprint=footprint,
+                    width=footprint.x2 - footprint.x1, height=footprint.y2 - footprint.y1)
+                via.item = item
+                vias.append(via)
         elif clsName in ("layoutRect", "layoutPolygon", "layoutPin"):
             footprint = _layRectFromSceneRect(item.sceneBoundingRect())
             shapeItemByIdx[len(shapes)] = item
