@@ -72,6 +72,12 @@ KEYMAP: dict[str, list[str]] = {
 _enabled: bool | None = None
 
 
+def yUp(scene) -> bool:
+    """True when the scene's view draws y upward, the way a mask is read."""
+    views = scene.views() if scene is not None else []
+    return bool(views) and views[0].transform().m22() < 0
+
+
 def enabled() -> bool:
     """Whether the workbench controls are on (cached; see setEnabled)."""
     global _enabled
@@ -361,6 +367,8 @@ class layoutWorkbench(QObject):
         fx = (pos.x() - target.x()) / target.width()
         fy = (pos.y() - target.y()) / target.height()
         source = self._minimapSource
+        if yUp(self.view.scene()):
+            fy = 1.0 - fy
         self.makeRoom(source)
         self.view.centerOn(QPointF(source.x() + fx * source.width(),
                                    source.y() + fy * source.height()))
@@ -682,9 +690,14 @@ class layoutWorkbench(QObject):
         """Draw the scene for an overlay without letting the overlay's zoom
         decide which placed cells show their contents in the editor."""
         scene.passiveRender = True
+        painter.save()
         try:
+            if yUp(scene):
+                painter.translate(0, target.top() + target.bottom())
+                painter.scale(1, -1)
             scene.render(painter, target, source)
         finally:
+            painter.restore()
             scene.passiveRender = False
 
     def _imageRectIn(self, box: QRect) -> QRectF:
@@ -804,8 +817,10 @@ class layoutWorkbench(QObject):
                 source = self._minimapSource
                 visible = self.view.mapToScene(area).boundingRect()
                 scale = drawn.width() / source.width()
+                above = (source.bottom() - visible.bottom()
+                         if yUp(self.view.scene()) else visible.y() - source.y())
                 marker = QRectF(drawn.x() + (visible.x() - source.x()) * scale,
-                                drawn.y() + (visible.y() - source.y()) * scale,
+                                drawn.y() + above * scale,
                                 visible.width() * scale, visible.height() * scale)
                 marker = marker.intersected(QRectF(box))
                 if not marker.isEmpty():

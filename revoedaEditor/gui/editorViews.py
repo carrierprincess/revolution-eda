@@ -9,6 +9,7 @@ from collections import Counter
 from PySide6.QtCore import (
     QLine,
     QPoint,
+    QRectF,
     Qt,
     Signal,
 )
@@ -270,12 +271,15 @@ class editorView(QGraphicsView):
             case Qt.Key.Key_Right:
                 self.viewScene.moveSceneRight()
                 self.editorWindow.messageLine.setText("Move View Right")
-            case Qt.Key.Key_Up:
-                self.viewScene.moveSceneUp()
-                self.editorWindow.messageLine.setText("Move View Up")
-            case Qt.Key.Key_Down:
-                self.viewScene.moveSceneDown()
-                self.editorWindow.messageLine.setText("Move View Down")
+            case Qt.Key.Key_Up | Qt.Key.Key_Down:
+                # with y drawn upward (layouts), up on screen is toward larger y
+                towardSmallerY = (event.key() == Qt.Key.Key_Up) != (self.transform().m22() < 0)
+                if towardSmallerY:
+                    self.viewScene.moveSceneUp()
+                else:
+                    self.viewScene.moveSceneDown()
+                self.editorWindow.messageLine.setText(
+                    "Move View Up" if event.key() == Qt.Key.Key_Up else "Move View Down")
             case Qt.Key.Key_PageUp:
                 self.cycleSelection(event)
             case Qt.Key.Key_Z:
@@ -428,9 +432,15 @@ class editorView(QGraphicsView):
             # not open or collapse placed cells underneath the view.
             scene = self.scene()
             scene.passiveRender = True
+            painter.save()
             try:
+                if self.transform().m22() < 0:  # a layout: y runs up the page
+                    target = QRectF(targetRect)
+                    painter.translate(0, target.top() + target.bottom())
+                    painter.scale(1, -1)
                 scene.render(painter, targetRect, sourceRect)
             finally:
+                painter.restore()
                 scene.passiveRender = False
             # Draw any view-level overlays (e.g. junction dots) that
             # scene.render() does not include.
@@ -701,6 +711,8 @@ class layoutView(editorView):
         self.viewScene: layoutScene = scene
         self.parent = parent
         # OpenGL viewport is already configured by editorView.__init__
+        # A layout is drawn the way a mask is read: x to the right, y up.
+        self.scale(1, -1)
         self.workbench = lwb.layoutWorkbench(self)
 
     def wheelEvent(self, event: QWheelEvent) -> None:

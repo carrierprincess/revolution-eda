@@ -1014,6 +1014,9 @@ class layoutInstance(layoutShape):
         flipX, flipY = self._flipTuple
         if flipX != 1 or flipY != 1:
             painter.scale(flipX, flipY)
+        if painter.worldTransform().determinant() < 0:
+            # the layout is drawn with y up; text is not
+            painter.scale(1, -1)
         painter.scale(scale, scale)
         painter.drawText(
             QRectF(-textWidth / 2, -textHeight / 2, textWidth, textHeight),
@@ -2098,7 +2101,8 @@ class layoutRuler(layoutShape):
                 tip = tickPos + perpendicular * tickHalf
                 painter.save()
                 painter.translate(tip)
-                painter.scale(invScale, invScale)
+                upright = -1 if painter.worldTransform().determinant() < 0 else 1
+                painter.scale(invScale, invScale * upright)
                 offsetX = 4.0
                 if pointsLeft and dist >= length:
                     offsetX = -4.0 - self._fm.horizontalAdvance(label)
@@ -2233,6 +2237,8 @@ class layoutLabel(layoutShape):
     LABEL_ALIGNMENTS: ClassVar[list] = ["Left", "Center", "Right"]
     LABEL_ORIENTS: ClassVar[list] = ["R0", "R90", "R180", "R270", "MX", "MX90", "MY", "MY90"]
     LABEL_SCALE = 10
+    LEGIBLE_PIXELS = 11.0  # smallest height text is drawn at on screen
+    LEGIBLE_FROM = 0.6  # below this many pixels the label stays a speck
     # (family, style, pointSize) -> (template QFont, QFontMetrics). Labels copy
     # the template font (QFont is implicitly shared) so per-label setters can
     # still mutate without affecting the cache; metrics are read-only and
@@ -2251,6 +2257,8 @@ class layoutLabel(layoutShape):
             layer: ddef.layLayer,
     ):
         super().__init__()
+        # readable-size text can reach past the label's own box, which a cached picture of the box would cut off
+        self.setCacheMode(QGraphicsItem.NoCache)
         self._start = start
         self._labelText = labelText
         self._fontFamily = fontFamily
@@ -2348,10 +2356,29 @@ class layoutLabel(layoutShape):
                 QPointF(self._start.x(), self._start.y() + halfSize),
             )
             painter.restore()
+        painter.save()
+        world = painter.worldTransform()
+        center = self.boundingRect().center()
+        onScreen = self._rect.height() * abs(world.determinant()) ** 0.5
+        if self.LEGIBLE_FROM <= onScreen < self.LEGIBLE_PIXELS:
+            # Too small to read but not yet a speck: draw it at a readable
+            # size about its own center, so pin names show while the pins do.
+            grow = self.LEGIBLE_PIXELS / onScreen
+            painter.translate(center)
+            painter.scale(grow, grow)
+            painter.translate(-center)
+            if not self.isSelected():  # stand out from the pin it names
+                painter.setPen(QPen(self._pen.color().lighter(185), 0))
+        if world.determinant() < 0:
+            # the layout is drawn with y up; turn the text back over inside
+            # its own box so it reads normally
+            painter.translate(0, 2 * center.y())
+            painter.scale(1, -1)
         painter.drawText(
             QPoint(self._start.x(), self._start.y() + self._rect.height()),
             self._labelText,
         )
+        painter.restore()
         painter.drawPoint(self._start)
 
     def setPlacementMarkerVisible(self, visible: bool) -> None:
