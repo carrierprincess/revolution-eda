@@ -231,6 +231,36 @@ def _layRectFromPoints(p1, p2) -> "LayRect":
     return LayRect(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
 
 
+def manhattanSlabs(points: list) -> list | None:
+    """Rectangles ``(x1, y1, x2, y2)`` that together cover a polygon whose
+    edges all run along the axes; None for any other polygon.
+
+    The polygon is cut into horizontal bands at each of its corners' heights,
+    and each band into the stretches that lie inside.
+    """
+    count = len(points)
+    if count < 4:
+        return None
+    edges = []
+    for index in range(count):
+        (x1, y1), (x2, y2) = points[index], points[(index + 1) % count]
+        if x1 != x2 and y1 != y2:
+            return None
+        if x1 == x2 and y1 != y2:
+            edges.append((x1, min(y1, y2), max(y1, y2)))
+    levels = sorted({y for _x, y in points})
+    slabs = []
+    for low, high in zip(levels, levels[1:]):
+        middle = (low + high) / 2
+        crossings = sorted(x for x, y1, y2 in edges if y1 < middle < y2)
+        if len(crossings) % 2:
+            return None
+        for left, right in zip(crossings[::2], crossings[1::2]):
+            if right > left:
+                slabs.append((left, low, right, high))
+    return slabs or None
+
+
 def _viaLayers(viaDefTuple) -> tuple[str, str, str]:
     """(via_type, lower_layer_name, upper_layer_name) from a viaDefTuple."""
     lower = getattr(viaDefTuple, "bottomLayer", None)
@@ -265,6 +295,18 @@ def _cutLayers() -> dict:
         if (viaType, lower, upper) not in cuts.setdefault(key, []):
             cuts[key].append((viaType, lower, upper))
     return cuts
+
+
+def _polygonSlabs(item) -> list | None:
+    """Scene-coordinate bands of a polygon item with axis-parallel edges."""
+    points = getattr(item, "_points", None)
+    if not points or not hasattr(item, "mapToScene"):
+        return None
+    try:
+        scene = [_pointTuple(item.mapToScene(point)) for point in points]
+    except Exception:  # noqa: BLE001 - odd point data: the bounding box will do
+        return None
+    return manhattanSlabs(scene)
 
 
 def fromLayoutItems(items: Iterable,
@@ -358,6 +400,16 @@ def fromLayoutItems(items: Iterable,
                     width=footprint.x2 - footprint.x1, height=footprint.y2 - footprint.y1)
                 via.item = item
                 vias.append(via)
+        elif clsName == "layoutPolygon" and _polygonSlabs(item):
+            # one shape for each band of the polygon, so its bounding box does
+            # not reach metal the polygon itself stays clear of
+            from .layout import LayRect
+            for x1, y1, x2, y2 in _polygonSlabs(item):
+                shapeItemByIdx[len(shapes)] = item
+                shape = _layoutShape(kind="polygon", layer=item.layer,
+                                     footprint=LayRect(x1, y1, x2, y2))
+                shape.item = item
+                shapes.append(shape)
         elif clsName in ("layoutRect", "layoutPolygon", "layoutPin"):
             footprint = _layRectFromSceneRect(item.sceneBoundingRect())
             shapeItemByIdx[len(shapes)] = item

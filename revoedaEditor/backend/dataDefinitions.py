@@ -113,6 +113,7 @@ class layoutModes(editModes):
     addInstance: bool
     cutShape: bool
     highlightNet: bool = False
+    routeWire: bool = False
 
 
 @dataclass

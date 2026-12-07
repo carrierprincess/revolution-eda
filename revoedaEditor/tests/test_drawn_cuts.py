@@ -61,3 +61,21 @@ def test_contacts_down_to_diffusion_are_left_out(monkeypatch):
     assert adapters._cutLayers() == {
         ("licon1", "drawing"): [("polycon", "poly", "li1")],
         ("mcon", "drawing"): [("mcon", "li1", "met1")]}
+
+
+def test_an_l_shaped_polygon_is_traced_by_its_arms_not_its_box():
+    ell = [(0, 0), (1000, 0), (1000, 200), (200, 200), (200, 1000), (0, 1000)]
+    slabs = adapters.manhattanSlabs(ell)
+    assert sorted(slabs) == [(0, 0, 1000, 200), (0, 200, 200, 1000)]
+    # the corner the L leaves empty is in none of them
+    assert not any(x1 <= 600 <= x2 and y1 <= 600 <= y2 for x1, y1, x2, y2 in slabs)
+
+
+def test_a_polygon_with_a_slanted_edge_keeps_its_bounding_box():
+    assert adapters.manhattanSlabs([(0, 0), (1000, 0), (500, 800), (0, 800)]) is None
+
+
+def test_a_u_shaped_polygon_has_two_stretches_in_its_upper_band():
+    u = [(0, 0), (900, 0), (900, 600), (600, 600), (600, 200), (300, 200), (300, 600), (0, 600)]
+    assert sorted(adapters.manhattanSlabs(u)) == [
+        (0, 0, 900, 200), (0, 200, 300, 600), (600, 200, 900, 600)]

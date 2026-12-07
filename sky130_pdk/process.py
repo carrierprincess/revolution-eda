@@ -68,3 +68,7 @@ processPaths = [
     ddef.layoutPathDefTuple("met5", _L[("met5", "drawing")], "", 1.6, 10.0, 0.0, 0.0, 0.1, 10.0),
 ]
 processPathNames = [item.name for item in processPaths]
+
+# The layers a wire may be routed on, lowest first. Poly is a path layer but
+# not one to route on: it would cross diffusion and make transistors.
+processRouteLayers = ["li1", "met1", "met2", "met3", "met4", "met5"]

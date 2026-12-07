@@ -121,6 +121,7 @@ class layoutScene(editorScene):
             cutShape=False,
             alignItems=False,
             highlightNet=False,
+            routeWire=False,
         )
         self.editModes.setMode("selectItem")
         self.selectModes = ddef.layoutSelectModes(
@@ -148,6 +149,7 @@ class layoutScene(editorScene):
             "addInstance": "Add Instance",
             "cutShape": "Cut Shape",
             "highlightNet": "Highlight Net: click a shape, pin, or label",
+            "routeWire": "Route Wire: click the metal to start from",
         })
         self.newInstance = None
         self.layoutInstanceTuple = None
@@ -325,6 +327,11 @@ class layoutScene(editorScene):
         elif (self.editModes.highlightNet
               and event.button() == Qt.MouseButton.LeftButton):
             self.highlightNetAtPoint(self.mousePressLoc)
+            event.accept()
+            return
+        elif (self.editModes.routeWire
+              and event.button() == Qt.MouseButton.LeftButton):
+            self.routeWireAtPoint(self.mousePressLoc)
             event.accept()
             return
         super().mousePressEvent(event)
@@ -2901,6 +2908,21 @@ class layoutScene(editorScene):
                    for v in group.vias):
                 return group
         return None
+
+    def routeWireAtPoint(self, point):
+        """Route Wire mode: the first click picks the metal to start from,
+        the second the net to reach. Returns the route's outcome, or None
+        after the first click."""
+        start = getattr(self, "routeFrom", None)
+        if start is None:
+            self.routeFrom = QPoint(point)
+            self.editorWindow.messageLine.setText("Route Wire: click the net to reach")
+            return None
+        self.routeFrom = None
+        from revoedaEditor.gui import layoutRoute
+        outcome = layoutRoute.routeBetween(self, start, QPoint(point))
+        self.editorWindow.messageLine.setText(outcome.message)
+        return outcome
 
     def highlightNetAtPoint(self, point) -> str | None:
         """Highlight every member of the net under ``point`` (scene coords).

@@ -130,6 +130,10 @@ class layoutEditor(edw.editorWindow):
         self.exportGDSAction.setToolTip("Export OAS from Layout")
         self.sdlLoadAction = QAction("Load from Schematic...", self)
         self.sdlLoadAction.setToolTip("Create layout instances from schematic")
+        self.routeWireAction = QAction("Route Wire", self)
+        self.routeWireAction.setToolTip(
+            "Click metal to start from, then the net to reach: the wire is routed "
+            "around other nets")
         self.highlightNetAction = QAction("Highlight Net", self)
         self.highlightNetAction.setToolTip(
             "Click a shape, pin, or label to highlight its whole net")
@@ -182,6 +186,7 @@ class layoutEditor(edw.editorWindow):
         self.menuCreate.addAction(self.createInstAction)
         self.menuCreate.addAction(self.createRectAction)
         self.menuCreate.addAction(self.createPathAction)
+        self.menuCreate.addAction(self.routeWireAction)
         self.menuCreate.addAction(self.createPinAction)
         self.menuCreate.addAction(self.createLabelAction)
         self.menuCreate.addAction(self.createViaAction)
@@ -329,6 +334,7 @@ class layoutEditor(edw.editorWindow):
             lambda: lpex.runParasiticExtraction(self))
         self.sdlLoadAction.triggered.connect(self.sdlLoadClick)
         self.highlightNetAction.triggered.connect(self.highlightNetClick)
+        self.routeWireAction.triggered.connect(self.routeWireClick)
         self.clearNetHighlightsAction.triggered.connect(
             self.clearNetHighlightsClick)
 
@@ -349,6 +355,12 @@ class layoutEditor(edw.editorWindow):
         self.mergeAction.setShortcut("Ctrl+M")
         self.groupItemsAction.setShortcut("Ctrl+G")
         self.ungroupItemsAction.setShortcut("Ctrl+Shift+G")
+
+    def routeWireClick(self, s):
+        scene = self.centralW.scene
+        scene.routeFrom = None
+        scene.editModes.setMode("routeWire")
+        self.messageLine.setText(scene.messages["routeWire"])
 
     def highlightNetClick(self, s):
         self.centralW.scene.editModes.setMode("highlightNet")

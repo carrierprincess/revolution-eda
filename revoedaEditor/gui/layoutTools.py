@@ -92,6 +92,22 @@ def viaBetween(layerA, layerB):
     return None
 
 
+def singleVia(viaDef, x: float, y: float):
+    """One cut of a via definition centered on a point.
+
+    It is an array of one: a via on its own is neither saved with the cell
+    nor written to GDS.
+    """
+    dbu = _process().dbu
+    width = round(float(viaDef.minWidth) * dbu)
+    height = round(float(viaDef.minHeight) * dbu)
+    gap = round(float(viaDef.minSpacing) * dbu)
+    array = lshp.layoutViaArray(
+        QPoint(0, 0), lshp.layoutVia(QPoint(0, 0), viaDef, width, height), gap, gap, 1, 1)
+    array.setPos(QPoint(round(x - width / 2), round(y - height / 2)))
+    return array
+
+
 def hopWithVia(scene, target) -> str | None:
     """While a path is being drawn: end it here, drop a via, carry on in
     ``target``. Returns the via's name, or None when nothing was placed."""
@@ -115,12 +131,7 @@ def hopWithVia(scene, target) -> str | None:
         joint = path.sceneEndPoints[1]
     scene.newPath = None
 
-    width = round(float(viaDef.minWidth) * dbu)
-    height = round(float(viaDef.minHeight) * dbu)
-    via = lshp.layoutVia(
-        QPoint(round(joint.x() - width / 2), round(joint.y() - height / 2)),
-        viaDef, width, height)
-    scene.addUndoStack(via)
+    scene.addUndoStack(singleVia(viaDef, joint.x(), joint.y()))
 
     pathDef = next((item for item in process.processPaths
                     if item.layer.name == target.name), None)
