@@ -1,6 +1,6 @@
-# Revolution EDA Config Editor
+# RevoEDA Config Editor
 
-This guide explains how to use a `config` view to control netlisting in Revolution EDA. A
+This guide explains how to use a `config` view to control netlisting in RevoEDA. A
 config view lets you decide which cellview the netlister should use at each point in a
 hierarchy, for example `schematic`, `symbol`, `spice`, or `veriloga`.
 
@@ -56,7 +56,7 @@ Create a config view the same way you create other cellviews in the Library Brow
 - Select `config` as the view type.
 - Enter a view name that includes `config`.
 
-After that, Revolution EDA opens a config-specific setup dialog where you choose:
+After that, RevoEDA opens a config-specific setup dialog where you choose:
 
 - the top-level schematic view the config is based on
 - the default **View List** used for switch-view traversal
@@ -169,7 +169,7 @@ netlisting.
 ```spice
 
 **********************************************************************************
-** Revolution EDA CDL Netlist
+** RevoEDA CDL Netlist
 ** Library: anotherExampleLibrary
 ** Top Cell Name: tb_nand
 ** View Name: schematic
@@ -199,7 +199,7 @@ XI1 out in1 net0 vss sg13_lv_nmos w=2.0u l=0.45u ng=1 m=1
 ```spice
 
 **********************************************************************************
-** Revolution EDA CDL Netlist
+** RevoEDA CDL Netlist
 ** Library: anotherExampleLibrary
 ** Top Cell Name: tb_nand
 ** View Name: schematic
@@ -215,7 +215,7 @@ VI5 vdd! gnd! DC {vdd} AC 0
 VI4 in2 gnd! PULSE( 0 {vdd} 50n 1n 1n {per * 0.5} {per} )
 XI1 in1 in2 out vdd! gnd! NAND
 CI7 out gnd! C=0.1f M=1
-.INC "/home/eskiyerli/onedrive_reveda/Projects/designLibraries/anotherExampleLibrary/nand/nand2.sp"
+.INC "/home/user/designLibraries/anotherExampleLibrary/nand/nand2.sp"
 
 ```
 

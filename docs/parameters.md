@@ -1,6 +1,6 @@
 # Symbol Parameters (paramDefs)
 
-Revolution EDA supports **typed instance parameters** on symbols, as a
+RevoEDA supports **typed instance parameters** on symbols, as a
 lightweight CDF system. A symbol *author* declares which labels are editable
 parameters, their types, defaults, and limits; a schematic *user* then edits
 those values through typed controls when placing or editing instances.

@@ -1,0 +1,1386 @@
+# SPDX-License-Identifier: MPL-2.0
+#
+# RevoEDA
+# Copyright (c) 2026 carrierprincess
+
+"""Clean-room native Waveform Viewer, Signal Calculator, and Back-Annotator.
+
+Provides:
+- ``SimulationDataset`` + ``loadSimulationFile()``: fast reader for SPICE/Xyce
+  binary & ASCII ``.raw`` files, Xyce ``.prn``/``.FD.prn`` tables, and CSV/TSV
+  outputs (with multi-step parameter sweep support and ``polars.DataFrame``
+  conversion).
+- ``SignalCalculator``: vector & scalar waveform math engine supporting
+  ``v()``, ``i()``, ``db20()``, ``db10()``, ``mag()``, ``phase()``, ``real()``,
+  ``imag()``, ``deriv()``, ``integ()``, ``rms()``, ``avg()``, ``ymax()``,
+  ``ymin()``, ``pk2pk()``, ``value()``, ``cross()``, ``delay()``, and ``freq()``.
+- ``WaveformPlotWindow``: PyQtGraph multi-tab interactive plotter with clickable
+  legend curve highlighting & visibility toggling, dual measurement cursors
+  (``C1``/``C2``), stacked vs combined subplot modes, light/dark themes, and
+  PNG/SVG/CSV export.
+- ``backAnnotateSchematic()`` / ``clearSchematicAnnotations()``: overlays DC
+  operating-point node voltages onto open ``schematicEditor`` scenes without
+  polluting saved schematic files or connectivity caches.
+"""
+
+from __future__ import annotations
+
+import csv
+import math
+import re
+import struct
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import polars as pl
+import pyqtgraph as pg
+import pyqtgraph.exporters
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QAction, QBrush, QColor, QFont, QPen
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QGraphicsItemGroup,
+    QGraphicsRectItem,
+    QGraphicsSimpleTextItem,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QSplitter,
+    QTabWidget,
+    QToolBar,
+    QVBoxLayout,
+    QWidget,
+)
+from quantiphy import Quantity
+
+import revoedaEditor.connectivity as conn
+
+FEATURE_NAME = "plot"
+FEATURE_CONFIG: dict = {
+    "plugin_name": "NativePlot",
+    "plugin_version": "2.0.0",
+    "plugin_api": 2,
+    "min_app_version": "2.0.0",
+    "license": "MPL-2.0",
+    "license_required": False,
+    "provides": ["plot"],
+    "menu_items": [
+        {
+            "location": "menuBar",
+            "menu": "Tools",
+            "action": "OpenWaveformViewer",
+            "text": "Waveform Viewer...",
+            "callback": "openStandalonePlotter",
+            "shortcut": "Ctrl+Shift+W",
+            "read_only_safe": True,
+            "apply": ["MainWindow"],
+        },
+        {
+            "location": "menuBar",
+            "menu": "Results",
+            "action": "plotResultsAction",
+            "text": "Plot Results...",
+            "callback": "plotResults",
+            "read_only_safe": True,
+            "apply": ["SimMainWindow"],
+        },
+        {
+            "location": "menuBar",
+            "menu": "Results",
+            "action": "backAnnotateAction",
+            "text": "Back Annotate",
+            "callback": "backAnnotate",
+            "read_only_safe": True,
+            "apply": ["SimMainWindow"],
+        },
+        {
+            "location": "menuBar",
+            "menu": "Results",
+            "action": "clearAnnotationAction",
+            "text": "Clear Annotations",
+            "callback": "clearAnnotations",
+            "read_only_safe": True,
+            "apply": ["SimMainWindow"],
+        },
+    ],
+}
+
+TRACE_PALETTE_DARK: tuple[str, ...] = (
+    "#38bdf8",
+    "#4ade80",
+    "#facc15",
+    "#fb7185",
+    "#c084fc",
+    "#fb923c",
+    "#2dd4bf",
+    "#f472b6",
+)
+
+TRACE_PALETTE_LIGHT: tuple[str, ...] = (
+    "#0284c7",
+    "#16a34a",
+    "#ca8a04",
+    "#dc2626",
+    "#7c3aed",
+    "#ea580c",
+    "#0d9488",
+    "#db2777",
+)
+
+
+# ---------------------------------------------------------------------------
+# Simulation Dataset & Universal Raw / PRN / CSV File Reader
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class SweepRun:
+    """Single simulation sweep step holding 1D real or complex numpy vectors."""
+
+    label: str = ""
+    indepName: str = "time"
+    indepUnit: str = "s"
+    vectors: dict[str, np.ndarray] = field(default_factory=dict)
+
+    @property
+    def x(self) -> np.ndarray:
+        if self.indepName in self.vectors:
+            return np.real(self.vectors[self.indepName])
+        if self.vectors:
+            first = next(iter(self.vectors.values()))
+            return np.arange(len(first), dtype=float)
+        return np.zeros(0, dtype=float)
+
+    def toPolars(self) -> pl.DataFrame:
+        cols: dict[str, Any] = {}
+        for k, arr in self.vectors.items():
+            if np.iscomplexobj(arr):
+                cols[f"{k}_re"] = np.real(arr)
+                cols[f"{k}_im"] = np.imag(arr)
+            else:
+                cols[k] = np.asarray(arr, dtype=float)
+        return pl.DataFrame(cols) if cols else pl.DataFrame()
+
+
+@dataclass
+class SimulationDataset:
+    """Container for one or more analysis/sweep runs plus DC operating point."""
+
+    title: str = "Simulation Results"
+    plotName: str = "Transient Analysis"
+    isComplex: bool = False
+    runs: list[SweepRun] = field(default_factory=list)
+    dcOpVoltages: dict[str, float] = field(default_factory=dict)
+    dcOpCurrents: dict[str, float] = field(default_factory=dict)
+    sourcePath: Path | None = None
+
+    @property
+    def primaryRun(self) -> SweepRun | None:
+        return self.runs[0] if self.runs else None
+
+    def signalNames(self) -> list[str]:
+        run = self.primaryRun
+        if run is None:
+            return sorted(self.dcOpVoltages.keys())
+        return [k for k in run.vectors.keys() if k != run.indepName]
+
+
+def _guessAxisUnit(varName: str, varType: str = "") -> str:
+    low = f"{varName} {varType}".lower()
+    if "freq" in low or "hertz" in low:
+        return "Hz"
+    if "time" in low:
+        return "s"
+    if "volt" in low or low.startswith("v("):
+        return "V"
+    if "curr" in low or low.startswith("i("):
+        return "A"
+    return ""
+
+
+def _parseSpiceRawBytes(data: bytes, sourcePath: Path | None = None) -> SimulationDataset:
+    """Parse binary or ASCII SPICE / Ngspice / Xyce ``.raw`` files (multi-plot aware)."""
+    ds = SimulationDataset(sourcePath=sourcePath)
+    pos = 0
+    n = len(data)
+    stepIndex = 0
+
+    while pos < n:
+        # Locate either Binary: or Values: marker
+        mBin = re.search(rb"\r?\nBinary:\r?\n", data[pos:])
+        mVal = re.search(rb"\r?\nValues:\r?\n", data[pos:])
+        candidates = [
+            (m.start(), m.end(), kind)
+            for m, kind in ((mBin, "binary"), (mVal, "ascii"))
+            if m is not None
+        ]
+        if not candidates:
+            break
+        candidates.sort(key=lambda item: item[0])
+        hdrEndRel, payloadStartRel, mode = candidates[0]
+        headerText = data[pos : pos + hdrEndRel].decode("utf-8", errors="replace")
+        posPayload = pos + payloadStartRel
+
+        meta: dict[str, str] = {}
+        varSpecs: list[tuple[str, str]] = []
+        inVars = False
+        for rawLine in headerText.splitlines():
+            line = rawLine.strip()
+            if not line:
+                continue
+            if line.lower().startswith("variables:"):
+                inVars = True
+                continue
+            if inVars:
+                parts = line.split()
+                if len(parts) >= 3 and parts[0].isdigit():
+                    varSpecs.append((parts[1], parts[2]))
+                    continue
+                inVars = False
+            if ":" in line:
+                k, v = line.split(":", 1)
+                meta[k.strip().lower()] = v.strip()
+
+        if not varSpecs:
+            break
+
+        if stepIndex == 0:
+            ds.title = meta.get("title", ds.title)
+            ds.plotName = meta.get("plotname", ds.plotName)
+        flags = meta.get("flags", "").lower()
+        isComplex = "complex" in flags
+        ds.isComplex = ds.isComplex or isComplex
+        numVars = int(meta.get("no. variables", len(varSpecs)))
+        numPts = int(meta.get("no. points", "0") or 0)
+        varSpecs = varSpecs[:numVars]
+
+        if mode == "binary":
+            valsPerPt = numVars * (2 if isComplex else 1)
+            byteCount = numPts * valsPerPt * 8
+            chunk = data[posPayload : posPayload + byteCount]
+            if len(chunk) < byteCount or numPts <= 0:
+                break
+            arr = np.frombuffer(chunk, dtype="<f8").reshape(numPts, valsPerPt)
+            vectors: dict[str, np.ndarray] = {}
+            for idx, (vname, _vtype) in enumerate(varSpecs):
+                if isComplex:
+                    vectors[vname] = arr[:, 2 * idx] + 1j * arr[:, 2 * idx + 1]
+                else:
+                    vectors[vname] = arr[:, idx].copy()
+            pos = posPayload + byteCount
+            while pos < n and data[pos : pos + 1] in (b"\r", b"\n", b" ", b"\t"):
+                pos += 1
+        else:
+            # ASCII Values: block
+            nextTitle = re.search(rb"\r?\nTitle:", data[posPayload:])
+            endPos = (posPayload + nextTitle.start()) if nextTitle else n
+            bodyText = data[posPayload:endPos].decode("utf-8", errors="replace")
+            tokens = bodyText.split()
+            rows: list[list[complex | float]] = []
+            tokIdx = 0
+            totalToks = len(tokens)
+            for _pt in range(max(numPts, 1)):
+                if tokIdx >= totalToks:
+                    break
+                # First token is point index ("0", "1", ...) followed by value0
+                firstTok = tokens[tokIdx]
+                if firstTok.isdigit() and tokIdx + 1 < totalToks:
+                    tokIdx += 1
+                rowVals: list[complex | float] = []
+                for _v in range(numVars):
+                    if tokIdx >= totalToks:
+                        break
+                    valTok = tokens[tokIdx]
+                    tokIdx += 1
+                    if "," in valTok:
+                        reStr, imStr = valTok.split(",", 1)
+                        rowVals.append(complex(float(reStr), float(imStr)))
+                    else:
+                        rowVals.append(float(valTok))
+                if len(rowVals) == numVars:
+                    rows.append(rowVals)
+                if numPts == 0 and tokIdx >= totalToks:
+                    break
+            if not rows:
+                break
+            mat = np.asarray(rows, dtype=complex if isComplex else float)
+            vectors = {
+                vname: mat[:, idx].copy()
+                for idx, (vname, _vtype) in enumerate(varSpecs)
+            }
+            pos = endPos
+
+        indepName, indepType = varSpecs[0]
+        run = SweepRun(
+            label=f"Step {stepIndex + 1}" if stepIndex > 0 else "",
+            indepName=indepName,
+            indepUnit=_guessAxisUnit(indepName, indepType),
+            vectors=vectors,
+        )
+        ds.runs.append(run)
+        if stepIndex == 0 and len(run.x) >= 1:
+            _populateDcFromRun(ds, run)
+        stepIndex += 1
+
+    return ds
+
+
+def _populateDcFromRun(ds: SimulationDataset, run: SweepRun) -> None:
+    """Populate DC operating point voltages/currents from initial sample when absent."""
+    for name, vec in run.vectors.items():
+        if name == run.indepName or len(vec) == 0:
+            continue
+        val0 = float(np.real(vec[0]))
+        low = name.lower()
+        if low.startswith("i(") or low.endswith("#branch"):
+            ds.dcOpCurrents.setdefault(name, val0)
+        else:
+            clean = _canonicalNetName(name)
+            ds.dcOpVoltages.setdefault(clean, val0)
+
+
+def _canonicalNetName(sigName: str) -> str:
+    m = re.match(r"^[vV]\((.+)\)$", sigName.strip())
+    return m.group(1).strip() if m else sigName.strip()
+
+
+def _parseTableFile(path: Path) -> SimulationDataset:
+    """Parse Xyce ``.prn``/``.FD.prn`` whitespace tables and ``.csv``/``.tsv`` files."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    lines = [
+        ln.strip()
+        for ln in text.splitlines()
+        if ln.strip()
+        and not ln.strip().startswith("*")
+        and not ln.strip().lower().startswith("end of ")
+    ]
+    ds = SimulationDataset(title=path.name, sourcePath=path)
+    if not lines:
+        return ds
+
+    isCsv = "," in lines[0]
+    if isCsv:
+        reader = list(csv.reader(lines))
+        headers = [h.strip() for h in reader[0] if h.strip()]
+        rawRows = reader[1:]
+    else:
+        headers = lines[0].split()
+        rawRows = [ln.split() for ln in lines[1:]]
+
+    hasIndexCol = bool(headers and headers[0].lower() == "index")
+    colNames = headers[1:] if hasIndexCol else headers
+    if not colNames:
+        return ds
+
+    # Split into multiple SweepRuns whenever Xyce's Index resets to 0
+    stepBuckets: list[list[list[float]]] = []
+    currentBucket: list[list[float]] = []
+    for row in rawRows:
+        if len(row) < len(headers):
+            continue
+        if hasIndexCol:
+            try:
+                idxVal = int(float(row[0]))
+            except ValueError:
+                continue
+            if idxVal == 0 and currentBucket:
+                stepBuckets.append(currentBucket)
+                currentBucket = []
+            vals = row[1 : 1 + len(colNames)]
+        else:
+            vals = row[: len(colNames)]
+        try:
+            currentBucket.append([float(v) for v in vals])
+        except ValueError:
+            continue
+    if currentBucket:
+        stepBuckets.append(currentBucket)
+
+    # Detect Re()/Im() paired columns from Xyce .FD.prn frequency-domain output
+    indepName = colNames[0]
+    for stepIdx, bucket in enumerate(stepBuckets):
+        mat = np.asarray(bucket, dtype=float)
+        rawCols = {colNames[i]: mat[:, i] for i in range(len(colNames))}
+        vectors: dict[str, np.ndarray] = {}
+        consumed: set[str] = set()
+        for cname, arr in rawCols.items():
+            if cname in consumed:
+                continue
+            mRe = re.match(r"^Re\((.+)\)$", cname, flags=re.IGNORECASE)
+            if mRe:
+                inner = mRe.group(1)
+                imKey = next(
+                    (k for k in rawCols if k.lower() == f"im({inner.lower()})"),
+                    None,
+                )
+                if imKey is not None:
+                    vectors[inner] = arr + 1j * rawCols[imKey]
+                    consumed.add(cname)
+                    consumed.add(imKey)
+                    ds.isComplex = True
+                    continue
+            vectors[cname] = arr
+
+        run = SweepRun(
+            label=f"Step {stepIdx + 1}" if len(stepBuckets) > 1 else "",
+            indepName=indepName,
+            indepUnit=_guessAxisUnit(indepName),
+            vectors=vectors,
+        )
+        ds.runs.append(run)
+        if stepIdx == 0:
+            _populateDcFromRun(ds, run)
+    return ds
+
+
+def loadSimulationFile(path: str | Path) -> SimulationDataset:
+    """Load any supported SPICE/Xyce ``.raw``, ``.prn``, or ``.csv`` simulation file."""
+    filePath = Path(path)
+    rawBytes = filePath.read_bytes()
+    head = rawBytes[:2048]
+    if b"Variables:" in head and (b"Binary:" in rawBytes or b"Values:" in rawBytes):
+        return _parseSpiceRawBytes(rawBytes, sourcePath=filePath)
+    return _parseTableFile(filePath)
+
+
+# ---------------------------------------------------------------------------
+# Clean-Room Signal Expression & Measurement Calculator
+# ---------------------------------------------------------------------------
+
+
+class SignalCalculator:
+    """Evaluate waveform & scalar IC design expressions over a ``SweepRun``."""
+
+    FUNCTIONS: tuple[str, ...] = (
+        "v",
+        "i",
+        "db20",
+        "db10",
+        "mag",
+        "phase",
+        "real",
+        "imag",
+        "deriv",
+        "integ",
+        "rms",
+        "avg",
+        "ymax",
+        "ymin",
+        "pk2pk",
+        "value",
+        "cross",
+        "delay",
+        "freq",
+    )
+
+    def __init__(self, run: SweepRun):
+        self.run = run
+        self._lookup = self._buildLookup(run)
+
+    @staticmethod
+    def _buildLookup(run: SweepRun) -> dict[str, np.ndarray]:
+        table: dict[str, np.ndarray] = {}
+        for k, vec in run.vectors.items():
+            table[k] = vec
+            table[k.lower()] = vec
+            canon = _canonicalNetName(k)
+            table.setdefault(canon, vec)
+            table.setdefault(canon.lower(), vec)
+            if canon.startswith("/"):
+                stripped = canon.lstrip("/")
+                table.setdefault(stripped, vec)
+                table.setdefault(stripped.lower(), vec)
+        return table
+
+    def resolveSignal(self, name: str) -> np.ndarray:
+        key = str(name).strip().strip("\"'")
+        for candidate in (
+            key,
+            key.lower(),
+            key.lstrip("/"),
+            key.lstrip("/").lower(),
+            f"v({key})".lower(),
+            f"i({key})".lower(),
+        ):
+            if candidate in self._lookup:
+                return self._lookup[candidate]
+        if key in ("0", "gnd", "gnd!", "vss!"):
+            return np.zeros_like(self.run.x, dtype=float)
+        raise KeyError(f"Signal {name!r} not found in simulation dataset")
+
+    def evaluate(self, expression: str) -> np.ndarray | float:
+        expr = expression.strip()
+        if not expr:
+            raise ValueError("Empty signal expression")
+
+        # Direct signal name shortcut (e.g. "V(out)" or "out")
+        if expr in self._lookup or expr.lower() in self._lookup:
+            return self.resolveSignal(expr)
+
+        # Rewrite bare v(net) / v(p, n) / i(src) tokens with unquoted identifiers
+        rewritten = re.sub(
+            r"\b([vViI])\(\s*([A-Za-z0-9_./!<>:+-]+)\s*(?:,\s*([A-Za-z0-9_./!<>:+-]+)\s*)?\)",
+            lambda m: (
+                f"{m.group(1).lower()}({m.group(2)!r}, {m.group(3)!r})"
+                if m.group(3)
+                else f"{m.group(1).lower()}({m.group(2)!r})"
+            ),
+            expr,
+        )
+
+        x = self.run.x
+
+        def v(pos: str, neg: str | None = None) -> np.ndarray:
+            vp = self.resolveSignal(pos)
+            return vp if neg is None else (vp - self.resolveSignal(neg))
+
+        def i(branch: str) -> np.ndarray:
+            for cand in (f"i({branch})", f"{branch}#branch", branch):
+                try:
+                    return self.resolveSignal(cand)
+                except KeyError:
+                    continue
+            raise KeyError(f"Current {branch!r} not found")
+
+        def mag(sig) -> np.ndarray:
+            return np.abs(np.asarray(sig))
+
+        def db20(sig) -> np.ndarray:
+            return 20.0 * np.log10(np.maximum(np.abs(np.asarray(sig)), 1e-30))
+
+        def db10(sig) -> np.ndarray:
+            return 10.0 * np.log10(np.maximum(np.abs(np.asarray(sig)), 1e-30))
+
+        def phase(sig) -> np.ndarray:
+            return np.rad2deg(np.unwrap(np.angle(np.asarray(sig))))
+
+        def deriv(sig) -> np.ndarray:
+            y = np.real(np.asarray(sig, dtype=complex))
+            if len(x) < 2:
+                return np.zeros_like(y)
+            return np.gradient(y, x)
+
+        def integ(sig) -> np.ndarray:
+            y = np.real(np.asarray(sig, dtype=complex))
+            if len(x) < 2:
+                return np.zeros_like(y)
+            dx = np.diff(x)
+            trap = 0.5 * (y[:-1] + y[1:]) * dx
+            return np.concatenate(([0.0], np.cumsum(trap)))
+
+        def rms(sig) -> float:
+            y = np.real(np.asarray(sig))
+            if len(x) >= 2 and (x[-1] - x[0]) > 0:
+                area = float(np.trapezoid(y * y, x))
+                return math.sqrt(max(0.0, area / float(x[-1] - x[0])))
+            return float(np.sqrt(np.mean(y * y))) if len(y) else 0.0
+
+        def avg(sig) -> float:
+            y = np.real(np.asarray(sig))
+            if len(x) >= 2 and (x[-1] - x[0]) > 0:
+                return float(np.trapezoid(y, x) / float(x[-1] - x[0]))
+            return float(np.mean(y)) if len(y) else 0.0
+
+        def ymax(sig) -> float:
+            return float(np.max(np.real(np.asarray(sig))))
+
+        def ymin(sig) -> float:
+            return float(np.min(np.real(np.asarray(sig))))
+
+        def pk2pk(sig) -> float:
+            y = np.real(np.asarray(sig))
+            return float(np.max(y) - np.min(y))
+
+        def value(sig, at_x: float) -> float:
+            y = np.real(np.asarray(sig))
+            return float(np.interp(float(at_x), x, y))
+
+        def cross(sig, thresh: float, edge: int = 1) -> float:
+            y = np.real(np.asarray(sig)) - float(thresh)
+            crossings: list[float] = []
+            for k in range(len(y) - 1):
+                if (y[k] <= 0.0 < y[k + 1]) or (y[k] >= 0.0 > y[k + 1]):
+                    dy = y[k + 1] - y[k]
+                    frac = -y[k] / dy if abs(dy) > 1e-30 else 0.0
+                    crossings.append(float(x[k] + frac * (x[k + 1] - x[k])))
+            if not crossings:
+                return float("nan")
+            idx = max(0, abs(int(edge)) - 1)
+            return crossings[min(idx, len(crossings) - 1)]
+
+        def delay(sig1, sig2, thresh: float | None = None) -> float:
+            y1 = np.real(np.asarray(sig1))
+            y2 = np.real(np.asarray(sig2))
+            if thresh is None:
+                thresh = 0.5 * (float(np.max(y1)) + float(np.min(y1)))
+            return cross(y2, thresh, 1) - cross(y1, thresh, 1)
+
+        def freq(sig) -> float:
+            y = np.real(np.asarray(sig))
+            mid = 0.5 * (float(np.max(y)) + float(np.min(y)))
+            yc = y - mid
+            rising: list[float] = []
+            for k in range(len(yc) - 1):
+                if yc[k] <= 0.0 < yc[k + 1]:
+                    dy = yc[k + 1] - yc[k]
+                    rising.append(float(x[k] + (-yc[k] / dy) * (x[k + 1] - x[k])))
+            if len(rising) < 2:
+                return 0.0
+            periods = np.diff(rising)
+            meanPer = float(np.mean(periods))
+            return (1.0 / meanPer) if meanPer > 0 else 0.0
+
+        env: dict[str, Any] = {
+            "__builtins__": {},
+            "x": x,
+            "time": x,
+            "v": v,
+            "i": i,
+            "mag": mag,
+            "db20": db20,
+            "db10": db10,
+            "phase": phase,
+            "real": lambda s: np.real(np.asarray(s)),
+            "imag": lambda s: np.imag(np.asarray(s)),
+            "abs": lambda s: np.abs(np.asarray(s)),
+            "sqrt": lambda s: np.sqrt(np.asarray(s)),
+            "sin": np.sin,
+            "cos": np.cos,
+            "exp": np.exp,
+            "log10": np.log10,
+            "pi": math.pi,
+            "deriv": deriv,
+            "integ": integ,
+            "rms": rms,
+            "avg": avg,
+            "mean": avg,
+            "ymax": ymax,
+            "ymin": ymin,
+            "pk2pk": pk2pk,
+            "value": value,
+            "cross": cross,
+            "delay": delay,
+            "freq": freq,
+        }
+        return eval(rewritten, env, {})  # noqa: S307 - restricted empty builtins
+
+
+# ---------------------------------------------------------------------------
+# Interactive PyQtGraph Tab & Waveform Viewer Window
+# ---------------------------------------------------------------------------
+
+
+class _PlotTab(QWidget):
+    """Single tab inside ``WaveformPlotWindow`` with interactive legend & cursors."""
+
+    def __init__(self, dataset: SimulationDataset, darkTheme: bool = True,
+                 stackedMode: bool = False, parent=None):
+        super().__init__(parent)
+        self.dataset = dataset
+        self.darkTheme = darkTheme
+        self.stackedMode = stackedMode
+        self.curves: list[tuple[str, pg.PlotDataItem, QColor]] = []
+        self.highlightedIndex: int | None = None
+        self.cursorsVisible: bool = False
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        self.graphicsWidget = pg.GraphicsLayoutWidget()
+        layout.addWidget(self.graphicsWidget, 1)
+
+        self.cursorReadout = QLabel("Cursors: off (click 'Cursors' to measure ΔX / ΔY / 1/ΔX)")
+        self.cursorReadout.setStyleSheet("font-family: monospace; padding: 3px;")
+        layout.addWidget(self.cursorReadout)
+
+        self.primaryPlot: pg.PlotItem | None = None
+        self.cursor1: pg.InfiniteLine | None = None
+        self.cursor2: pg.InfiniteLine | None = None
+        self.applyTheme(darkTheme)
+
+    def applyTheme(self, dark: bool) -> None:
+        self.darkTheme = dark
+        self.graphicsWidget.setBackground("#0b101b" if dark else "#ffffff")
+
+    def plotExpressions(self, expressions: list[str], logX: bool = False,
+                        logY: bool = False, showGrid: bool = True) -> None:
+        self.graphicsWidget.clear()
+        self.curves.clear()
+        self.highlightedIndex = None
+        if not self.dataset.runs or not expressions:
+            return
+
+        palette = TRACE_PALETTE_DARK if self.darkTheme else TRACE_PALETTE_LIGHT
+        fgColor = "#e2e8f0" if self.darkTheme else "#1e293b"
+        indepLabel = self.dataset.runs[0].indepName
+        indepUnit = self.dataset.runs[0].indepUnit
+
+        plotItem: pg.PlotItem | None = None
+        traceCounter = 0
+
+        for exprIdx, expr in enumerate(expressions):
+            if self.stackedMode or plotItem is None:
+                if exprIdx > 0:
+                    self.graphicsWidget.nextRow()
+                p = self.graphicsWidget.addPlot()
+                p.showGrid(x=showGrid, y=showGrid, alpha=0.28)
+                p.setLogMode(x=logX, y=logY)
+                p.getAxis("bottom").setPen(fgColor)
+                p.getAxis("left").setPen(fgColor)
+                p.getAxis("bottom").setTextPen(fgColor)
+                p.getAxis("left").setTextPen(fgColor)
+                p.setLabel("bottom", indepLabel, units=indepUnit)
+                if plotItem is not None and self.stackedMode:
+                    p.setXLink(plotItem)
+                legend = p.addLegend(offset=(12, 12))
+                plotItem = p
+                if self.primaryPlot is None or exprIdx == 0:
+                    self.primaryPlot = p
+
+            for run in self.dataset.runs:
+                calc = SignalCalculator(run)
+                try:
+                    res = calc.evaluate(expr)
+                except Exception:
+                    continue
+                if np.ndim(res) == 0:
+                    continue
+                vec = np.asarray(res)
+                y = (
+                    20.0 * np.log10(np.maximum(np.abs(vec), 1e-30))
+                    if np.iscomplexobj(vec) and "phase" not in expr.lower()
+                    else np.real(vec)
+                )
+                x = run.x
+                if len(x) != len(y) or len(x) == 0:
+                    continue
+                if logX:
+                    mask = x > 0
+                    x, y = x[mask], y[mask]
+                color = QColor(palette[traceCounter % len(palette)])
+                pen = pg.mkPen(color=color, width=2.0)
+                traceName = f"{expr} [{run.label}]" if run.label else expr
+                curve = plotItem.plot(x, y, pen=pen, name=traceName)
+                idx = len(self.curves)
+                self.curves.append((traceName, curve, color))
+                self._bindLegendClick(legend, curve, idx)
+                traceCounter += 1
+
+        if self.cursorsVisible:
+            self._installCursors()
+
+    def _bindLegendClick(self, legend: pg.LegendItem,
+                         curve: pg.PlotDataItem, curveIdx: int) -> None:
+        if not legend.items:
+            return
+        sample, labelItem = legend.items[-1]
+        origLabelClick = labelItem.mousePressEvent
+        origSampleClick = sample.mousePressEvent
+
+        def onLabelPress(ev):
+            if ev.button() == Qt.MouseButton.LeftButton:
+                self.toggleHighlightCurve(curveIdx)
+                ev.accept()
+                return
+            origLabelClick(ev)
+
+        def onSamplePress(ev):
+            if ev.button() == Qt.MouseButton.LeftButton:
+                curve.setVisible(not curve.isVisible())
+                ev.accept()
+                return
+            origSampleClick(ev)
+
+        labelItem.mousePressEvent = onLabelPress
+        sample.mousePressEvent = onSamplePress
+
+    def toggleHighlightCurve(self, idx: int) -> None:
+        if self.highlightedIndex == idx:
+            self.highlightedIndex = None
+        else:
+            self.highlightedIndex = idx
+        for i, (_name, curve, col) in enumerate(self.curves):
+            if self.highlightedIndex is None:
+                curve.setPen(pg.mkPen(color=col, width=2.0))
+            elif i == self.highlightedIndex:
+                curve.setPen(pg.mkPen(color=col, width=3.4))
+            else:
+                dim = QColor(col)
+                dim.setAlpha(70)
+                curve.setPen(pg.mkPen(color=dim, width=1.2))
+
+    def setCursorsVisible(self, show: bool) -> None:
+        self.cursorsVisible = show
+        if not show:
+            if self.primaryPlot and self.cursor1:
+                self.primaryPlot.removeItem(self.cursor1)
+            if self.primaryPlot and self.cursor2:
+                self.primaryPlot.removeItem(self.cursor2)
+            self.cursor1 = None
+            self.cursor2 = None
+            self.cursorReadout.setText(
+                "Cursors: off (click 'Cursors' to measure ΔX / ΔY / 1/ΔX)"
+            )
+            return
+        self._installCursors()
+
+    def _installCursors(self) -> None:
+        if self.primaryPlot is None or not self.dataset.runs:
+            return
+        x = self.dataset.runs[0].x
+        if len(x) < 2:
+            return
+        x1 = float(x[0] + 0.25 * (x[-1] - x[0]))
+        x2 = float(x[0] + 0.75 * (x[-1] - x[0]))
+        self.cursor1 = pg.InfiniteLine(
+            pos=x1, angle=90, movable=True,
+            pen=pg.mkPen("#facc15", width=1.6, style=Qt.PenStyle.DashLine),
+            label="C1",
+        )
+        self.cursor2 = pg.InfiniteLine(
+            pos=x2, angle=90, movable=True,
+            pen=pg.mkPen("#f472b6", width=1.6, style=Qt.PenStyle.DashLine),
+            label="C2",
+        )
+        self.primaryPlot.addItem(self.cursor1)
+        self.primaryPlot.addItem(self.cursor2)
+        self.cursor1.sigPositionChanged.connect(self._updateCursorReadout)
+        self.cursor2.sigPositionChanged.connect(self._updateCursorReadout)
+        self._updateCursorReadout()
+
+    def _updateCursorReadout(self) -> None:
+        if not (self.cursor1 and self.cursor2 and self.curves):
+            return
+        x1 = float(self.cursor1.value())
+        x2 = float(self.cursor2.value())
+        dx = x2 - x1
+        activeIdx = self.highlightedIndex if self.highlightedIndex is not None else 0
+        tName, curve, _ = self.curves[min(activeIdx, len(self.curves) - 1)]
+        cx, cy = curve.getData()
+        if cx is None or cy is None or len(cx) == 0:
+            return
+        y1 = float(np.interp(x1, cx, cy))
+        y2 = float(np.interp(x2, cx, cy))
+        dy = y2 - y1
+        invDx = f"{1.0 / abs(dx):.4g}" if abs(dx) > 1e-30 else "inf"
+        slope = f"{dy / dx:.4g}" if abs(dx) > 1e-30 else "inf"
+        self.cursorReadout.setText(
+            f"[{tName}]  C1=({x1:.4g}, {y1:.4g})  C2=({x2:.4g}, {y2:.4g})  |  "
+            f"ΔX={dx:.4g}  ΔY={dy:.4g}  1/|ΔX|={invDx}  ΔY/ΔX={slope}"
+        )
+
+
+class SignalCalculatorDialog(QDialog):
+    """Interactive waveform calculator dialog for evaluating & plotting expressions."""
+
+    def __init__(self, dataset: SimulationDataset, plotWindow: "WaveformPlotWindow | None" = None,
+                 parent=None):
+        super().__init__(parent)
+        self.dataset = dataset
+        self.plotWindow = plotWindow
+        self.setWindowTitle("Signal Calculator — RevoEDA")
+        self.resize(620, 400)
+
+        root = QVBoxLayout(self)
+        topSplit = QSplitter(Qt.Orientation.Horizontal)
+
+        sigBox = QWidget()
+        sigLay = QVBoxLayout(sigBox)
+        sigLay.setContentsMargins(0, 0, 0, 0)
+        sigLay.addWidget(QLabel("Available Signals (double-click to insert):"))
+        self.sigList = QListWidget()
+        for sname in dataset.signalNames():
+            self.sigList.addItem(sname)
+        sigLay.addWidget(self.sigList)
+        topSplit.addWidget(sigBox)
+
+        fnBox = QWidget()
+        fnLay = QVBoxLayout(fnBox)
+        fnLay.setContentsMargins(0, 0, 0, 0)
+        fnLay.addWidget(QLabel("Functions (double-click to wrap/insert):"))
+        self.fnList = QListWidget()
+        for fn in SignalCalculator.FUNCTIONS:
+            self.fnList.addItem(f"{fn}()")
+        fnLay.addWidget(self.fnList)
+        topSplit.addWidget(fnBox)
+        root.addWidget(topSplit, 1)
+
+        exprRow = QHBoxLayout()
+        exprRow.addWidget(QLabel("Expression:"))
+        self.exprEdit = QLineEdit()
+        self.exprEdit.setPlaceholderText("e.g. db20(v('out')) or delay(v('in'), v('out'))")
+        exprRow.addWidget(self.exprEdit, 1)
+        root.addLayout(exprRow)
+
+        self.resultLabel = QLabel("Result: —")
+        self.resultLabel.setStyleSheet("font-family: monospace; font-weight: bold; padding: 4px;")
+        root.addWidget(self.resultLabel)
+
+        btnRow = QHBoxLayout()
+        evalBtn = QPushButton("Evaluate")
+        plotBtn = QPushButton("Plot in Viewer")
+        closeBtn = QPushButton("Close")
+        btnRow.addWidget(evalBtn)
+        btnRow.addWidget(plotBtn)
+        btnRow.addStretch()
+        btnRow.addWidget(closeBtn)
+        root.addLayout(btnRow)
+
+        self.sigList.itemDoubleClicked.connect(self._insertSignal)
+        self.fnList.itemDoubleClicked.connect(self._insertFunction)
+        evalBtn.clicked.connect(self.evaluateCurrent)
+        plotBtn.clicked.connect(self.plotCurrent)
+        closeBtn.clicked.connect(self.accept)
+
+    def _insertSignal(self, item: QListWidgetItem) -> None:
+        txt = item.text()
+        token = txt if txt.lower().startswith(("v(", "i(")) else f"v('{txt}')"
+        self.exprEdit.insert(token)
+
+    def _insertFunction(self, item: QListWidgetItem) -> None:
+        fn = item.text()[:-2]
+        cur = self.exprEdit.selectedText() or self.exprEdit.text().strip()
+        if cur and not self.exprEdit.selectedText():
+            self.exprEdit.setText(f"{fn}({cur})")
+        else:
+            self.exprEdit.insert(f"{fn}({cur})")
+
+    def evaluateCurrent(self) -> None:
+        run = self.dataset.primaryRun
+        if run is None:
+            self.resultLabel.setText("Result: no waveform run loaded")
+            return
+        expr = self.exprEdit.text().strip()
+        try:
+            res = SignalCalculator(run).evaluate(expr)
+        except Exception as exc:
+            self.resultLabel.setText(f"Error: {exc}")
+            return
+        if np.ndim(res) == 0:
+            val = float(res)
+            self.resultLabel.setText(f"Scalar Result = {val:.6g}")
+        else:
+            arr = np.asarray(res)
+            self.resultLabel.setText(
+                f"Vector [{len(arr)} pts]: min={np.min(np.real(arr)):.4g}, "
+                f"max={np.max(np.real(arr)):.4g}"
+            )
+
+    def plotCurrent(self) -> None:
+        expr = self.exprEdit.text().strip()
+        if not expr:
+            return
+        if self.plotWindow is not None:
+            self.plotWindow.addCustomExpression(expr)
+
+
+class WaveformPlotWindow(QMainWindow):
+    """High-speed multi-tab waveform viewer for RevoEDA."""
+
+    def __init__(self, dataset: SimulationDataset | None = None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("RevoEDA — Waveform Viewer")
+        self.resize(1080, 680)
+        self.dataset = dataset or SimulationDataset()
+        self.darkTheme = True
+
+        self._buildToolbarAndMenus()
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        mainSplit = QSplitter(Qt.Orientation.Horizontal)
+        lay = QVBoxLayout(central)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.addWidget(mainSplit)
+
+        # Left signal/expression browser panel
+        leftPanel = QWidget()
+        leftLay = QVBoxLayout(leftPanel)
+        leftLay.setContentsMargins(2, 2, 2, 2)
+        leftLay.addWidget(QLabel("Signals & Expressions:"))
+        self.signalList = QListWidget()
+        self.signalList.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
+        leftLay.addWidget(self.signalList, 1)
+
+        exprRow = QHBoxLayout()
+        self.exprInput = QLineEdit()
+        self.exprInput.setPlaceholderText("Add expression, e.g. db20(v('out'))")
+        addExprBtn = QPushButton("+")
+        addExprBtn.setFixedWidth(30)
+        exprRow.addWidget(self.exprInput, 1)
+        exprRow.addWidget(addExprBtn)
+        leftLay.addLayout(exprRow)
+
+        plotSelBtn = QPushButton("Plot Selected")
+        newTabBtn = QPushButton("Plot in New Tab")
+        leftLay.addWidget(plotSelBtn)
+        leftLay.addWidget(newTabBtn)
+        mainSplit.addWidget(leftPanel)
+
+        # Right tabbed plot area
+        self.tabs = QTabWidget()
+        self.tabs.setTabsClosable(True)
+        self.tabs.tabCloseRequested.connect(self._closeTab)
+        mainSplit.addWidget(self.tabs)
+        mainSplit.setStretchFactor(0, 1)
+        mainSplit.setStretchFactor(1, 4)
+
+        addExprBtn.clicked.connect(self._onAddExprClicked)
+        self.exprInput.returnPressed.connect(self._onAddExprClicked)
+        plotSelBtn.clicked.connect(lambda: self.plotSelectedSignals(newTab=False))
+        newTabBtn.clicked.connect(lambda: self.plotSelectedSignals(newTab=True))
+        self.signalList.itemDoubleClicked.connect(
+            lambda _it: self.plotSelectedSignals(newTab=False)
+        )
+
+        if dataset is not None and dataset.runs:
+            self.setDataset(dataset)
+
+    def _buildToolbarAndMenus(self) -> None:
+        mb = self.menuBar()
+        fileMenu = mb.addMenu("&File")
+        openAct = QAction("Open Simulation File...", self)
+        openAct.setShortcut("Ctrl+O")
+        openAct.triggered.connect(self.openDataFileDialog)
+        fileMenu.addAction(openAct)
+
+        expPngAct = QAction("Export PNG...", self)
+        expPngAct.triggered.connect(lambda: self.exportCurrentPlot("png"))
+        fileMenu.addAction(expPngAct)
+
+        expSvgAct = QAction("Export SVG...", self)
+        expSvgAct.triggered.connect(lambda: self.exportCurrentPlot("svg"))
+        fileMenu.addAction(expSvgAct)
+
+        expCsvAct = QAction("Export Data CSV...", self)
+        expCsvAct.triggered.connect(lambda: self.exportCurrentPlot("csv"))
+        fileMenu.addAction(expCsvAct)
+
+        toolsMenu = mb.addMenu("&Tools")
+        calcAct = QAction("Signal Calculator...", self)
+        calcAct.triggered.connect(self.openCalculatorDialog)
+        toolsMenu.addAction(calcAct)
+
+        tb = QToolBar("Plot Controls", self)
+        self.addToolBar(tb)
+        tb.addAction(openAct)
+        tb.addAction(calcAct)
+        tb.addSeparator()
+
+        self.modeCombo = QComboBox()
+        self.modeCombo.addItems(["Combined Plot", "Stacked Subplots"])
+        self.modeCombo.currentIndexChanged.connect(lambda _: self._replotActiveTab())
+        tb.addWidget(self.modeCombo)
+
+        self.logXCheck = QCheckBox("Log X")
+        self.logYCheck = QCheckBox("Log Y")
+        self.gridCheck = QCheckBox("Grid")
+        self.gridCheck.setChecked(True)
+        self.cursorsCheck = QCheckBox("Cursors")
+        self.darkCheck = QCheckBox("Dark Theme")
+        self.darkCheck.setChecked(True)
+
+        for chk in (self.logXCheck, self.logYCheck, self.gridCheck):
+            chk.toggled.connect(lambda _: self._replotActiveTab())
+            tb.addWidget(chk)
+
+        self.cursorsCheck.toggled.connect(self._toggleCursors)
+        tb.addWidget(self.cursorsCheck)
+        self.darkCheck.toggled.connect(self._toggleTheme)
+        tb.addWidget(self.darkCheck)
+
+        fitBtn = QPushButton("Auto-Fit")
+        fitBtn.clicked.connect(self._autoFitActiveTab)
+        tb.addWidget(fitBtn)
+
+    def setDataset(self, dataset: SimulationDataset,
+                   initialExpressions: list[str] | None = None) -> None:
+        self.dataset = dataset
+        self.setWindowTitle(f"RevoEDA — Waveform Viewer ({dataset.title})")
+        self.signalList.clear()
+        for sig in dataset.signalNames():
+            self.signalList.addItem(sig)
+        if dataset.isComplex and dataset.primaryRun and "freq" in dataset.primaryRun.indepName.lower():
+            self.logXCheck.setChecked(True)
+
+        exprs = list(initialExpressions or [])
+        if not exprs:
+            exprs = dataset.signalNames()[:4]
+        for ex in exprs:
+            if not self.signalList.findItems(ex, Qt.MatchFlag.MatchExactly):
+                self.signalList.addItem(ex)
+        if exprs:
+            self.plotExpressionsInTab(exprs, title=dataset.plotName or "Waveforms", newTab=True)
+
+    def _onAddExprClicked(self) -> None:
+        expr = self.exprInput.text().strip()
+        if not expr:
+            return
+        self.exprInput.clear()
+        self.addCustomExpression(expr)
+
+    def addCustomExpression(self, expr: str) -> None:
+        if not self.signalList.findItems(expr, Qt.MatchFlag.MatchExactly):
+            self.signalList.addItem(expr)
+        self.plotExpressionsInTab([expr], title=expr, newTab=False, append=True)
+
+    def plotSelectedSignals(self, newTab: bool = False) -> None:
+        selected = [it.text() for it in self.signalList.selectedItems()]
+        if not selected:
+            return
+        self.plotExpressionsInTab(selected, title=", ".join(selected[:2]), newTab=newTab)
+
+    def plotExpressionsInTab(self, expressions: list[str], title: str = "Plot",
+                             newTab: bool = False, append: bool = False) -> None:
+        tab = None if newTab else self.currentPlotTab()
+        if tab is None:
+            tab = _PlotTab(
+                self.dataset,
+                darkTheme=self.darkCheck.isChecked(),
+                stackedMode=(self.modeCombo.currentIndex() == 1),
+                parent=self,
+            )
+            tab._activeExpressions = list(expressions)
+            self.tabs.addTab(tab, title[:28])
+            self.tabs.setCurrentWidget(tab)
+        else:
+            existing = getattr(tab, "_activeExpressions", [])
+            tab._activeExpressions = (
+                existing + [e for e in expressions if e not in existing]
+                if append
+                else list(expressions)
+            )
+            self.tabs.setTabText(self.tabs.currentIndex(), title[:28])
+
+        tab.stackedMode = self.modeCombo.currentIndex() == 1
+        tab.cursorsVisible = self.cursorsCheck.isChecked()
+        tab.plotExpressions(
+            tab._activeExpressions,
+            logX=self.logXCheck.isChecked(),
+            logY=self.logYCheck.isChecked(),
+            showGrid=self.gridCheck.isChecked(),
+        )
+
+    def currentPlotTab(self) -> _PlotTab | None:
+        w = self.tabs.currentWidget()
+        return w if isinstance(w, _PlotTab) else None
+
+    def _replotActiveTab(self) -> None:
+        tab = self.currentPlotTab()
+        if tab is None:
+            return
+        exprs = getattr(tab, "_activeExpressions", [])
+        if exprs:
+            self.plotExpressionsInTab(
+                exprs, title=self.tabs.tabText(self.tabs.currentIndex()), newTab=False
+            )
+
+    def _toggleCursors(self, checked: bool) -> None:
+        tab = self.currentPlotTab()
+        if tab is not None:
+            tab.setCursorsVisible(checked)
+
+    def _toggleTheme(self, dark: bool) -> None:
+        self.darkTheme = dark
+        for i in range(self.tabs.count()):
+            w = self.tabs.widget(i)
+            if isinstance(w, _PlotTab):
+                w.applyTheme(dark)
+        self._replotActiveTab()
+
+    def _autoFitActiveTab(self) -> None:
+        tab = self.currentPlotTab()
+        if tab and tab.primaryPlot:
+            tab.primaryPlot.enableAutoRange()
+
+    def _closeTab(self, idx: int) -> None:
+        w = self.tabs.widget(idx)
+        self.tabs.removeTab(idx)
+        if w is not None:
+            w.deleteLater()
+
+    def openDataFileDialog(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Open Simulation Output",
+            str(Path.cwd()),
+            "Simulation Files (*.raw *.prn *.FD.prn *.csv *.txt);;All Files (*)",
+        )
+        if not path:
+            return
+        try:
+            ds = loadSimulationFile(path)
+        except Exception as exc:
+            QMessageBox.critical(self, "Load Error", f"Could not read {path}:\n{exc}")
+            return
+        self.setDataset(ds)
+
+    def openCalculatorDialog(self) -> None:
+        dlg = SignalCalculatorDialog(self.dataset, plotWindow=self, parent=self)
+        dlg.exec()
+
+    def exportCurrentPlot(self, fmt: str) -> None:
+        tab = self.currentPlotTab()
+        if tab is None:
+            return
+        extMap = {
+            "png": "PNG Image (*.png)",
+            "svg": "SVG Vector (*.svg)",
+            "csv": "CSV Table (*.csv)",
+        }
+        outPath, _ = QFileDialog.getSaveFileName(
+            self, f"Export {fmt.upper()}", f"waveform.{fmt}", extMap[fmt]
+        )
+        if not outPath:
+            return
+        try:
+            if fmt == "png":
+                exporter = pg.exporters.ImageExporter(tab.graphicsWidget.scene())
+                exporter.export(outPath)
+            elif fmt == "svg":
+                exporter = pg.exporters.SVGExporter(tab.graphicsWidget.scene())
+                exporter.export(outPath)
+            elif fmt == "csv" and self.dataset.primaryRun is not None:
+                self.dataset.primaryRun.toPolars().write_csv(outPath)
+        except Exception as exc:
+            QMessageBox.critical(self, "Export Error", f"Export failed:\n{exc}")
+
+
+# ---------------------------------------------------------------------------
+# Schematic DC Operating-Point Back-Annotation
+# ---------------------------------------------------------------------------
+
+
+def clearSchematicAnnotations(schematicEditorWindow) -> int:
+    """Remove non-persistent DC annotation overlays from a schematic scene."""
+    if schematicEditorWindow is None or not hasattr(schematicEditorWindow, "centralW"):
+        return 0
+    scene = schematicEditorWindow.centralW.scene
+    existing = getattr(scene, "_dcAnnotationItems", None) or []
+    removed = 0
+    for item in list(existing):
+        if item.scene() is scene:
+            scene.removeItem(item)
+            removed += 1
+    scene._dcAnnotationItems = []
+    return removed
+
+
+def backAnnotateSchematic(schematicEditorWindow,
+                          dcVoltages: dict[str, float]) -> int:
+    """Overlay solved DC node voltages onto matching nets in ``schematicEditor``."""
+    if schematicEditorWindow is None or not dcVoltages:
+        return 0
+    clearSchematicAnnotations(schematicEditorWindow)
+    scene = schematicEditorWindow.centralW.scene
+
+    normVoltages: dict[str, float] = {}
+    for k, v in dcVoltages.items():
+        canon = _canonicalNetName(k)
+        normVoltages[canon] = float(v)
+        normVoltages[canon.lower()] = float(v)
+
+    segs, _ports = conn.fromItems(scene.items())
+    connRes = scene.connectivity
+
+    # Pick longest wire segment per resolved net so each net gets one crisp badge
+    bestSegForNet: dict[str, tuple[float, tuple[float, float]]] = {}
+    for seg in segs:
+        netName, _strength = connRes.segName.get(seg.id, ("", 0))
+        if not netName:
+            continue
+        dx = seg.p2[0] - seg.p1[0]
+        dy = seg.p2[1] - seg.p1[1]
+        length = math.hypot(dx, dy)
+        mid = (0.5 * (seg.p1[0] + seg.p2[0]), 0.5 * (seg.p1[1] + seg.p2[1]))
+        prev = bestSegForNet.get(netName)
+        if prev is None or length > prev[0]:
+            bestSegForNet[netName] = (length, mid)
+
+    placedItems: list[QGraphicsItemGroup] = []
+    font = QFont("Monospace", 7)
+    font.setBold(True)
+
+    for netName, (_length, (mx, my)) in bestSegForNet.items():
+        val = normVoltages.get(netName)
+        if val is None:
+            val = normVoltages.get(netName.lower())
+        if val is None:
+            continue
+        try:
+            txt = Quantity(val, "V").render(prec=3)
+        except Exception:
+            txt = f"{val:.3g} V"
+
+        group = QGraphicsItemGroup()
+        label = QGraphicsSimpleTextItem(f"{netName}: {txt}")
+        label.setFont(font)
+        label.setBrush(QBrush(QColor("#fef08a")))
+        br = label.boundingRect()
+
+        bg = QGraphicsRectItem(
+            br.adjusted(-3.0, -1.5, 3.0, 1.5)
+        )
+        bg.setBrush(QBrush(QColor(15, 23, 42, 215)))
+        bg.setPen(QPen(QColor("#38bdf8"), 0.8))
+
+        group.addToGroup(bg)
+        group.addToGroup(label)
+        group.setPos(QPointF(mx + 4.0, my - br.height() - 4.0))
+        group.setZValue(950.0)
+        scene.addItem(group)
+        placedItems.append(group)
+
+    scene._dcAnnotationItems = placedItems
+    return len(placedItems)
+
+
+# ---------------------------------------------------------------------------
+# Menu Callbacks
+# ---------------------------------------------------------------------------
+
+
+def openStandalonePlotter(mainWindow) -> WaveformPlotWindow:
+    """Open a ``WaveformPlotWindow`` inside the workspace from ``MainWindow -> Tools``."""
+    win = WaveformPlotWindow(parent=None)
+    if not hasattr(mainWindow, "_plotWindows"):
+        mainWindow._plotWindows = []
+    mainWindow._plotWindows.append(win)
+    host = getattr(mainWindow, "registerWorkspaceWindow", None)
+    if callable(host):
+        host(win)
+    else:
+        win.show()
+        win.raise_()
+    return win
+
+
+def plotResults(simWindow) -> WaveformPlotWindow | None:
+    """Plot the active dataset or output expressions from ``SimMainWindow``."""
+    if hasattr(simWindow, "openWaveformPlotter"):
+        return simWindow.openWaveformPlotter()
+    return None
+
+
+def backAnnotate(simWindow) -> int:
+    """Back-annotate solved DC operating point voltages onto the schematic."""
+    if hasattr(simWindow, "backAnnotateToSchematic"):
+        return simWindow.backAnnotateToSchematic()
+    return 0
+
+
+def clearAnnotations(simWindow) -> int:
+    """Clear DC operating point annotations from the linked schematic."""
+    if hasattr(simWindow, "clearSchematicBackAnnotations"):
+        return simWindow.clearSchematicBackAnnotations()
+    return 0

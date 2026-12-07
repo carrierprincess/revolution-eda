@@ -3,7 +3,7 @@
 ## createNLPLabel method
 
 This `createNLPLabel` method parses **Natural Language Parameter (NLP) labels** used in
-Revolution EDA's symbol system.
+RevoEDA's symbol system.
 
 ## Purpose
 

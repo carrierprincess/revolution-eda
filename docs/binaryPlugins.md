@@ -1,4 +1,4 @@
-# Binary Plugins for Revolution EDA
+# Binary Plugins for RevoEDA
 
 This document focuses on the fine points of creating and publishing binary plugins.
 For general plugin concepts (what plugins are, basic install/use, and generic `config.json` behavior), see `docs/plugins.md`.
@@ -10,7 +10,7 @@ Because binaries are OS/architecture/Python-version sensitive, you usually publi
 
 ## Runtime Selection Logic Used by Plugin Registry
 
-When a plugin entry has `type: "binary"`, Revolution EDA selects download URL with this priority:
+When a plugin entry has `type: "binary"`, RevoEDA selects download URL with this priority:
 
 1. `{os}-{arch}-py{major}{minor}`
 2. `{os}-{arch}`
@@ -106,14 +106,14 @@ Example entry for `revolutionEDA_plugins/plugins.json`:
 
 ## Build Strategy
 
-Binary plugins are Python-version-specific for Revolution EDA.
+Binary plugins are Python-version-specific for RevoEDA.
 
 Build and publish separate packages for each supported Python version (for example `py313`, `py314`).
 
 If you use compiled Python extensions, ensure build matrix includes:
 - All supported OS targets
 - All supported CPU architectures
-- All supported Python versions for Revolution EDA releases
+- All supported Python versions for RevoEDA releases
 
 ## Versioning Strategy for Binary Plugins
 
@@ -133,7 +133,7 @@ When binary compatibility changes across Python/runtime versions, bump at least 
 - Each `binary_urls` key matches an actual published ZIP.
 - Fallback `url` is valid.
 - Fresh install test passes via `Plugins -> Browse Plugins...`.
-- Plugin loads without errors in `reveda.log`.
+- Plugin loads without errors in `revoeda.log`.
 
 ## Common Binary Plugin Failures
 
@@ -171,4 +171,4 @@ print("Fallback keys:", f"{system}-{arch}", system)
 2. Upload ZIP files into plugin folder in `https://github.com/eskiyerli/revolutionEDA_plugins`.
 3. Add or update plugin entry in repository `plugins.json`.
 4. Open pull request with tested OS/arch/Python matrix.
-5. After merge, verify install from Revolution EDA Plugin Registry UI.
+5. After merge, verify install from RevoEDA Plugin Registry UI.

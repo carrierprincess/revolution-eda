@@ -1,0 +1,1977 @@
+# SPDX-License-Identifier: MPL-2.0
+#
+# RevoEDA — Independent fork of Revolution EDA
+# Copyright (c) 2024-2026 Revolution Semiconductor
+# Copyright (c) 2026 carrierprincess
+
+import json
+import logging
+import os
+import shutil
+from datetime import date, timedelta
+from functools import partial
+from pathlib import Path
+from typing import Any, Dict, List
+
+from dotenv import load_dotenv
+from PySide6.QtCore import (
+    QObject,
+    QRectF,
+    QSize,
+    Qt,
+    QThread,
+    QThreadPool,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
+)
+from PySide6.QtGui import (
+    QAction,
+    QActionGroup,
+    QDesktopServices,
+    QIcon,
+    QImage,
+    QPalette,
+    QPixmap,
+)
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QDockWidget,
+    QFileDialog,
+    QFrame,
+    QGraphicsScene,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMdiArea,
+    QMdiSubWindow,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QSplitter,
+    QTabBar,
+    QToolBar,
+    QToolButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+import revoedaEditor.backend.bindkeys as bkeys
+import revoedaEditor.backend.dataDefinitions as ddef
+import revoedaEditor.backend.editFunctions as edf
+import revoedaEditor.backend.libraryMethods as libm
+import revoedaEditor.backend.updateCheck as updateCheck
+from revoedaEditor.backend import pluginApi
+import revoedaEditor.fileio.importEDIF as impedif
+import revoedaEditor.fileio.importGDS as igds
+import revoedaEditor.fileio.importLayp as imlyp
+import revoedaEditor.fileio.importSpectre as impspectre
+import revoedaEditor.fileio.importSpice as impspice
+import revoedaEditor.fileio.importVacask as impvacask
+import revoedaEditor.fileio.importVeriloga as impvlga
+import revoedaEditor.fileio.importXschemSym as impxsym
+import revoedaEditor.gui.fileDialogues as fd
+import revoedaEditor.backend.itemIcons as itemIcons
+import revoedaEditor.gui.flatFrameStyle as ffs
+import revoedaEditor.gui.helpBrowser as hlp
+import revoedaEditor.gui.iconTheme as icth
+import revoedaEditor.gui.libraryBrowser as libw
+import revoedaEditor.gui.pythonConsole as pcon
+import revoedaEditor.gui.revinit as revinit
+import revoedaEditor.gui.stippleEditor as stip
+from revoedaEditor.backend.projectManager import ProjectManager
+from revoedaEditor.resources import resources  # noqa: F401
+
+
+class _resilientStreamHandler(logging.StreamHandler):
+    """StreamHandler that drops records when the console widget is torn down."""
+
+    def emit(self, record):
+        try:
+            super().emit(record)
+        except (OSError, RuntimeError, ValueError):
+            pass
+
+    def handleError(self, record):
+        # emit() routes stream write failures through handleError; suppress the
+        # "Logging error" traceback when the console stream can no longer write.
+        pass
+
+
+class EventLoopMonitor(QObject):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.check_event_loop)
+        self.timer.start(1000)  # Check every second
+
+    def check_event_loop(self):
+        print("Event loop is responsive")
+
+
+class pluginDiscoveryBanner(QFrame):
+    browseRequested = Signal()
+    dismissed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("pluginDiscoveryBanner")
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        layout = QHBoxLayout(self)
+        text = QLabel(
+            "Extend RevoEDA with custom simulation, "
+            "verification, and productivity plugins."
+        )
+        text.setWordWrap(True)
+        self.browseButton = QPushButton("Browse Plugins")
+        self.dismissButton = QPushButton("Not now")
+        layout.addWidget(text, 1)
+        layout.addWidget(self.browseButton)
+        layout.addWidget(self.dismissButton)
+        self.browseButton.clicked.connect(self.browseRequested)
+        self.dismissButton.clicked.connect(self.dismissed)
+
+
+class appUpdateBanner(QFrame):
+    downloadRequested = Signal()
+    dismissed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("appUpdateBanner")
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        layout = QHBoxLayout(self)
+        self.text = QLabel()
+        self.text.setWordWrap(True)
+        self.downloadButton = QPushButton("Download")
+        self.dismissButton = QPushButton("Not now")
+        layout.addWidget(self.text, 1)
+        layout.addWidget(self.downloadButton)
+        layout.addWidget(self.dismissButton)
+        self.downloadButton.clicked.connect(self.downloadRequested)
+        self.dismissButton.clicked.connect(self.dismissed)
+
+    def setRelease(self, release: dict):
+        version = release.get("version", "")
+        notes = release.get("notes", "")
+        label = f"RevoEDA {version} is available."
+        if notes and notes != version:
+            label += f" {notes}"
+        self.text.setText(label)
+
+
+class mainwContainer(QWidget):
+    """Unified single-window IC Design Cockpit container (MDI workspace + bottom CIW console)."""
+
+    def __init__(self, parent: "MainWindow"):
+        super().__init__(parent=parent)
+        self.mainWindow = parent
+        self.mdiArea = QMdiArea(self)
+        self.mdiArea.setViewMode(QMdiArea.ViewMode.SubWindowView)
+        self.mdiArea.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.mdiArea.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.mdiArea.setTabsClosable(True)
+        self.mdiArea.setTabsMovable(True)
+        self.console = pcon.pythonConsole(globals())
+        self.init_UI()
+
+    def init_UI(self):
+        self.console.writeoutput(
+            f"Welcome to RevoEDA version {revinit.__version__}"
+        )
+        gLayout = QVBoxLayout()
+        gLayout.setContentsMargins(4, 4, 4, 4)
+        gLayout.setSpacing(4)
+        self.appUpdateBanner = appUpdateBanner(self)
+        self.appUpdateBanner.setVisible(False)
+        self.appUpdateBanner.downloadRequested.connect(
+            self.mainWindow.downloadAppUpdate)
+        self.appUpdateBanner.dismissed.connect(
+            self.mainWindow.dismissAppUpdate)
+        gLayout.addWidget(self.appUpdateBanner)
+        self.pluginBanner = pluginDiscoveryBanner(self)
+        self.pluginBanner.setVisible(False)
+        self.pluginBanner.browseRequested.connect(
+            self.mainWindow.browsePluginsFromBanner)
+        self.pluginBanner.dismissed.connect(
+            self.mainWindow.dismissPluginDiscovery)
+        gLayout.addWidget(self.pluginBanner)
+
+        self.workspaceSplitter = QSplitter(Qt.Orientation.Vertical, self)
+        self.workspaceSplitter.addWidget(self.mdiArea)
+        self.console.setMinimumHeight(110)
+        self.workspaceSplitter.addWidget(self.console)
+        self.workspaceSplitter.setStretchFactor(0, 5)
+        self.workspaceSplitter.setStretchFactor(1, 1)
+        self.workspaceSplitter.setSizes([740, 170])
+        gLayout.addWidget(self.workspaceSplitter, 1)
+        self.setLayout(gLayout)
+
+
+class MainWindow(QMainWindow):
+    # Class-level constants
+    WINDOW_SIZE = QSize(1680, 980)
+    VIEW_TYPES = {
+        "switch": ["schematic", "veriloga", "spice", "spectre", "vacask", "symbol"],
+        "stop": ["symbol"],
+    }
+    PATHS = {
+        "defaultPDK": "defaultPDK",
+        "testbenches": "testbenches",
+        "library": "library.json",
+        "config": "revoeda.conf",
+    }
+    STATUS_READY = "Ready"
+
+    # Signal definitions
+    sceneSelectionChanged = Signal(QGraphicsScene)
+    keyPressedView = Signal(int)
+    symbolChanged = Signal(str, str, str)  # lib, cell, view
+
+    def __init__(self) -> None:
+        """Initialize the main application window."""
+        super().__init__()
+
+        # Initialize core components
+        self._init_window()
+        self._initDataStructures()
+        self._initPaths()
+        self._initAppComponents()
+        self._loggerDef()
+
+    def _init_window(self) -> None:
+        """Initialize window properties and UI components."""
+        try:
+            # Set window size
+            self.resize(self.WINDOW_SIZE)
+
+            # Create UI elements
+            self._createActions()
+            self._createMenuBar()
+            self._createWorkspaceToolBar()
+            self._createTriggers()
+
+            # Setup central widget
+            self.centralW = mainwContainer(self)
+            self.setCentralWidget(self.centralW)
+
+            # Setup status bar
+            self.mainW_statusbar = self.statusBar()
+            self.mainW_statusbar.showMessage(self.STATUS_READY)
+        except Exception as e:
+            self._handleInitError("Window initialization failed", e)
+
+    def _initDataStructures(self) -> None:
+        """Initialize data structures and views."""
+
+        self.switchViewList: List[str] = self.VIEW_TYPES["switch"]
+        self.stopViewList: List[str] = self.VIEW_TYPES["stop"]
+        self.openViews: Dict = {}
+        self._mdiSubWindows: Dict = {}
+        self.unifiedWorkspace: bool = True
+        self.libraryDock: QDockWidget | None = None
+        self._injectedMenuActions: list = []
+        self._layersDock: QDockWidget | None = None
+        self._dockedLsw: tuple | None = None
+        self._libraryMenuActions: list = []
+        self._lightIconCache: dict = {}
+        self._flatFrameStyle = None
+        self._restartingForProjectSwitch: bool = False
+        self.autosaveEnabled: bool = True
+        self.autosaveIntervalSec: int = 300
+        self._savedSessionItems: list = []
+        self.bindkeyMap: dict = {}
+        self._pluginRegistryWindow = None
+        self._pluginDiscoverySettings = None
+        self._appUpdateChecker = None
+        self._latestAppRelease: dict = {}
+        self._manualUpdateCheck: bool = False
+        self._manualUpdateFound: bool = False
+
+    def _initPaths(self) -> None:
+        """Initialize application paths."""
+
+        try:
+            self._app = QApplication.instance()
+            projectDir = getattr(self._app, "_projectDir", None)
+            if projectDir is not None:
+                self.runPath = projectDir
+            else:
+                revoedaPathObj = getattr(self._app, "revoedaPathObj", None)
+                if revoedaPathObj is not None:
+                    self.runPath = revoedaPathObj.parent
+                else:
+                    self.runPath = Path.cwd()
+            revoedaPdkPathObj = getattr(self._app, "revoedaPdkPathObj", None)
+            if revoedaPdkPathObj is not None:
+                self.pdkPath = revoedaPdkPathObj
+            self.outputPrefixPath = self.runPath / self.PATHS["testbenches"]
+            self.libraryPathObj = self.runPath / self.PATHS["library"]
+            self.confFilePath = self.runPath / self.PATHS["config"]
+            revoedaPluginPathObj = getattr(self._app, "revoedaPluginPathObj", None)
+            self.pluginsPath: str = (
+                str(revoedaPluginPathObj) if revoedaPluginPathObj is not None else ""
+            )
+            # self.pluginsPath: str = str(self._app.revoedaPluginPathObj) if hasattr(self._app,
+            #     "revoedaPluginPathObj") else ""
+        except Exception as e:
+            self._handleInitError("Path initialization failed", e)
+
+    def _initAppComponents(self) -> None:
+        """Initialize application components and resources."""
+        try:
+            # Core application components
+            # The instance is a revoedaApp (entrypoint subclass); duck-typed here
+            # since importing it would run entrypoint side effects.
+            self.app: Any = QApplication.instance()
+            self.logger = logging.getLogger("revoeda")
+            self._setupThreadPool()
+            # Project manager (handles per-project config loading)
+            self.projectManager = ProjectManager(self)
+            # Library components — docked on the left inside the unified cockpit
+            self.libraryDict = self.readLibDefFile(self.libraryPathObj)
+            self.libraryBrowser = libw.libraryBrowser(self)
+            self.libraryModel = self.libraryBrowser.designView.libraryModel
+            self._setupLibraryDock()
+            self._applyInterfaceOptions()
+
+            # Quiet background check for plugin updates: results go to the
+            # log; the registry window highlights outdated installs.
+            pluginsObj = getattr(self.app, "pluginsObj", None)
+            if pluginsObj is not None:
+                pluginsObj.updatesChanged.connect(
+                    self._updatePluginUpdatesAction)
+                self._updatePluginUpdatesAction(pluginsObj.availableUpdates)
+                if os.environ.get("REVOEDA_AUTO_UPDATE_CHECK") == "1":
+                    pluginsObj.checkForUpdates()
+                # Let plugins contribute menu items to the main window too —
+                # the same hook the library browser and editors call.
+                if hasattr(pluginsObj, 'applyPluginMenus'):
+                    try:
+                        pluginsObj.applyPluginMenus(self)
+                    except Exception:
+                        self.logger.exception('applyPluginMenus failed')
+
+            # Quiet background check for application updates: a banner links
+            # to the release page when GitHub has a newer tag than this build.
+            self._appUpdateChecker = updateCheck.appUpdateChecker(parent=self)
+            self._appUpdateChecker.updateFound.connect(self._onAppUpdateFound)
+            self._appUpdateChecker.checkFinished.connect(
+                self._onAppUpdateFinished)
+            self._appUpdateChecker.checkFailed.connect(self._onAppUpdateFailed)
+            if os.environ.get("REVOEDA_AUTO_UPDATE_CHECK") == "1":
+                self._appUpdateChecker.checkForUpdates()
+
+            # Final initialization
+            self.loadAppState()
+            self._configurePluginDiscovery()
+            self.bindkeyMap = bkeys.loadBindkeyMap(
+                userPath=self.runPath / "bindkeys.json")
+
+            # Populate the Recent Projects menu from persistent store
+            self._updateRecentProjectsMenu()
+        except Exception as e:
+            self._handleInitError("Application component initialization failed", e)
+
+    def _setupThreadPool(self) -> None:
+        """Configure and initialize thread pool."""
+        self.threadPool = QThreadPool.globalInstance()
+        cpuCount = QThread.idealThreadCount()
+        self.threadPool.setMaxThreadCount(max(2, cpuCount))
+        self.threadPool.setExpiryTimeout(30000)
+
+    def _handleInitError(self, message: str, error: Exception) -> None:
+        """Handle initialization errors."""
+        self.logger.error(f"{message}: {str(error)}")
+
+    def _loggerDef(self):
+
+        c_handler = _resilientStreamHandler(stream=self.centralW.console)
+        c_handler.setLevel(self._consoleLogLevel())
+        c_format = logging.Formatter("%(levelname)s - %(message)s")
+        c_handler.setFormatter(c_format)
+        self.logger.addHandler(c_handler)
+        self._consoleLogHandler = c_handler
+        self.logger.info(
+            "Independent fork with modifications by carrierprincess "
+            "(based on Revolution EDA, MPL-2.0)."
+        )
+        self.logger.info(
+            "Repository: https://github.com/carrierprincess/revolution-eda"
+        )
+
+    def _consoleInfoEnabled(self) -> bool:
+        """Whether info-level messages are shown in the console (off by default)."""
+        value = edf.appSettings().value("console/showInfo", False)
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "on")
+        return bool(value)
+
+    def _consoleLogLevel(self) -> int:
+        return logging.INFO if self._consoleInfoEnabled() else logging.WARNING
+
+    def _setConsoleInfo(self, enabled: bool) -> None:
+        settings = edf.appSettings()
+        settings.setValue("console/showInfo", bool(enabled))
+        settings.sync()
+        handler = getattr(self, "_consoleLogHandler", None)
+        if handler is not None:
+            handler.setLevel(self._consoleLogLevel())
+
+    def _createMenuBar(self):
+        self.mainW_menubar = self.menuBar()
+        self.mainW_menubar.setNativeMenuBar(False)
+        # Returns QMenu object.
+        self.menuFile = self.mainW_menubar.addMenu("&File")
+        self.menuTools = self.mainW_menubar.addMenu("&Tools")
+        self.pluginsMenu = self.mainW_menubar.addMenu("&Plugins")
+        self.menuOptions = self.mainW_menubar.addMenu("&Options")
+        self.menuWindow = self.mainW_menubar.addMenu("&Window")
+        self.menuHelp = self.mainW_menubar.addMenu("&Help")
+        self.menuFile.addAction(self.openProjectAction)
+        self.recentProjectsMenu = self.menuFile.addMenu("Recent Projects")
+        self.menuFile.addSeparator()
+        self.menuFile.addAction(self.exitAction)
+        self.menuTools.addAction(self.libraryBrowserAction)
+        self.importTools = self.menuTools.addMenu("&Import")
+        self.librariesMenu = self.menuTools.addMenu("Libraries")
+        self.pdksMenu = self.menuTools.addMenu("PDKs")
+        self.menuTools.addAction(self.createStippleAction)
+        self.importTools.addAction(self.importVerilogaAction)
+        self.importTools.addAction(self.importSpiceAction)
+        self.importTools.addAction(self.importSpectreAction)
+        self.importTools.addAction(self.importVacaskAction)
+        self.importTools.addAction(self.importLaypFileAction)
+        self.importTools.addAction((self.importXschSymAction))
+        self.importTools.addAction(self.importGDSAction)
+        self.importTools.addAction(self.importEDIFAction)
+        self.pluginsMenu.addAction(self.setupPluginsAction)
+        self.pluginsMenu.addAction(self.pluginUpdatesAction)
+        self.pdksMenu.addAction(self.setupPDKsAction)
+        self.librariesMenu.addAction(self.setupLibrariesAction)
+        self.menuOptions.addAction(self.optionsAction)
+        self.consoleInfoAction = QAction("Show Info Messages In Console", self)
+        self.consoleInfoAction.setCheckable(True)
+        self.consoleInfoAction.setChecked(self._consoleInfoEnabled())
+        self.consoleInfoAction.setToolTip(
+            "Show routine progress messages in the console, not only "
+            "warnings and errors")
+        self.consoleInfoAction.toggled.connect(self._setConsoleInfo)
+        self.menuOptions.addAction(self.consoleInfoAction)
+        self.menuWindow.addAction(self.tileWindowsAction)
+        self.menuWindow.addAction(self.cascadeWindowsAction)
+        self.menuWindow.addAction(self.tabbedModeAction)
+        self.menuWindow.addSeparator()
+        self.menuWindow.addAction(self.popOutActiveAction)
+        self.menuWindow.addAction(self.dockInAllAction)
+        self.menuWindow.addSeparator()
+        self.menuWindow.addAction(self.toggleLibraryDockAction)
+        self.menuWindow.addAction(self.toggleConsoleAction)
+        self.menuWindow.addSeparator()
+        self.menuInterface = self.menuWindow.addMenu("Interface")
+        self.menuInterface.addAction(self.mergeMenusAction)
+        self.menuInterface.addAction(self.compactLibraryAction)
+        self.menuInterface.addAction(self.layersDockAction)
+        self.menuInterface.addAction(self.flatFramesAction)
+        self.menuInterface.addAction(self.vectorIconsAction)
+        self.menuInterface.addAction(self.adaptIconsAction)
+        self.menuInterface.addSeparator()
+        self.menuLayoutFill = self.menuInterface.addMenu("Layout Fill")
+        self.menuLayoutFill.addActions(self.layoutFillGroup.actions())
+        self.menuHelp.addAction(self.helpAction)
+        self.menuHelp.addAction(self.licenseAction)
+        self.menuHelp.addAction(self.checkUpdatesAction)
+        self.menuHelp.addAction(self.aboutAction)
+        self.menuOptions.addAction(self.optionsAction)
+
+    def _createActions(self):
+        self.openProjectAction = QAction("Open Project...", self)
+        self.openProjectAction.setShortcut("Ctrl+Shift+O")
+        exitIcon = QIcon(":/icons/external.png")
+        self.exitAction = QAction(exitIcon, "Exit", self)
+        self.exitAction.setShortcut("Ctrl+Q")
+        importVerilogaIcon = QIcon(":/icons/document-import.png")
+        self.importVerilogaAction = QAction(
+            importVerilogaIcon, "Import Verilog-a file..."
+        )
+        self.importSpiceAction = QAction(
+            importVerilogaIcon, "Import Spice file...", self
+        )
+        self.importSpectreAction = QAction(
+            importVerilogaIcon, "Import Spectre file...", self
+        )
+        self.importVacaskAction = QAction(
+            importVerilogaIcon, "Import VACASK file...", self
+        )
+        self.importLaypFileAction = QAction(
+            importVerilogaIcon, "Import KLayout Layer Prop. " "File...", self
+        )
+        self.importXschSymAction = QAction(
+            importVerilogaIcon, "Import Xschem Symbols...", self
+        )
+        self.importGDSAction = QAction(importVerilogaIcon, "Import GDS...", self)
+        self.importGDSAction.setToolTip("Import GDS to Layout")
+        self.importEDIFAction = QAction(
+            importVerilogaIcon, "Import EDIF Schematic...", self
+        )
+        self.importEDIFAction.setToolTip("Import EDIF to Schematic")
+        openLibIcon = QIcon(":/icons/database--pencil.png")
+        self.libraryBrowserAction = QAction(openLibIcon, "Library Browser", self)
+        optionsIcon = QIcon(":/icons/resource-monitor.png")
+        self.optionsAction = QAction(optionsIcon, "Options...", self)
+        self.createStippleAction = QAction("Create Stipple...", self)
+        self.setupPluginsAction = QAction("Browse Plugins...", self)
+        self.pluginUpdatesAction = QAction("Updates", self)
+        self.setupPDKsAction = QAction("Setup PDK...", self)
+        self.setupLibrariesAction = QAction("Setup Libraries", self)
+        helpIcon = QIcon(":/icons/document-arrow.png")
+        self.helpAction = QAction(helpIcon, "Help...", self)
+        self.aboutIcon = QIcon(":/icons/information.png")
+        self.aboutAction = QAction(self.aboutIcon, "About", self)
+        licenseIcon = QIcon(":/icons/document-text.png")
+        self.licenseAction = QAction(licenseIcon, "License...", self)
+        self.checkUpdatesAction = QAction("Check for Updates...", self)
+        self.tileWindowsAction = QAction("Tile Windows", self)
+        self.cascadeWindowsAction = QAction("Cascade Windows", self)
+        self.tabbedModeAction = QAction("Tabbed Workspace View", self)
+        self.tabbedModeAction.setCheckable(True)
+        self.popOutActiveAction = QAction("Pop Out Active Window", self)
+        self.dockInAllAction = QAction("Dock All Windows In", self)
+        self.toggleLibraryDockAction = QAction("Library Manager Dock", self)
+        self.toggleLibraryDockAction.setCheckable(True)
+        self.toggleLibraryDockAction.setChecked(True)
+        self.toggleConsoleAction = QAction("Bottom CIW Console", self)
+        self.toggleConsoleAction.setCheckable(True)
+        self.toggleConsoleAction.setChecked(True)
+        self.mergeMenusAction = QAction("Editor Menus In Main Menu Bar", self)
+        self.mergeMenusAction.setCheckable(True)
+        self.compactLibraryAction = QAction("Compact Library Panel", self)
+        self.compactLibraryAction.setCheckable(True)
+        self.layersDockAction = QAction("Layers Panel As Side Dock", self)
+        self.layersDockAction.setCheckable(True)
+        self.adaptIconsAction = QAction("Lighten Icons On Dark Theme", self)
+        self.adaptIconsAction.setCheckable(True)
+        self.vectorIconsAction = QAction("Sharp Vector Icons", self)
+        self.vectorIconsAction.setCheckable(True)
+        self.flatFramesAction = QAction("Flat Square Window Frames", self)
+        self.flatFramesAction.setCheckable(True)
+        self.layoutFillGroup = QActionGroup(self)
+        self.layoutFillGroup.setExclusive(True)
+        for style, label in self.LAYOUT_FILLS:
+            fillAction = QAction(label, self)
+            fillAction.setCheckable(True)
+            fillAction.setData(style)
+            self.layoutFillGroup.addAction(fillAction)
+        self.quickRunSimAction = QAction(QIcon(":/icons/application-run.png"), "Run Sim (Ctrl+Shift+R)", self)
+        self.quickPlotAction = QAction(QIcon(":/icons/application-wave.png"), "Waveforms", self)
+
+    def _createWorkspaceToolBar(self):
+        self.workspaceToolbar = QToolBar("Workspace Cockpit", self)
+        self.workspaceToolbar.setMovable(False)
+        self.workspaceToolbar.setIconSize(QSize(16, 16))
+        self.workspaceToolbar.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        if self.openProjectAction.icon().isNull():
+            self.openProjectAction.setIcon(QIcon(":/icons/home.png"))
+        self.openProjectAction.setIconText("Open Project")
+        self.libraryBrowserAction.setIconText("Library")
+        self.quickRunSimAction.setIconText("Run Sim")
+        self.quickPlotAction.setIconText("Waveforms")
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.workspaceToolbar)
+        self.workspaceToolbar.addAction(self.openProjectAction)
+        self.workspaceToolbar.addAction(self.libraryBrowserAction)
+        self.workspaceToolbar.addSeparator()
+        self.workspaceToolbar.addAction(self.quickRunSimAction)
+        self.workspaceToolbar.addAction(self.quickPlotAction)
+        self.workspaceToolbar.addSeparator()
+        self.workspaceToolbar.addAction(self.tabbedModeAction)
+        self.workspaceToolbar.addAction(self.tileWindowsAction)
+        self.tabbedModeAction.setToolTip("Show cellviews as tabs")
+        self.tileWindowsAction.setToolTip("Tile cellviews side by side")
+
+    def _createTriggers(self):
+        self.exitAction.triggered.connect(self.exitApp)
+        self.libraryBrowserAction.triggered.connect(self.libraryBrowserClick)
+        self.importVerilogaAction.triggered.connect(self.importVerilogaClick)
+        self.importSpiceAction.triggered.connect(self.importSpiceClick)
+        self.importSpectreAction.triggered.connect(self.importSpectreClick)
+        self.importVacaskAction.triggered.connect(self.importVacaskClick)
+        self.importLaypFileAction.triggered.connect(self.importLaypClick)
+        self.importXschSymAction.triggered.connect(self.importXschSymClick)
+        self.optionsAction.triggered.connect(self.optionsClick)
+        self.importGDSAction.triggered.connect(self.importGDSClick)
+        self.importEDIFAction.triggered.connect(self.importEDIFClick)
+        self.createStippleAction.triggered.connect(self.createStippleClick)
+        self.setupPluginsAction.triggered.connect(self.setupPluginsClick)
+        self.pluginUpdatesAction.triggered.connect(self.setupPluginsClick)
+        self.setupPDKsAction.triggered.connect(self.setupPDKsClick)
+        self.setupLibrariesAction.triggered.connect(self.setupLibrariesClick)
+        self.openProjectAction.triggered.connect(self.openProjectClick)
+        self.helpAction.triggered.connect(self.helpClick)
+        self.aboutAction.triggered.connect(self.aboutClick)
+        self.licenseAction.triggered.connect(self.licenseClick)
+        self.checkUpdatesAction.triggered.connect(self.checkUpdatesClick)
+        self.tileWindowsAction.triggered.connect(self._tileFromMenu)
+        self.cascadeWindowsAction.triggered.connect(self._cascadeFromMenu)
+        self.tabbedModeAction.toggled.connect(self.setTabbedWorkspaceMode)
+        self.popOutActiveAction.triggered.connect(self.popOutActiveWorkspaceWindow)
+        self.dockInAllAction.triggered.connect(self.dockInAllWorkspaceWindows)
+        self.toggleLibraryDockAction.toggled.connect(self._toggleLibraryDock)
+        self.toggleConsoleAction.toggled.connect(self._toggleConsolePane)
+        self.mergeMenusAction.toggled.connect(self._setMergeEditorMenus)
+        self.compactLibraryAction.toggled.connect(self._setCompactLibraryPanel)
+        self.layersDockAction.toggled.connect(self._setLayersDock)
+        self.adaptIconsAction.toggled.connect(self._setAdaptIcons)
+        self.vectorIconsAction.toggled.connect(self._setVectorIcons)
+        self.flatFramesAction.toggled.connect(self._setFlatFrames)
+        self.layoutFillGroup.triggered.connect(
+            lambda action: self._setLayoutFill(action.data()))
+        self.quickRunSimAction.triggered.connect(self._launchQuickSim)
+        self.quickPlotAction.triggered.connect(self._launchQuickPlot)
+
+    def readLibDefFile(self, libPath: Path):
+        libraryDict = dict()
+        data = dict()
+        if libPath.exists():
+            with libPath.open(mode="r") as f:
+                data = json.load(f)
+            if data.get("libdefs") is not None:
+                for key, value in data["libdefs"].items():
+                    libraryDict[key] = Path(value)
+            elif data.get("include") is not None:
+                for item in data.get("include"):
+                    libraryDict.update(self.readLibDefFile(Path(item)))
+        return libraryDict
+
+    def openProjectClick(self):
+        """Handle File → Open Project action. Restarts the app with the new project."""
+        selected_dir = QFileDialog.getExistingDirectory(
+            self,
+            "Open Project Directory",
+            str(Path.cwd()),
+        )
+        if selected_dir:
+            self.projectManager.switch_project(Path(selected_dir))
+
+    def _updateRecentProjectsMenu(self):
+        """Rebuild the Recent Projects submenu from the store."""
+        self.recentProjectsMenu.clear()
+        projects = self.projectManager._recent_store.projects
+
+        if not projects:
+            no_recent = self.recentProjectsMenu.addAction("No recent projects")
+            no_recent.setEnabled(False)
+            return
+
+        for path in projects:
+            action = self.recentProjectsMenu.addAction(path.name)
+            action.setToolTip(str(path))
+            if path.exists():
+                action.triggered.connect(partial(self._openRecentProject, path))
+            else:
+                action.setEnabled(False)
+
+    def _openRecentProject(self, path: Path):
+        """Handle click on a recent project entry. Restarts the app."""
+        if not path.exists():
+            QMessageBox.warning(
+                self,
+                "Recent Project",
+                f"Project directory not found:\n{path}",
+            )
+            self.projectManager._recent_store.remove(path)
+            self._updateRecentProjectsMenu()
+            return
+
+        self.projectManager.switch_project(path)
+
+    # open or focus docked library browser
+    def libraryBrowserClick(self):
+        if self.libraryDock is not None:
+            self.libraryDock.show()
+            self.libraryDock.raise_()
+            self.toggleLibraryDockAction.setChecked(True)
+        else:
+            self.libraryBrowser.show()
+            self.libraryBrowser.raise_()
+
+    def _setupLibraryDock(self) -> None:
+        """Dock the Library Browser cleanly on the left side of the cockpit."""
+        self.libraryBrowser.setWindowFlags(Qt.WindowType.Widget)
+        self.libraryBrowser.setMinimumWidth(270)
+        dock = QDockWidget("Library Manager", self)
+        dock.setObjectName("LibraryManagerDock")
+        dock.setAllowedAreas(
+            Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea
+        )
+        dock.setWidget(self.libraryBrowser)
+        dock.visibilityChanged.connect(
+            lambda vis: self.toggleLibraryDockAction.blockSignals(True)
+            or self.toggleLibraryDockAction.setChecked(vis)
+            or self.toggleLibraryDockAction.blockSignals(False)
+        )
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, dock)
+        self.resizeDocks([dock], [310], Qt.Orientation.Horizontal)
+        # Switch the docked browser to compact hierarchical Tree View by default
+        try:
+            self.libraryBrowser.selectTreeViewAction.setChecked(True)
+            self.libraryBrowser.selectTreeViewClick()
+            tv = getattr(self.libraryBrowser.designView, "treeView", None)
+            if tv is not None:
+                tv.expandAll()
+        except Exception:
+            pass
+        self.libraryDock = dock
+
+    def _toggleLibraryDock(self, visible: bool) -> None:
+        if self.libraryDock is not None:
+            self.libraryDock.setVisible(visible)
+
+    def _toggleConsolePane(self, visible: bool) -> None:
+        self.centralW.console.setVisible(visible)
+
+    def _launchQuickSim(self) -> None:
+        from revoedaEditor.features import sim as revsim
+        activeSub = self.centralW.mdiArea.activeSubWindow()
+        target = activeSub.widget() if activeSub is not None else None
+        if target is None or not hasattr(target, "libName"):
+            for w in self.openViews.values():
+                if getattr(getattr(w, "viewItem", None), "viewType", "") == "schematic":
+                    target = w
+                    break
+        if target is not None and getattr(getattr(target, "viewItem", None), "viewType", "") == "schematic":
+            revsim.startRevoedasim(target)
+        else:
+            win = revsim.SimMainWindow()
+            self.registerWorkspaceWindow(win)
+
+    def _launchQuickPlot(self) -> None:
+        from revoedaEditor.features import plot as revplot
+        revplot.openStandalonePlotter(self)
+
+    def registerWorkspaceWindow(self, widget: QWidget, autoTile: bool = False) -> QMdiSubWindow | None:
+        """Embed an editor, simulator, or waveform window inside the central QMdiArea."""
+        if not getattr(self, "unifiedWorkspace", True):
+            widget.show()
+            widget.raise_()
+            return None
+
+        mdi = self.centralW.mdiArea
+        existing = self._mdiSubWindows.get(id(widget))
+        if existing is not None:
+            try:
+                if existing in mdi.subWindowList():
+                    existing.showNormal()
+                    existing.show()
+                    mdi.setActiveSubWindow(existing)
+                    widget.show()
+                    return existing
+            except RuntimeError:
+                self._mdiSubWindows.pop(id(widget), None)
+
+        widget.setWindowFlags(Qt.WindowType.Widget)
+        sub = QMdiSubWindow()
+        sub.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        sub.setWidget(widget)
+        sub.setWindowTitle(self._workspaceTitle(widget))
+        if not widget.windowIcon().isNull():
+            sub.setWindowIcon(widget.windowIcon())
+        widget.windowTitleChanged.connect(
+            lambda _t, w=widget, s=sub: self._refreshWorkspaceTitle(w, s))
+        wid = id(widget)
+        sub.destroyed.connect(lambda *_: self._mdiSubWindows.pop(wid, None))
+        sub.destroyed.connect(
+            lambda *_: QTimer.singleShot(0, self._syncWorkspaceChrome))
+        mdi.addSubWindow(sub)
+        self._mdiSubWindows[wid] = sub
+        if self.mergeMenusAction.isChecked():
+            self._setEmbeddedMenuBarVisible(widget, False)
+        self._adaptIcons(widget)
+        self._applyFrameStyle(sub)
+
+        vp = mdi.viewport().size()
+        w = max(560, int(vp.width() * 0.48)) if vp.width() > 400 else 720
+        h = max(420, int(vp.height() * 0.85)) if vp.height() > 300 else 560
+        sub.resize(w, h)
+        sub.show()
+        widget.show()
+        mdi.setActiveSubWindow(sub)
+        if self._tabbedWorkspace():
+            sub.showMaximized()
+        if autoTile or not self._tabbedWorkspace():
+            self.tileWorkspaceWindows()
+        return sub
+
+    def tileWorkspaceWindows(self) -> None:
+        if self.centralW.mdiArea.viewMode() == QMdiArea.ViewMode.TabbedView:
+            return
+        self.centralW.mdiArea.tileSubWindows()
+        for w in list(self.openViews.values()):
+            sc = getattr(getattr(w, "centralW", None), "scene", None)
+            if sc is not None and hasattr(sc, "fitItemsInView"):
+                QTimer.singleShot(10, sc.fitItemsInView)
+
+    def _tileFromMenu(self) -> None:
+        """Tile on request: leaves tabbed view first, since tabs cannot tile."""
+        self.tabbedModeAction.setChecked(False)
+        for sub in self.centralW.mdiArea.subWindowList():
+            sub.showNormal()
+        self.tileWorkspaceWindows()
+
+    def _cascadeFromMenu(self) -> None:
+        self.tabbedModeAction.setChecked(False)
+        for sub in self.centralW.mdiArea.subWindowList():
+            sub.showNormal()
+        self.cascadeWorkspaceWindows()
+
+    def cascadeWorkspaceWindows(self) -> None:
+        self.centralW.mdiArea.cascadeSubWindows()
+
+    def setTabbedWorkspaceMode(self, tabbed: bool) -> None:
+        mdi = self.centralW.mdiArea
+        mdi.setViewMode(
+            QMdiArea.ViewMode.TabbedView if tabbed else QMdiArea.ViewMode.SubWindowView
+        )
+        if tabbed:
+            mdi.setDocumentMode(True)
+            tabBar = mdi.findChild(QTabBar)
+            if tabBar is not None:
+                tabBar.setExpanding(False)
+                tabBar.setUsesScrollButtons(True)
+        self._setInterfaceOption("tabbedWorkspace", tabbed)
+        self._syncWorkspaceChrome()
+
+    def popOutActiveWorkspaceWindow(self) -> None:
+        mdi = self.centralW.mdiArea
+        sub = mdi.activeSubWindow()
+        if sub is None:
+            return
+        widget = sub.widget()
+        if widget is None:
+            return
+        self._returnDockedLsw()
+        self._clearInjectedMenus()
+        self._setEmbeddedMenuBarVisible(widget, True)
+        sub.setWidget(None)
+        mdi.removeSubWindow(sub)
+        sub.deleteLater()
+        self._mdiSubWindows.pop(id(widget), None)
+        widget.setParent(None)
+        widget.setWindowFlags(Qt.WindowType.Window)
+        widget.resize(1100, 720)
+        widget.show()
+        widget.raise_()
+        self._syncWorkspaceChrome()
+
+    def dockInAllWorkspaceWindows(self) -> None:
+        candidates = list(self.openViews.values()) + list(getattr(self, "_simWindows", [])) + list(getattr(self, "_plotWindows", []))
+        for w in candidates:
+            if w is not None and id(w) not in self._mdiSubWindows:
+                try:
+                    if w.isVisible():
+                        self.registerWorkspaceWindow(w)
+                except RuntimeError:
+                    pass
+        if len(self.centralW.mdiArea.subWindowList()) > 1:
+            self.tileWorkspaceWindows()
+
+    # ------------------------------------------------------------------
+    # Interface options. Each one is a checkable item under
+    # Window > Interface (tabs: Window > Tabbed Workspace View), stored in
+    # ~/.revoeda/revoeda_settings.ini under [interface]. Starting with
+    # REVOEDA_CLASSIC_UI=1 turns all of them off for that run without
+    # changing the stored choices.
+    # ------------------------------------------------------------------
+    # how layer fills are drawn in layouts: (stored name, menu label)
+    LAYOUT_FILLS = (
+        ("hatchTint", "Hatch Lines + Tint"),
+        ("hatch", "Hatch Lines"),
+        ("solid", "Translucent Solid"),
+        ("outline", "Outline Only"),
+        ("stipple", "Classic Stipple"),
+    )
+    LAYOUT_FILL_DEFAULT = "hatchTint"
+
+    INTERFACE_DEFAULTS = {
+        "tabbedWorkspace": False,
+        "mergeEditorMenus": True,
+        "compactLibraryPanel": True,
+        "layersDock": True,
+        "adaptIcons": True,
+        "vectorIcons": True,
+        "flatWindowFrames": True,
+    }
+
+    @staticmethod
+    def _classicInterfaceForced() -> bool:
+        return os.environ.get("REVOEDA_CLASSIC_UI") == "1"
+
+    def _interfaceOption(self, key: str) -> bool:
+        if self._classicInterfaceForced():
+            return False
+        value = edf.appSettings().value(
+            f"interface/{key}", self.INTERFACE_DEFAULTS[key])
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "on")
+        return bool(value)
+
+    def _setInterfaceOption(self, key: str, value: bool) -> None:
+        if self._classicInterfaceForced() or getattr(
+                self, "_applyingInterfaceOptions", False):
+            return
+        settings = edf.appSettings()
+        settings.setValue(f"interface/{key}", bool(value))
+        settings.sync()
+
+    def _applyInterfaceOptions(self) -> None:
+        """Apply the stored interface options once the workspace exists."""
+        self.centralW.mdiArea.subWindowActivated.connect(
+            self._syncWorkspaceChrome)
+        self._applyingInterfaceOptions = True
+        try:
+            self.tabbedModeAction.setChecked(
+                self._interfaceOption("tabbedWorkspace"))
+            self.mergeMenusAction.setChecked(
+                self._interfaceOption("mergeEditorMenus"))
+            self.compactLibraryAction.setChecked(
+                self._interfaceOption("compactLibraryPanel"))
+            self.layersDockAction.setChecked(
+                self._interfaceOption("layersDock"))
+            self.adaptIconsAction.setChecked(
+                self._interfaceOption("adaptIcons"))
+            self.vectorIconsAction.setChecked(
+                self._interfaceOption("vectorIcons"))
+            self.flatFramesAction.setChecked(
+                self._interfaceOption("flatWindowFrames"))
+            self._setLayoutFill(self._storedLayoutFill(), store=False)
+        finally:
+            self._applyingInterfaceOptions = False
+
+    @staticmethod
+    def _menuKey(text: str) -> str:
+        return text.replace("&", "").strip().lower()
+
+    def _workspaceTitle(self, widget: QWidget) -> str:
+        cellName = getattr(widget, "cellName", None)
+        viewName = getattr(widget, "viewName", None)
+        if cellName and viewName:
+            return f"{cellName} \u00b7 {viewName}"
+        return widget.windowTitle() or "CellView"
+
+    def _refreshWorkspaceTitle(self, widget: QWidget, sub: QMdiSubWindow) -> None:
+        try:
+            sub.setWindowTitle(self._workspaceTitle(widget))
+        except RuntimeError:
+            pass
+
+    def _tabbedWorkspace(self) -> bool:
+        return (self.centralW.mdiArea.viewMode()
+                == QMdiArea.ViewMode.TabbedView)
+
+    def _activeWorkspaceWidget(self) -> QWidget | None:
+        sub = self.centralW.mdiArea.currentSubWindow()
+        try:
+            return sub.widget() if sub is not None else None
+        except RuntimeError:
+            return None
+
+    def _syncWorkspaceChrome(self, *_args) -> None:
+        """Point the main menu bar and the Layers dock at the active cellview."""
+        widget = self._activeWorkspaceWidget()
+        if self._tabbedWorkspace():
+            sub = self.centralW.mdiArea.currentSubWindow()
+            if sub is not None and not sub.isMaximized():
+                sub.showMaximized()
+        self._clearInjectedMenus()
+        if self.mergeMenusAction.isChecked() and isinstance(widget, QMainWindow):
+            self._injectEditorMenus(widget)
+        self._syncLayersDock(widget)
+
+    @staticmethod
+    def _setEmbeddedMenuBarVisible(widget: QWidget | None, visible: bool) -> None:
+        if isinstance(widget, QMainWindow):
+            try:
+                widget.menuBar().setVisible(visible)
+            except RuntimeError:
+                pass
+
+    def _setMergeEditorMenus(self, merge: bool) -> None:
+        self._setInterfaceOption("mergeEditorMenus", merge)
+        for sub in self.centralW.mdiArea.subWindowList():
+            self._setEmbeddedMenuBarVisible(sub.widget(), not merge)
+        self._syncWorkspaceChrome()
+
+    def _clearInjectedMenus(self) -> None:
+        injected, self._injectedMenuActions = self._injectedMenuActions, []
+        for container, action, owned in reversed(injected):
+            try:
+                container.removeAction(action)
+                if owned:
+                    action.deleteLater()
+            except RuntimeError:
+                # the editor that owned the action is already gone
+                pass
+
+    def _injectEditorMenus(self, editor: QMainWindow) -> None:
+        """Show the active editor's menus in the main menu bar.
+
+        Menus the shell also has (File, Tools, Options, Help) get the editor's
+        entries on top, above a separator; the rest sit between File and Tools.
+        """
+        bar = self.mainW_menubar
+        shellMenus = {
+            self._menuKey(menu.title()): menu
+            for menu in (self.menuFile, self.menuTools, self.menuOptions,
+                         self.menuHelp)
+        }
+        anchor = self.menuTools.menuAction()
+        for menuAction in editor.menuBar().actions():
+            menu = menuAction.menu()
+            if menu is None:
+                continue
+            target = shellMenus.get(self._menuKey(menuAction.text()))
+            if target is None:
+                bar.insertAction(anchor, menuAction)
+                self._injectedMenuActions.append((bar, menuAction, False))
+                continue
+            present = {self._menuKey(a.text()) for a in target.actions()
+                       if not a.isSeparator()}
+            entries = [a for a in menu.actions()
+                       if a.isSeparator()
+                       or self._menuKey(a.text()) not in present]
+            if not any(not a.isSeparator() for a in entries):
+                continue
+            existing = target.actions()
+            first = existing[0] if existing else None
+            target.insertActions(first, entries)
+            for entry in entries:
+                self._injectedMenuActions.append((target, entry, False))
+            if first is not None:
+                separator = target.insertSeparator(first)
+                self._injectedMenuActions.append((target, separator, True))
+
+    def _setCompactLibraryPanel(self, compact: bool) -> None:
+        """Hide the docked library browser's own menu bar; its menus move to
+        a single button at the end of the panel's toolbar."""
+        self._setInterfaceOption("compactLibraryPanel", compact)
+        browser = getattr(self, "libraryBrowser", None)
+        if browser is None or self.libraryDock is None:
+            return
+        browser.menuBar().setVisible(not compact)
+        margin = 0 if compact else 9
+        for holder in (browser.libBrowserCont, browser.designView):
+            inner = holder.layout()
+            if inner is not None:
+                inner.setContentsMargins(margin, margin, margin, margin)
+        treeView = getattr(browser.designView, "treeView", None)
+        if treeView is not None:
+            treeView.setHeaderHidden(compact)
+        if compact and not self._libraryMenuActions:
+            toolbar = browser.findChild(QToolBar)
+            if toolbar is not None:
+                spacer = QWidget(toolbar)
+                spacer.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                     QSizePolicy.Policy.Preferred)
+                button = QToolButton(toolbar)
+                button.setText("\u2261")
+                button.setToolTip("Library, cell and cellview commands")
+                button.setPopupMode(
+                    QToolButton.ToolButtonPopupMode.InstantPopup)
+                menu = QMenu(button)
+                for sub in (browser.libraryMenu, browser.cellMenu,
+                            browser.cellViewMenu):
+                    menu.addMenu(sub)
+                menu.addSeparator()
+                menu.addAction(browser.selectColumnViewAction)
+                menu.addAction(browser.selectTreeViewAction)
+                button.setMenu(menu)
+                self._libraryMenuActions = [
+                    toolbar.addWidget(spacer), toolbar.addWidget(button)]
+        for action in self._libraryMenuActions:
+            action.setVisible(compact)
+
+    def _darkPalette(self) -> bool:
+        return self.palette().color(QPalette.ColorRole.Window).lightness() < 128
+
+    @staticmethod
+    def _lightenedIcon(icon: QIcon) -> QIcon:
+        """Copy of ``icon`` with its dark, colorless strokes turned light so
+        it stays visible on a dark background. Colored parts are kept."""
+        result = QIcon()
+        sizes = icon.availableSizes() or [QSize(16, 16)]
+        for size in sizes:
+            image = icon.pixmap(size).toImage().convertToFormat(
+                QImage.Format.Format_ARGB32)
+            for y in range(image.height()):
+                for x in range(image.width()):
+                    color = image.pixelColor(x, y)
+                    alpha = color.alpha()
+                    if alpha == 0:
+                        continue
+                    hue, sat, light, _a = color.getHslF()
+                    if sat < 0.35 and light < 0.55:
+                        light = 0.95 - light * 0.5
+                    elif light < 0.35:
+                        light += 0.25
+                    else:
+                        continue
+                    color.setHslF(max(hue, 0.0), sat, light, alpha / 255)
+                    image.setPixelColor(x, y, color)
+            result.addPixmap(QPixmap.fromImage(image))
+        return result
+
+    def _adaptIcons(self, root: QWidget | None = None) -> None:
+        """Give the actions under ``root`` the icons the interface options ask
+        for: sharp vector icons, else lightened bitmaps on a dark palette,
+        else the icons they were created with."""
+        vector = self.vectorIconsAction.isChecked()
+        lighten = self.adaptIconsAction.isChecked() and self._darkPalette()
+        color = self.palette().color(QPalette.ColorRole.WindowText)
+        whole = root is None
+        root = root or self
+        actions = root.findChildren(QAction)
+        toolbars = root.findChildren(QToolBar)
+        browser = getattr(self, "libraryBrowser", None)
+        if whole and browser is not None:
+            actions += browser.findChildren(QAction)
+            toolbars += browser.findChildren(QToolBar)
+        for action in actions:
+            try:
+                if action.menu() is not None:
+                    # a menu's own entry: an icon would replace its title
+                    # in the menu bar
+                    continue
+                original = action.property("revoedaOriginalIcon")
+                base = original if original is not None else action.icon()
+                wanted = None
+                if vector:
+                    wanted = icth.vectorIconForAction(action, base, color)
+                if wanted is None and lighten and not base.isNull():
+                    key = base.cacheKey()
+                    wanted = self._lightIconCache.get(key)
+                    if wanted is None:
+                        wanted = self._lightenedIcon(base)
+                        self._lightIconCache[key] = wanted
+                if wanted is not None:
+                    if original is None:
+                        action.setProperty("revoedaOriginalIcon", base)
+                    action.setIcon(wanted)
+                elif original is not None:
+                    action.setIcon(original)
+                    action.setProperty("revoedaOriginalIcon", None)
+            except RuntimeError:
+                continue
+        if whole:
+            self._applyItemIcons(vector, color)
+        else:
+            self._applyTabIcon(self._mdiSubWindows.get(id(root)), root,
+                               vector, color)
+        # vector icons fill their box, so toolbars use a smaller one
+        for toolbar in toolbars:
+            try:
+                originalSize = toolbar.property("revoedaOriginalIconSize")
+                if vector:
+                    if originalSize is None:
+                        toolbar.setProperty(
+                            "revoedaOriginalIconSize", toolbar.iconSize())
+                    toolbar.setIconSize(QSize(20, 20))
+                elif originalSize is not None:
+                    toolbar.setIconSize(originalSize)
+                    toolbar.setProperty("revoedaOriginalIconSize", None)
+            except RuntimeError:
+                continue
+        # the tab/tile buttons are icon-only when they have an icon to show
+        for action in (self.tabbedModeAction, self.tileWindowsAction):
+            button = self.workspaceToolbar.widgetForAction(action)
+            if isinstance(button, QToolButton):
+                button.setToolButtonStyle(
+                    Qt.ToolButtonStyle.ToolButtonTextOnly
+                    if action.icon().isNull()
+                    else Qt.ToolButtonStyle.ToolButtonIconOnly)
+
+    def _applyTabIcon(self, sub, widget, vector: bool, color) -> None:
+        """Tab icon by view type, in the same color as its tree entry."""
+        try:
+            if sub is None or widget is None:
+                return
+            icon = None
+            viewType = getattr(getattr(widget, "viewItem", None),
+                               "viewType", None)
+            if vector and viewType:
+                icon = icth.itemIcon("view", viewType, color)
+            sub.setWindowIcon(icon if icon is not None
+                              else widget.windowIcon())
+        except RuntimeError:
+            pass
+
+    def _applyItemIcons(self, vector: bool, color) -> None:
+        """Library tree and tab icons: themed vector icons, or the originals."""
+        if vector:
+            itemIcons.setBaseIconProvider(
+                lambda kind, viewType: icth.itemIcon(kind, viewType, color))
+        else:
+            itemIcons.setBaseIconProvider(None)
+        browser = getattr(self, "libraryBrowser", None)
+        model = getattr(getattr(browser, "designView", None),
+                        "libraryModel", None)
+        if model is not None:
+            try:
+                itemIcons.refreshDecorations(model)
+            except RuntimeError:
+                pass
+        for sub in self.centralW.mdiArea.subWindowList():
+            self._applyTabIcon(sub, sub.widget(), vector, color)
+
+    def _storedLayoutFill(self) -> str:
+        if self._classicInterfaceForced():
+            return "stipple"
+        style = edf.appSettings().value(
+            "interface/layoutFill", self.LAYOUT_FILL_DEFAULT)
+        known = [name for name, _label in self.LAYOUT_FILLS]
+        return style if style in known else self.LAYOUT_FILL_DEFAULT
+
+    def _setLayoutFill(self, style: str, store: bool = True) -> None:
+        """Choose how layer fills are drawn; open layouts change at once."""
+        import revoedaEditor.common.layoutShapes as lshp
+        for action in self.layoutFillGroup.actions():
+            action.setChecked(action.data() == style)
+        scenes = []
+        for window in list(self.openViews.values()):
+            scene = getattr(getattr(window, "centralW", None), "scene", None)
+            if scene is not None:
+                scenes.append(scene)
+        lshp.applyFillStyle(style, scenes)
+        if store and not self._classicInterfaceForced():
+            settings = edf.appSettings()
+            settings.setValue("interface/layoutFill", style)
+            settings.sync()
+
+    def _applyFrameStyle(self, sub) -> None:
+        """Flat square frame and title bar for a sub-window, or the stock one."""
+        try:
+            if self.flatFramesAction.isChecked():
+                if self._flatFrameStyle is None:
+                    self._flatFrameStyle = ffs.flatFrameStyle()
+                sub.setStyle(self._flatFrameStyle)
+            else:
+                sub.setStyle(None)
+            sub.update()
+        except RuntimeError:
+            pass
+
+    def _setFlatFrames(self, flat: bool) -> None:
+        self._setInterfaceOption("flatWindowFrames", flat)
+        for sub in self.centralW.mdiArea.subWindowList():
+            self._applyFrameStyle(sub)
+        if not self._tabbedWorkspace():
+            self.tileWorkspaceWindows()
+
+    def _setVectorIcons(self, vector: bool) -> None:
+        self._setInterfaceOption("vectorIcons", vector)
+        self._adaptIcons()
+
+    def _setAdaptIcons(self, adapt: bool) -> None:
+        self._setInterfaceOption("adaptIcons", adapt)
+        self._adaptIcons()
+
+    def _setLayersDock(self, docked: bool) -> None:
+        self._setInterfaceOption("layersDock", docked)
+        self._syncLayersDock(self._activeWorkspaceWidget())
+
+    def _returnDockedLsw(self) -> None:
+        """Put the borrowed layer panel back into its own layout editor."""
+        if self._dockedLsw is None:
+            return
+        lswWidget, splitter, _editor = self._dockedLsw
+        self._dockedLsw = None
+        try:
+            splitter.insertWidget(0, lswWidget)
+            lswWidget.show()
+        except RuntimeError:
+            # its layout editor was closed while the panel sat in the dock
+            try:
+                lswWidget.setParent(None)
+                lswWidget.deleteLater()
+            except RuntimeError:
+                pass
+
+    def _syncLayersDock(self, widget: QWidget | None) -> None:
+        """Show the active layout editor's layer panel in a dock on the right;
+        hide the dock when the active cellview is not a layout."""
+        lswWidget = None
+        if self.layersDockAction.isChecked() and widget is not None:
+            container = getattr(widget, "centralW", None)
+            candidate = getattr(container, "lswWidget", None)
+            if candidate is not None:
+                lswWidget = candidate
+        if self._dockedLsw is not None and self._dockedLsw[0] is lswWidget:
+            return
+        if (lswWidget is None and self._dockedLsw is not None
+                and self.layersDockAction.isChecked()
+                and not self._tabbedWorkspace()
+                and id(self._dockedLsw[2]) in self._mdiSubWindows):
+            # tiled: keep showing the last layout's layers while another
+            # pane is active, so the dock does not come and go on every click
+            return
+        self._returnDockedLsw()
+        if lswWidget is None:
+            if self._layersDock is not None:
+                self._layersDock.hide()
+            return
+        splitter = lswWidget.parentWidget()
+        if not isinstance(splitter, QSplitter):
+            return
+        if self._layersDock is None:
+            dock = QDockWidget("Layers", self)
+            dock.setObjectName("LayersDock")
+            dock.setAllowedAreas(
+                Qt.DockWidgetArea.LeftDockWidgetArea
+                | Qt.DockWidgetArea.RightDockWidgetArea)
+            dock.setFeatures(
+                QDockWidget.DockWidgetFeature.DockWidgetMovable
+                | QDockWidget.DockWidgetFeature.DockWidgetFloatable)
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+            self.resizeDocks([dock], [280], Qt.Orientation.Horizontal)
+            self._layersDock = dock
+        self._dockedLsw = (lswWidget, splitter, widget)
+        self._layersDock.setWidget(lswWidget)
+        lswWidget.show()
+        self._layersDock.show()
+
+    def optionsClick(self):
+        dlg = fd.appProperties(self)
+        load_dotenv()
+        import os
+
+        # Set initial values more efficiently using a dictionary
+        initial_values = {
+            "rootPathEdit": str(self.runPath),
+            "simInpPathEdit": str(self.pdkPath),
+            "simOutPathEdit": str(self.outputPrefixPath),
+            "pluginsPathEdit": self.pluginsPath,
+            "switchViewsEdit": ", ".join(self.switchViewList),
+            "stopViewsEdit": ", ".join(self.stopViewList),
+            "threadPoolEdit": str(self.threadPool.maxThreadCount()),
+        }
+
+        # Set text values in one loop
+        for field, value in initial_values.items():
+            getattr(dlg, field).setText(value)
+
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            # Get and process all text values at once
+            text_values = {
+                "rootPathEdit": dlg.rootPathEdit.text(),
+                "simInpPathEdit": dlg.simInpPathEdit.text(),
+                "simOutPathEdit": dlg.simOutPathEdit.text(),
+                "pluginsPathEdit": dlg.pluginsPathEdit.text(),
+                "switchViewsEdit": dlg.switchViewsEdit.text(),
+                "stopViewsEdit": dlg.stopViewsEdit.text(),
+                "threadPoolEdit": dlg.threadPoolEdit.text(),
+            }
+
+            # Update paths
+            self.runPath = Path(text_values["rootPathEdit"])
+            self.pdkPath = (
+                Path(text_values["simInpPathEdit"])
+                if Path(text_values["simInpPathEdit"]).joinpath("config.json").exists()
+                else self.pdkPath
+            )
+            self.outputPrefixPath = Path(text_values["simOutPathEdit"])
+
+            self.app.updatePDKPath(self.pdkPath)
+            self.app.updatePluginsPath(text_values["pluginsPathEdit"])
+
+            # Process lists in a more compact way
+            self.switchViewList = [
+                x.strip() for x in text_values["switchViewsEdit"].split(",")
+            ]
+            self.stopViewList = [
+                x.strip() for x in text_values["stopViewsEdit"].split(",")
+            ]
+
+            # Update thread pool setting
+            try:
+                threadCount = int(text_values["threadPoolEdit"])
+                self.threadPool.setMaxThreadCount(max(1, threadCount))
+            except ValueError:
+                pass
+
+            # Save state if needed
+            if dlg.optionSaveBox.isChecked():
+                self.saveAppState()
+
+    def importVerilogaClick(self):
+        """
+        Import a Verilog-A view and add it to a design library.
+        """
+        impvlga.importVerilogaModule(ddef.viewNameTuple("", "", ""), "")
+
+    def importSpiceClick(self):
+        """
+        Import a Spice view and add it to a design library.
+
+        Args:
+            self: The instance of the class.
+
+        Returns:
+            None
+        """
+        impspice.importSpiceSubckt(ddef.viewNameTuple("", "", ""), "")
+
+    def importSpectreClick(self):
+        """
+        Import a Spectre view and add it to a design library.
+        """
+        impspectre.importSpectreSubckt(ddef.viewNameTuple("", "", ""), "")
+
+    def importVacaskClick(self):
+        """
+        Import a VACASK view and add it to a design library.
+        """
+        impvacask.importVacaskSubckt(ddef.viewNameTuple("", "", ""), "")
+
+    def importLaypClick(self):
+        importDlg = fd.klayoutLaypImportDialogue(self)
+        if importDlg.exec() == QDialog.DialogCode.Accepted:
+            lypFile = importDlg.laypFileEdit.text()
+            outputFile = importDlg.outputFileEdit.text()
+            imlyp.parseLyp(lypFile, outputFile)
+
+    def importXschSymClick(self):
+        importDlg = fd.xschemSymIimportDialogue(
+            self, self.libraryBrowser.designView.libraryModel
+        )
+
+        if importDlg.exec() == QDialog.DialogCode.Accepted:
+            symbolFiles = importDlg.symFileEdit.text().split(",")
+            importLibraryName = importDlg.libNamesCB.currentText()
+            scaleFactor = float(importDlg.scaleEdit.text().strip())
+
+            for symbolFile in symbolFiles:
+                symbolFileObj = Path(symbolFile.strip())
+                importObj = impxsym.importXschemSym(
+                    self,
+                    symbolFileObj,
+                    self.libraryBrowser.designView,
+                    importLibraryName,
+                )
+                importObj.scaleFactor = scaleFactor
+                importObj.importSymFile()
+
+    def importGDSClick(self):
+        dlg = fd.gdsImportDialogue(self)
+        dlg.libNameEdit.setText("importLib")
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            gdsImportLibName = dlg.libNameEdit.text().strip()
+            gdsImportFileObj = Path(dlg.inputFileEdit.text().strip())
+            mergeMode = dlg.mergeCheckBox.isChecked()
+            gdsImportLibDirObj = self.libraryDict.get(gdsImportLibName)
+            if gdsImportLibDirObj and not mergeMode:
+                if gdsImportLibDirObj.exists():
+                    shutil.rmtree(gdsImportLibDirObj, ignore_errors=True)
+
+                libItem = libm.getLibItem(
+                    self.libraryBrowser.designView.libraryModel, gdsImportLibName
+                )
+                if libItem:
+                    self.libraryBrowser.designView.libraryModel.removeLibraryFromModel(
+                        libItem
+                    )
+                gdsImportLibItem = (
+                    self.libraryBrowser.designView.libraryModel.addLibraryToModel(
+                        gdsImportLibDirObj
+                    )
+                )
+                gdsImportLibDirObj.mkdir(parents=True, exist_ok=True)
+                gdsImportLibDirObj.joinpath("revoeda.lib").touch(exist_ok=True)
+            elif gdsImportLibDirObj:
+                # Merge mode: keep the library and its model entry; the
+                # importer appends to existing cells.
+                gdsImportLibItem = libm.getLibItem(
+                    self.libraryBrowser.designView.libraryModel, gdsImportLibName
+                )
+                if gdsImportLibItem is None:
+                    gdsImportLibItem = (
+                        self.libraryBrowser.designView.libraryModel
+                        .addLibraryToModel(gdsImportLibDirObj)
+                    )
+            else:
+                gdsImportLibDirObj, gdsImportLibItem = self.createNewLibrary(
+                    gdsImportLibName
+                )
+            if gdsImportLibItem is None:
+                return
+            try:
+                gdsImportObj = igds.gdsImporter(
+                    self, gdsImportFileObj, gdsImportLibItem
+                )
+                gdsImportObj.mergeMode = mergeMode
+                if gdsImportObj:
+                    gdsImportObj.importGDS()
+                    self.logger.info("GDS Import completed.")
+            except Exception as e:
+                self.logger.error(f"GDS Import failed: {e}")
+
+    def importEDIFClick(self):
+        dlg = fd.edifImportDialogue(
+            self, self.libraryBrowser.designView.libraryModel
+        )
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            edifImportLibName = dlg.libNamesCB.currentText().strip()
+            edifImportFileObj = Path(dlg.inputFileEdit.text().strip())
+            if not edifImportLibName or not edifImportFileObj.exists():
+                self.logger.warning(
+                    "EDIF Import cancelled: missing library name or file."
+                )
+                return
+            edifImportLibDirObj = self.libraryDict.get(edifImportLibName)
+            if edifImportLibDirObj:
+                edifImportLibItem = libm.getLibItem(
+                    self.libraryBrowser.designView.libraryModel,
+                    edifImportLibName,
+                )
+                if edifImportLibItem is None:
+                    edifImportLibItem = (
+                        self.libraryBrowser.designView.libraryModel
+                        .addLibraryToModel(edifImportLibDirObj)
+                    )
+            else:
+                edifImportLibDirObj, edifImportLibItem = self.createNewLibrary(
+                    edifImportLibName
+                )
+            if edifImportLibItem is None:
+                return
+            try:
+                edifImportObj = impedif.edifImporter(
+                    self, edifImportFileObj, edifImportLibItem
+                )
+                edifImportObj.importEDIF()
+                self.logger.info("EDIF Import completed.")
+            except Exception as e:
+                self.logger.error(f"EDIF Import failed: {e}")
+
+    def createNewLibrary(self, libraryName):
+        warning = QMessageBox()
+        warning.setIcon(QMessageBox.Icon.Warning)
+        warning.setWindowTitle("Warning")
+        warning.setText("The library does not exist.")
+        warning.setInformativeText(
+            f"Do you want to create a new library: {libraryName}?\n"
+            "Select the parentW directory of the library."
+        )
+        warning.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        warning.setDefaultButton(QMessageBox.StandardButton.Yes)
+        ret = warning.exec()
+        if ret == QMessageBox.StandardButton.Yes:
+
+            libDialog = QFileDialog(self, "Select Parent Directory", str(self.runPath))
+            libDialog.setFileMode(QFileDialog.FileMode.Directory)
+            if libDialog.exec() == QDialog.DialogCode.Accepted:
+                selectedDir = libDialog.selectedFiles()[0]
+                libraryPath = Path(selectedDir).joinpath(libraryName)
+                libraryPath.mkdir(parents=True, exist_ok=True)
+                libraryPath.joinpath("revoeda.lib").touch(exist_ok=True)
+                self.libraryDict[libraryName] = libraryPath
+                self.libraryBrowser.writeLibDefFile(
+                    self.libraryDict, self.libraryBrowser.libFilePath
+                )
+                libraryItem = (
+                    self.libraryBrowser.designView.libraryModel.addLibraryToModel(
+                        libraryPath
+                    )
+                )
+                return libraryPath, libraryItem
+        return None, None
+
+    def createStippleClick(self):
+        stippleWindow = stip.stippleEditor(self)
+        stippleWindow.show()
+
+    def _updatePluginUpdatesAction(self, updates: dict) -> None:
+        count = len(updates or {})
+        self.pluginUpdatesAction.setText(
+            f"Updates ({count})" if count else "Updates"
+        )
+
+    def _pluginDiscoveryRelease(self) -> str:
+        parts = revinit.__version__.split(".")
+        return ".".join(parts[:2])
+
+    def _configurePluginDiscovery(self) -> None:
+        self._pluginDiscoverySettings = edf.appSettings()
+        if os.environ.get("REVOEDA_SHOW_PLUGIN_BANNER") != "1":
+            self.centralW.pluginBanner.setVisible(False)
+            return
+        dismissedRelease = self._pluginDiscoverySettings.value(
+            "pluginDiscovery/release", ""
+        )
+        nextShowRaw = self._pluginDiscoverySettings.value(
+            "pluginDiscovery/nextShow", ""
+        )
+        try:
+            nextShow = date.fromisoformat(nextShowRaw)
+        except (TypeError, ValueError):
+            nextShow = date.min
+        show = (
+            dismissedRelease != self._pluginDiscoveryRelease()
+            or nextShow <= date.today()
+        )
+        self.centralW.pluginBanner.setVisible(show)
+
+    def dismissPluginDiscovery(self) -> None:
+        if self._pluginDiscoverySettings is None:
+            self._configurePluginDiscovery()
+        self._pluginDiscoverySettings.setValue(
+            "pluginDiscovery/release", self._pluginDiscoveryRelease()
+        )
+        self._pluginDiscoverySettings.setValue(
+            "pluginDiscovery/nextShow",
+            (date.today() + timedelta(days=90)).isoformat(),
+        )
+        self._pluginDiscoverySettings.sync()
+        self.centralW.pluginBanner.hide()
+
+    def browsePluginsFromBanner(self) -> None:
+        self.dismissPluginDiscovery()
+        self.setupPluginsClick()
+
+    # ------------------------------------------------------------------
+    # Application update check (backend/updateCheck.py)
+    # ------------------------------------------------------------------
+
+    def checkUpdatesClick(self):
+        """Help -> Check for Updates: force a check and report the outcome."""
+        if self._appUpdateChecker is None:
+            self._appUpdateChecker = updateCheck.appUpdateChecker(parent=self)
+            self._appUpdateChecker.updateFound.connect(self._onAppUpdateFound)
+            self._appUpdateChecker.checkFinished.connect(
+                self._onAppUpdateFinished)
+            self._appUpdateChecker.checkFailed.connect(self._onAppUpdateFailed)
+        self._manualUpdateCheck = True
+        self._manualUpdateFound = False
+        if not self._appUpdateChecker.checkForUpdates(force=True):
+            self._manualUpdateCheck = False
+            QMessageBox.information(
+                self,
+                "Check for Updates",
+                "Update checks are disabled "
+                "(REVOEDA_DISABLE_UPDATE_CHECK is set).",
+            )
+
+    def _onAppUpdateFound(self, release: dict) -> None:
+        self._latestAppRelease = release
+        if self._manualUpdateCheck:
+            self._manualUpdateFound = True
+            return
+        dismissed = edf.appSettings().value("appUpdateCheck/dismissed", "")
+        if dismissed and not pluginApi.versionNewer(
+            release.get("version", ""), dismissed
+        ):
+            return
+        self.centralW.appUpdateBanner.setRelease(release)
+        self.centralW.appUpdateBanner.setVisible(True)
+
+    def _onAppUpdateFinished(self, release: dict) -> None:
+        if not self._manualUpdateCheck:
+            return
+        self._manualUpdateCheck = False
+        if self._manualUpdateFound:
+            self._manualUpdateFound = False
+            version = self._latestAppRelease.get("version", "")
+            box = QMessageBox(self)
+            box.setWindowTitle("Update Available")
+            box.setIcon(QMessageBox.Information)
+            box.setText(
+                f"RevoEDA {version} is available "
+                f"(running {revinit.__version__})."
+            )
+            download = box.addButton("Download", QMessageBox.AcceptRole)
+            box.addButton(QMessageBox.Close)
+            box.exec()
+            if box.clickedButton() is download:
+                self.downloadAppUpdate()
+        elif release:
+            QMessageBox.information(
+                self,
+                "Check for Updates",
+                f"RevoEDA {revinit.__version__} is up to date.",
+            )
+
+    def _onAppUpdateFailed(self, message: str) -> None:
+        if self._manualUpdateCheck:
+            self._manualUpdateCheck = False
+            self._manualUpdateFound = False
+            QMessageBox.warning(
+                self,
+                "Check for Updates",
+                f"Could not check for updates:\n{message}",
+            )
+
+    def downloadAppUpdate(self) -> None:
+        url = self._latestAppRelease.get("url") or updateCheck.RELEASES_PAGE_URL
+        QDesktopServices.openUrl(QUrl(url))
+        self.dismissAppUpdate()
+
+    def dismissAppUpdate(self) -> None:
+        self.centralW.appUpdateBanner.hide()
+        version = self._latestAppRelease.get("version", "")
+        if version:
+            settings = edf.appSettings()
+            settings.setValue("appUpdateCheck/dismissed", version)
+            settings.sync()
+
+    def setupPluginsClick(self):
+        from revoedaEditor.gui.pluginsRegistry import PluginRegistryWindow
+
+        if self._pluginRegistryWindow is not None:
+            self._pluginRegistryWindow.show()
+            self._pluginRegistryWindow.raise_()
+            self._pluginRegistryWindow.activateWindow()
+            return
+        self._pluginRegistryWindow = PluginRegistryWindow(self)
+        self._pluginRegistryWindow.setAttribute(
+            Qt.WidgetAttribute.WA_DeleteOnClose)
+        self._pluginRegistryWindow.destroyed.connect(
+            lambda: setattr(self, "_pluginRegistryWindow", None))
+        self._pluginRegistryWindow.show()
+
+    def restartApplication(self) -> None:
+        self.projectManager.restart_application()
+
+    def setupPDKsClick(self):
+        from revoedaEditor.gui.pdkRegistry import PDKRegistryWindow
+
+        pdkRegistry = PDKRegistryWindow(self)
+        pdkRegistry.show()
+
+    def setupLibrariesClick(self):
+        from revoedaEditor.gui.libraryRegistry import LibraryRegistryWindow
+
+        # Open the library registry window
+        libRegistry = LibraryRegistryWindow(
+            parent=self, libraries_dir=Path.cwd().parent  # or any default path
+        )
+        libRegistry.show()
+
+    def helpClick(self):
+        helpBrowser = hlp.helpBrowser(self)
+        helpBrowser.show()
+
+    def aboutClick(self):
+        abtDlg = hlp.aboutDialog(self)
+        abtDlg.show()
+
+    def licenseClick(self):
+        licDlg = hlp.licenseDialog(self)
+        licDlg.exec()
+
+    def loadAppState(self):
+        if not self.confFilePath.exists():
+            return
+
+        self.logger.info(f"Configuration file: {self.confFilePath} exists")
+
+        try:
+            with self.confFilePath.open(mode="r") as f:
+                items = json.load(f)
+
+            if not items:
+                return
+
+            # Define default values and paths in a dictionary
+            path_settings = {
+                "runPath": ("runPath", self.runPath),
+                "pdkPath": ("pdkPath", self.pdkPath),
+                "outputPrefixPath": ("outputPrefixPath", self.outputPrefixPath),
+            }
+
+            # Update paths
+            for attr, (key, default) in path_settings.items():
+                setattr(self, attr, Path(items.get(key, default)))
+
+            # Handle lists with single operation
+            for attr in ["switchViewList", "stopViewList"]:
+                value = items.get(attr, [""])
+                if value and value[0] != "":
+                    setattr(self, attr, value)
+
+            # Restore window geometry
+            if "windowGeometry" in items:
+                geom = items["windowGeometry"]
+                if len(geom) == 4:
+                    self.setGeometry(geom[0], geom[1], geom[2], geom[3])
+
+            # Restore thread pool settings
+            if "threadPoolMaxCount" in items:
+                self.threadPool.setMaxThreadCount(items["threadPoolMaxCount"])
+
+            # Autosave preferences
+            self.autosaveEnabled = bool(items.get("autosaveEnabled", True))
+            self.autosaveIntervalSec = int(items.get("autosaveIntervalSec", 300))
+
+            # Stash the saved session; restore once the event loop runs so
+            # appMainW is fully wired when editors are constructed.
+            self._savedSessionItems = items.get("openCellviews", [])
+            if self._savedSessionItems:
+                QTimer.singleShot(0, self._restorePendingSession)
+
+        except (json.JSONDecodeError, IOError) as e:
+            self.logger.error(f"Error loading configuration: {e}")
+
+    def saveAppState(self):
+        items = {
+            "runPath": str(self.runPath),
+            "pdkPath": str(self.pdkPath),
+            "outputPrefixPath": str(self.outputPrefixPath),
+            "switchViewList": self.switchViewList,
+            "stopViewList": self.stopViewList,
+            "windowGeometry": [self.x(), self.y(), self.width(), self.height()],
+            "threadPoolMaxCount": self.threadPool.maxThreadCount(),
+            "autosaveEnabled": self.autosaveEnabled,
+            "autosaveIntervalSec": self.autosaveIntervalSec,
+            "openCellviews": self._sessionSnapshot(),
+        }
+        with self.confFilePath.open(mode="w", encoding="utf-8") as f:
+            json.dump(items, f, indent=4)
+
+    def _sessionSnapshot(self) -> list:
+        """Serialize open editor windows for session restore in revoeda.conf.
+
+        Each entry records the cellview identity plus window geometry and the
+        view's zoomed scene rect. Windows without a graphics view (text
+        editors, plugin windows) are not persisted.
+        """
+        entries = []
+        for viewNameT, window in list(self.openViews.items()):
+            view = getattr(getattr(window, "centralW", None), "view", None)
+            if view is None:
+                continue
+            if not all(hasattr(viewNameT, attr) for attr in
+                       ("libraryName", "cellName", "viewName")):
+                continue
+            try:
+                subMap = getattr(self, "_mdiSubWindows", {})
+                geomTarget = subMap.get(id(window), window)
+                geom = geomTarget.geometry()
+                rect = view.viewRect
+                if rect is None or rect.isNull():
+                    rect = view.mapToScene(view.rect()).boundingRect()
+            except (RuntimeError, AttributeError) as e:
+                self.logger.warning(f"Skipping session entry for {viewNameT}: {e}")
+                continue
+            entries.append({
+                "library": viewNameT.libraryName,
+                "cell": viewNameT.cellName,
+                "view": viewNameT.viewName,
+                "geometry": [geom.x(), geom.y(), geom.width(), geom.height()],
+                "viewRect": [rect.x(), rect.y(), rect.width(), rect.height()],
+            })
+        return entries
+
+    def _restoreSessionViews(self, entries) -> None:
+        """Reopen cellviews persisted in revoeda.conf; missing ones are skipped."""
+        if not entries:
+            return
+        for entry in entries:
+            try:
+                libItem = libm.getLibItem(self.libraryModel,
+                                          entry.get("library"))
+                cellItem = (libm.getCellItem(libItem, entry.get("cell"))
+                            if libItem is not None else None)
+                viewItem = (libm.getViewItem(cellItem, entry.get("view"))
+                            if cellItem is not None else None)
+                if viewItem is None:
+                    self.logger.info(
+                        f"Session cellview {entry} no longer exists; skipped")
+                    continue
+                viewItemT = ddef.viewItemTuple(libItem, cellItem, viewItem)
+                viewNameT = viewItemT.convertToViewNameTuple()
+                if viewNameT in self.openViews:
+                    continue
+                self.libraryBrowser.designView.openCellView(viewItemT)
+                editor = self.openViews.get(viewNameT)
+                if editor is None:
+                    continue
+                geom = entry.get("geometry")
+                subMap = getattr(self, "_mdiSubWindows", {})
+                geomTarget = subMap.get(id(editor), editor)
+                tabbedFn = getattr(self, "_tabbedWorkspace", None)
+                isTabbed = tabbedFn() if callable(tabbedFn) else False
+                if (isinstance(geom, list) and len(geom) == 4
+                        and not isTabbed):
+                    geomTarget.setGeometry(*geom)
+                viewRect = entry.get("viewRect")
+                view = getattr(getattr(editor, "centralW", None), "view", None)
+                if view is not None and isinstance(viewRect, list) and len(
+                        viewRect) == 4:
+                    view.fitInView(QRectF(*viewRect),
+                                   Qt.AspectRatioMode.KeepAspectRatio)
+                    view.determineViewRect()
+            except Exception as e:  # noqa: BLE001 - per-entry isolation: one
+                # bad record must not block restoring the rest of the session.
+                self.logger.warning(
+                    f"Cannot restore session cellview {entry}: {e}")
+        mdi = getattr(getattr(self, "centralW", None), "mdiArea", None)
+        if mdi is not None and len(mdi.subWindowList()) >= 2:
+            QTimer.singleShot(50, self.tileWorkspaceWindows)
+
+    def _restorePendingSession(self) -> None:
+        """Atomically drain and restore the deferred bootstrap session."""
+        entries = getattr(self, "_savedSessionItems", [])
+        self._savedSessionItems = []
+        self._restoreSessionViews(entries)
+
+    def closeEvent(self, event):
+        # Skip confirmation dialog when restarting for a project switch
+        if self._restartingForProjectSwitch:
+            if not self.threadPool.waitForDone(5000):
+                self.threadPool.clear()
+            for window in list(self.openViews.values()):
+                window.close()
+            self.openViews.clear()
+            event.accept()
+            return
+
+        reply = QMessageBox.question(
+            self,
+            "Confirm Exit",
+            "Are you sure you want to exit?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self.projectManager.save_current_state()
+            if not self.threadPool.waitForDone(5000):
+                self.threadPool.clear()
+            # Explicitly close all tracked editor/plugin windows
+            for window in list(self.openViews.values()):
+                window.close()
+            self.openViews.clear()
+            self.app.closeAllWindows()
+            event.accept()
+        else:
+            event.ignore()
+
+    def exitApp(self):
+        self.close()
+
+    # def exitApp(self):
+    #     reply = QMessageBox.question(self, "Confirm Exit", "Are you sure you want to exit?",
+    #         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No, )
+    #     if reply == QMessageBox.StandardButton.Yes:
+    #         if not self.threadPool.waitForDone(5000):
+    #             self.threadPool.clear()
+    #         for item in self.app.topLevelWidgets():
+    #             item.close()  # self.app.closeAllWindows()
+
+    @Slot()
+    def selectionChangedScene(self):
+        self.sceneSelectionChanged.emit(self.sender())
+
+    @Slot()
+    def viewKeyPressed(self, key: int):
+        self.keyPressedView.emit(key)

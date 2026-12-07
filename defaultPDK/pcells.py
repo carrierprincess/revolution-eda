@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: MPL-2.0
 #
-# Revolution EDA
+# RevoEDA — Independent fork of Revolution EDA
 # Copyright (c) 2024-2026 Revolution Semiconductor
 
 from PySide6.QtCore import (
     QPoint,
 )
 
-from revedaEditor.backend.pdkLoader import lazyPDKModule
+from revoedaEditor.backend.pdkLoader import lazyPDKModule
 
 laylyr = lazyPDKModule('layoutLayers')
 fabproc = lazyPDKModule('process')
-import revedaEditor.common.layoutShapes as lshp
+import revoedaEditor.common.layoutShapes as lshp
 
 
 class nmos(lshp.layoutPcell):

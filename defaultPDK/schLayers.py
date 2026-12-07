@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 #
-# Revolution EDA
+# RevoEDA — Independent fork of Revolution EDA
 # Copyright (c) 2024-2026 Revolution Semiconductor
 
 # This module includes all the base definitions for schematic drawings.
@@ -9,7 +9,7 @@ from dataclasses import replace
 from PySide6.QtCore import (Qt)
 from PySide6.QtGui import (QColor, QPen, QBrush)
 
-import revedaEditor.backend.dataDefinitions as ddef
+import revoedaEditor.backend.dataDefinitions as ddef
 
 # schematic layers
 

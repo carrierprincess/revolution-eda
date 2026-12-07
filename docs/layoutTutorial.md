@@ -1,7 +1,7 @@
-# Revolution EDA Layout Editor
+# RevoEDA Layout Editor
 
 This guide targets designers already familiar with custom IC layout tools such as Cadence
-Virtuoso Layout L. Revolution EDA follows the same core workflow: choose layers, place
+Virtuoso Layout L. RevoEDA follows the same core workflow: choose layers, place
 geometry, add pins and labels, reuse hierarchy, and export the finished cell for downstream
 verification and tapeout-oriented flows.
 
@@ -18,11 +18,11 @@ verification and tapeout-oriented flows.
 - **Hierarchy**: `Go Down` and `Go Up` support normal hierarchical layout editing.
 - **Export**: use `Tools -> Export GDS` to write a GDS file from the current layout.
 
-## Virtuoso to Revolution EDA Mapping
+## Virtuoso to RevoEDA Mapping
 
-The table below maps common layout-editor actions to their Revolution EDA equivalents.
+The table below maps common layout-editor actions to their RevoEDA equivalents.
 
-| Virtuoso Action | Revolution EDA Equivalent | Notes |
+| Virtuoso Action | RevoEDA Equivalent | Notes |
 | --- | --- | --- |
 | Add layout instance | `Create -> Create Instance...` or press `I` | Select a layout or pcell view, then place it in the canvas |
 | Draw rectangle | `Create -> Create Rectangle...` or press `R` | Draws on the active LSW layer |
@@ -236,7 +236,7 @@ All layout creation commands are available from the Create menu and the layout t
 Use this command to place another layout view or a PCell in the current layout.
 
 - Choose the library, cell, and view from the selection dialog.
-- If the selected view is a PCell, Revolution EDA opens a parameter form based on the PCell
+- If the selected view is a PCell, RevoEDA opens a parameter form based on the PCell
   constructor arguments.
 - Place the instance in the layout canvas. 
 

@@ -12,7 +12,7 @@
 # developmentDocs/
 
 # License module (proprietary, compiled separately)
-revedaLicense/
+revoedaLicense/
 
 # License files
 *.lic
@@ -22,9 +22,12 @@ licenses/
 scripts/generate_license.py
 scripts/obfuscate_key.py
 
-# Build artifacts
+# Build & local runtime artifacts
 __pycache__/
 *.pyc
+.pytest_cache/
+*.egg-info/
+plugins/
 build/
 dist/
 *.dll
@@ -39,7 +42,7 @@ dist/
 *.lyrdb
 
 library.json
-reveda.conf
+revoeda.conf
 drcSettings.json
 *.log
 

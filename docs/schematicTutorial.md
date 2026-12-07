@@ -1,7 +1,7 @@
-# Revolution EDA Schematic Editor
+# RevoEDA Schematic Editor
 
 This guide targets designers already familiar with legacy circuit schematic capture tools (for example Cadence Virtuoso).
-Revolution EDA follows the same core workflow: place instances, wire, annotate, define pins, generate symbols, and netlist/simulate at **zero cost** and **full access to source code** without having to worry about software licence fees.
+RevoEDA follows the same core workflow: place instances, wire, annotate, define pins, generate symbols, and netlist/simulate at **zero cost** and **full access to source code** without having to worry about software licence fees.
 
 <img src="assets/schematicEditor.png"  class="image fit" />
 
@@ -15,11 +15,11 @@ Revolution EDA follows the same core workflow: place instances, wire, annotate, 
 - **Netlisting/Simulation**: accessible from `Simulation` menu; supports switch/stop lists and config views.
 
 
-## Virtuoso to Revolution EDA Mapping
+## Virtuoso to RevoEDA Mapping
 
-The table below maps common Virtuoso schematic actions to Revolution EDA equivalents.
+The table below maps common Virtuoso schematic actions to RevoEDA equivalents.
 
-| Virtuoso Action | Revolution EDA Equivalent | Notes |
+| Virtuoso Action | RevoEDA Equivalent | Notes |
 | --- | --- | --- |
 | Add instance | `Create -> Instance...` or press `i` | Select symbol view, then click to place |
 | Edit properties | Select item and press `q` | Instance, pin, wire, or text |
@@ -32,7 +32,7 @@ The table below maps common Virtuoso schematic actions to Revolution EDA equival
 | Go up hierarchy | `Edit -> Hierarchy -> Go Up` | Returns to parent view |
 | Generate symbol | `Create -> Create Symbol...` | Uses schematic pins |
 | Create netlist | `Simulation -> Create Netlist...` | Switch/stop lists supported |
-| Run simulation | `Simulation -> Simulation Environment...` | Requires `revedasim` plugin |
+| Run simulation | `Simulation -> Simulation Environment...` | Requires `revoedasim` plugin |
 
 ## Typical Design Flow
 
@@ -42,7 +42,7 @@ The table below maps common Virtuoso schematic actions to Revolution EDA equival
 4. Add pins for hierarchy and symbol generation with `Create -> Pin`.
 5. Annotate with text labels as needed.
 6. Generate a symbol using `Create -> Create Symbol...`.
-7. Create a simulation testbench using Revolution EDA Simulation and Analysis Plugin (Revedasim).
+7. Create a simulation testbench using RevoEDA Simulation and Analysis Plugin (Revoedasim).
 8. Alternatively, just netlist using `Simulation -> Create Netlist...` and use a third-party tool for
 circuit simulations and verification.
 
@@ -255,7 +255,7 @@ is bundled.
 
 - `Create -> Text`: place a text annotation on schematic to aid the documentation. Select the menu item or press `Shift+L` key combination to open `Edit Text` menu. Write your annotation text in the provided space. Your text can have more than one paragraph and text breaks.
 
-Unlike legacy software, Revolution EDA can use any fonts installed on your computer at all available font sizes.
+Unlike legacy software, RevoEDA can use any fonts installed on your computer at all available font sizes.
 
 <table>
   <tr>
@@ -388,7 +388,7 @@ Notes:
 
 <img src="assets/schematicExportNetlistDialogue.png" class="image fit" />
 
-Revolution EDA can use two types of views for netlist creation:
+RevoEDA can use two types of views for netlist creation:
 
 1. **Schematic** View: The netlisting of a schematic view is managed through switch view list and stop view.  
 
@@ -408,13 +408,13 @@ For example, let's assume that you are netlisting this schematic cellview:
 **Cell Name**: tb_tia
 **Cellview Name**: schematic
 
-And you have selected `exportDirectory` as `/home/user/reveda_exports`. The netlist will be placed at the following path:
+And you have selected `exportDirectory` as `/home/user/revoeda_exports`. The netlist will be placed at the following path:
 
 ```
-/home/user/reveda_exports/ihp_designs/tb_tia/schematic/tb_tia_schematic.cir
+/home/user/revoeda_exports/ihp_designs/tb_tia/schematic/tb_tia_schematic.cir
 ```
 
-- `Simulation -> Simulation Environment...`: open simulation UI (requires `revedasim` plugin).
+- `Simulation -> Simulation Environment...`: open simulation UI (requires `revoedasim` plugin).
 
 Similar to `Create Netlist...` menu item, this menu allows you to use *schematic* or *config* celviews to create a **revbench** cellview. 
 

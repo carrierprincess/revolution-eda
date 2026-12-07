@@ -1,0 +1,139 @@
+# `revoedaEditor\scenes\layoutScene.py`
+
+**Module:** `revoedaEditor.scenes.layoutScene`
+
+## Purpose
+
+Module in `revoedaEditor\scenes`.
+
+## Classes
+
+- `layoutScene(editorScene)`
+  - `drawMode()`
+  - `toLayoutCoord()`
+  - `toLayoutDistance()`
+  - `toSceneCoord()`
+  - `mousePressEvent()`
+  - `mouseMoveEvent()`
+  - `mouseReleaseEvent()`
+  - `addLayoutViaArray()`
+  - `snapToClosestEdge()`
+  - `applyRulerMode()`
+  - `drawLayoutRuler()`
+  - `drawLayoutMultipart()`
+  - `finishCutLine()`
+  - `mergeSelectedItems()`
+  - `groupSelectedItems()`
+  - `ungroupSelectedItems()`
+  - `booleanSelectedItems()`
+  - `flattenSelection()`
+  - `collapseSelectedInstances()`
+  - `expandSelectedInstances()`
+  - `expandAllInstances()`
+  - `makeCellFromSelection()`
+  - `startCutLine()`
+  - `drawLayoutPolygon()`
+  - `addLayoutInstance()`
+  - `addLayoutLabel()`
+  - `drawLayoutPin()`
+  - `drawLayoutRect()`
+  - `drawLayoutPath()`
+  - `cyclePathMode()`
+  - `addNewInstance()`
+  - `instLayout()`
+  - `findScenelayoutCellSet()`
+  - `pinLabelItems()`
+  - `objectCategory()`
+  - `objectVisible()`
+  - `objectSelectable()`
+  - `setObjectClassVisible()`
+  - `setObjectClassSelectable()`
+  - `addUndoStack()`
+  - `addListUndoStack()`
+  - `loadSchematicInstances()`
+  - `updateFromSchematic()`
+  - `sdlMutationAllowed()`
+  - `layoutInstanceDescriptors()`
+  - `applySchematicParameters()`
+  - `resolveLayoutView()`
+  - `stampSdlSource()`
+  - `removeLayoutItemsUndo()`
+  - `createLayoutInstanceFromRecord()`
+  - `saveLayoutCell()`
+  - `exportCellGDS()`
+  - `exportCellOAS()`
+  - `loadDesign()`
+  - `createLayoutItems()`
+  - `deleteSelectedItems()`
+  - `viewObjProperties()`
+  - `layoutPolygonProperties()`
+  - `layoutMultipartProperties()`
+  - `layoutRectProperties()`
+  - `layoutViaProperties()`
+  - `layoutPathProperties()`
+  - `layoutLabelProperties()`
+  - `layoutPinProperties()`
+  - `layoutInstanceProperties()`
+  - `changePcellParameterFields()`
+  - `extractPcellInstanceParameters()`
+  - `clearLayout()`
+  - `moveBySelectedItems()`
+  - `deleteAllRulers()`
+  - `deleteSelectedRulers()`
+  - `topLevelLayoutInstances()`
+  - `topLevelLayoutPins()`
+  - `descendantLayoutPins()`
+  - `pcellPinMap()`
+  - `layoutPinInInstance()`
+  - `connectivityGroupForItem()`
+  - `addOverlayItem()`
+  - `removeOverlayItem()`
+  - `markConnectivityDirty()`
+  - `addItem()`
+  - `removeItem()`
+  - `rebuildConnectivity()`
+  - `connectivity()`
+  - `highlightNetAtPoint()`
+  - `clearNetHighlights()`
+  - `clearFlylines()`
+  - `rebuildFlylines()`
+  - `probeTargets()`
+  - `probeSchematic()`
+  - `selectProbeTargets()`
+  - `highlightNetGroupsForEndpoints()`
+  - `goDownHier()`
+  - `findClosestFontSize()`
+  - `setRulerFont()`
+  - `updateItem()`
+  - `renumberInstances()`
+  - internals: `_updateLabelPlacementMarker()`, `_removeLabelPlacementMarker()`, `_handleMouseRelease()`, `_registerNewCellview()`, `_splitPolygonalShape()`, `_splitRect()`, `_splitPolygon()`, `_splitPath()`, `_handleAlignItemLine()`, `_createLayoutPath()`, `_makeLayoutMosaicGroup()`, `_filterBySelectModes()` … (+32)
+
+## Depends on
+
+- [[revoedaEditor\backend\correspondence|revoedaEditor.backend.correspondence]]
+- [[revoedaEditor\backend\dataDefinitions|revoedaEditor.backend.dataDefinitions]]
+- [[revoedaEditor\backend\libraryMethods|revoedaEditor.backend.libraryMethods]]
+- [[revoedaEditor\backend\libraryModelView|revoedaEditor.backend.libraryModelView]]
+- [[revoedaEditor\backend\pdkLoader|revoedaEditor.backend.pdkLoader]]
+- [[revoedaEditor\backend\undoStack|revoedaEditor.backend.undoStack]]
+- [[revoedaEditor\common\layoutBoolean|revoedaEditor.common.layoutBoolean]]
+- [[revoedaEditor\common\layoutFlatten|revoedaEditor.common.layoutFlatten]]
+- [[revoedaEditor\common\layoutMerge|revoedaEditor.common.layoutMerge]]
+- [[revoedaEditor\common\layoutShapes|revoedaEditor.common.layoutShapes]]
+- [[revoedaEditor\connectivity\__init__|revoedaEditor.connectivity.__init__]]
+- [[revoedaEditor\fileio\exportGDS|revoedaEditor.fileio.exportGDS]]
+- [[revoedaEditor\fileio\layoutEncoder|revoedaEditor.fileio.layoutEncoder]]
+- [[revoedaEditor\fileio\loadJSON|revoedaEditor.fileio.loadJSON]]
+- [[revoedaEditor\fileio\schemaValidation|revoedaEditor.fileio.schemaValidation]]
+- [[revoedaEditor\gui\alignItems|revoedaEditor.gui.alignItems]]
+- [[revoedaEditor\gui\editFunctions|revoedaEditor.gui.editFunctions]]
+- [[revoedaEditor\gui\fileDialogues|revoedaEditor.gui.fileDialogues]]
+- [[revoedaEditor\gui\layoutDialogues|revoedaEditor.gui.layoutDialogues]]
+- [[revoedaEditor\gui\propertyDialogues|revoedaEditor.gui.propertyDialogues]]
+- [[revoedaEditor\scenes\editorScene|revoedaEditor.scenes.editorScene]]
+
+## Used by
+
+- [[revoedaEditor\gui\editorViews|revoedaEditor.gui.editorViews]]
+- [[revoedaEditor\gui\layoutEditor|revoedaEditor.gui.layoutEditor]]
+- [[revoedaEditor\tests\test_layout_transforms|revoedaEditor.tests.test_layout_transforms]]

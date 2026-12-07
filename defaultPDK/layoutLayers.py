@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: MPL-2.0
 #
-# Revolution EDA
+# RevoEDA — Independent fork of Revolution EDA
 # Copyright (c) 2024-2026 Revolution Semiconductor
 
 # Layout Layers
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 
-import revedaEditor.backend.dataDefinitions as ddef
+import revoedaEditor.backend.dataDefinitions as ddef
 
 odLayer_drw = ddef.layLayer(
     name="od",

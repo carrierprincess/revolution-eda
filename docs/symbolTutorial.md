@@ -1,10 +1,10 @@
-# Revolution EDA Symbol Editor
+# RevoEDA Symbol Editor
 
 This guide targets designers already familiar with symbol editing in custom IC design tools
 such as Cadence Virtuoso. The Symbol Editor is where you create the graphical representation
 of a device or cell for later use in the schematic editor.
 
-The Revolution EDA Symbol Editor is designed for representing integrated circuit components
+The RevoEDA Symbol Editor is designed for representing integrated circuit components
 with geometry, pins, labels, and netlisting attributes. It provides basic drawing tools for
 creating:
 
@@ -21,7 +21,7 @@ keys.
 
 ## Quick Orientation (for Virtuoso Users)
 
-| Virtuoso Action | Revolution EDA Equivalent | Notes |
+| Virtuoso Action | RevoEDA Equivalent | Notes |
 |---|---|---|
 | Add wire/line | `Create -> Create Line...` or `W` | Draws horizontal/vertical line segments |
 | Add rectangle | `Create -> Create Rectangle...` or `R` | Click two diagonal corners |
@@ -445,7 +445,7 @@ be added manually in the Symbol Editor.
 
 ### Required attributes for netlisting
 
-Revolution EDA supports three netlist formats: Spice/Xyce, Spectre, and VACASK. The netlist format
+RevoEDA supports three netlist formats: Spice/Xyce, Spectre, and VACASK. The netlist format
 is selected in the netlist export dialog when exporting a schematic. Each format requires
 specific symbol attributes.
 

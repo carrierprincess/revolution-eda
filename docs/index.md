@@ -1,14 +1,14 @@
-# Revolution EDA Documentation
+![RevoEDA](./assets/revoeda-banner.png)
 
-Welcome to the documentation of Revolution EDA! This comprehensive guide is designed to
-provide you with all the information you need to effectively use our software for custom
-integrated circuit design.
+# RevoEDA Documentation
 
-Revolution EDA is a new generation electronic design automation package targeting custom
+Welcome to **RevoEDA v2.0.0** — an independent open-source custom IC schematic, symbol, layout, SDL, SPICE simulation, waveform analysis, and AI-assisted design suite maintained by `carrierprincess` (forked from RevoEDA under MPL-2.0).
+
+RevoEDA is a new generation electronic design automation package targeting custom
 integrated circuit design. It provides a complete schematic capture, symbol editing, and
 physical layout environment with integrated simulation and analysis capabilities through
 optional plugins. With a user-friendly interface, Python-based parameter management, and
-support for industry-standard formats, Revolution EDA offers a complete solution for
+support for industry-standard formats, RevoEDA offers a complete solution for
 designing and optimizing electronic circuits.
 
 This documentation is organized to take you through the different stages of the design
@@ -18,13 +18,13 @@ features and functionalities, along with step-by-step instructions and examples 
 get started quickly.
 
 Whether you are a student learning IC design or an experienced professional working on
-advanced mixed-signal circuits, Revolution EDA offers the flexibility and power you need to
+advanced mixed-signal circuits, RevoEDA offers the flexibility and power you need to
 create sophisticated electronic designs. The software is built on modern Python technology (
 PySide6) and uses JSON-based file formats for maximum transparency and version control
 compatibility.
 
-Because Revolution EDA can work on various operating systems, whether Windows or Linux or MacOS, 
-the screenshots in this document are also from various platforms. Revolution EDA unlike other 
+Because RevoEDA can work on various operating systems, whether Windows or Linux or MacOS, 
+the screenshots in this document are also from various platforms. RevoEDA unlike other 
 legacy electronic design automation systems does not force the user to a certain platform but fits
 into their usual workflow.
 
@@ -33,19 +33,19 @@ into their usual workflow.
 
 ### [Installation](./installation.md)
 
-Revolution EDA offers multiple installation methods. Whether installing via pip from PyPI,
+RevoEDA offers multiple installation methods. Whether installing via pip from PyPI,
 downloading pre-compiled binaries, or building from source using Poetry, the installation
 process is straightforward and well-documented. The software requires Python 3.12 or 3.13
 and runs on Windows, macOS, and Linux.
 
 ------
 
-### [Main Window](./revedaMainWindow.md)
+### [Main Window](./revoedaMainWindow.md)
 
-The Revolution EDA main window is the starting point for all design activities. It provides
+The RevoEDA main window is the starting point for all design activities. It provides
 access to the library browser, import tools, and application settings through a clean
 menu-driven interface. The window features an integrated Python REPL console that allows
-direct access to Revolution EDA's internal APIs for automation and scripting. The
+direct access to RevoEDA's internal APIs for automation and scripting. The
 application uses a multi-threaded architecture with a configurable thread pool for efficient
 background processing.
 

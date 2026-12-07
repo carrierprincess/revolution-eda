@@ -1,10 +1,10 @@
-# Revolution EDA Plugins
+# RevoEDA Plugins
 
-This guide explains what plugins are in Revolution EDA, how users install and use them, how developers create them, how `config.json` works, and how plugins are published to the Revolution EDA plugin registry.
+This guide explains what plugins are in RevoEDA, how users install and use them, how developers create them, how `config.json` works, and how plugins are published to the RevoEDA plugin registry.
 
 ## Quick Orientation
 
-- Plugins extend Revolution EDA without changing the core application.
+- Plugins extend RevoEDA without changing the core application.
 - End users typically encounter plugins as extra menu items, new editor actions, or support for
   additional view flows.
 - Most users install plugins through `Plugins -> Browse Plugins...`.
@@ -13,7 +13,7 @@ This guide explains what plugins are in Revolution EDA, how users install and us
 
 ## What Plugins Are
 
-Plugins are add-ons that extend Revolution EDA without modifying the core application. Typical plugin categories are:
+Plugins are add-ons that extend RevoEDA without modifying the core application. Typical plugin categories are:
 
 - Simulation workflows
 - Result plotting tools
@@ -24,15 +24,15 @@ In daily use, plugins usually appear as additional menu actions in editors or as
 
 ## How Plugins Are Loaded
 
-At startup, Revolution EDA loads plugins from the directory configured by `REVEDA_PLUGIN_PATH`.
+At startup, RevoEDA loads plugins from the directory configured by `REVOEDA_PLUGIN_PATH`.
 
 - The loader scans that directory with `pkgutil.iter_modules()`.
 - Each discovered package is imported.
-- The app logs discovery/load status in `reveda.log`.
+- The app logs discovery/load status in `revoeda.log`.
 - The plugin's `config.json` is read to add menu actions.
 
 Important:
-- If `REVEDA_PLUGIN_PATH` is not set, plugins are not loaded by `reveda.py`.
+- If `REVOEDA_PLUGIN_PATH` is not set, plugins are not loaded by `revoeda.py`.
 - Use `Plugins -> Browse Plugins...` and application setup paths to configure plugin location.
 
 ## Plugin Folder Structure
@@ -58,7 +58,7 @@ Most users only need three steps:
 
 1. Open the plugin registry UI from `Plugins -> Browse Plugins...`.
 2. Install the plugin you want.
-3. Restart Revolution EDA.
+3. Restart RevoEDA.
 
 ### Install from Plugin Registry UI
 
@@ -71,7 +71,7 @@ Most users only need three steps:
 2. Select a plugin and click `Download / Install`.
 3. After a successful installation, choose `Restart Now` to activate it immediately or `Later` to keep working.
 
-Commercial plugins install the required `revedaLicense` module first when it is
+Commercial plugins install the required `revoedaLicense` module first when it is
 not already present. The selected plugin download resumes automatically after
 the license module has been installed.
 
@@ -84,11 +84,11 @@ Notes:
 1. Open `Plugins -> Browse Plugins...`.
 2. Select an installed plugin.
 3. Click `Uninstall`.
-4. Restart Revolution EDA.
+4. Restart RevoEDA.
 
 ### Manual Install
 
-1. Copy plugin folder into your configured plugins directory (`REVEDA_PLUGIN_PATH`).
+1. Copy plugin folder into your configured plugins directory (`REVOEDA_PLUGIN_PATH`).
 2. Ensure plugin contains `__init__.py` and `config.json`.
 3. Restart the app.
 
@@ -123,9 +123,9 @@ Version/negotiation fields (all optional; see the next section):
 ### Version and capability negotiation
 
 Before importing a plugin, `pluginsLoader` reads its `config.json` and checks
-declared constraints against the running app (`revedaEditor/backend/pluginApi.py`).
+declared constraints against the running app (`revoedaEditor/backend/pluginApi.py`).
 A plugin whose constraints cannot be honored is **skipped entirely — its code is
-never imported** — and the reasons are logged to `reveda.log` and recorded in
+never imported** — and the reasons are logged to `revoeda.log` and recorded in
 `pluginsObj.incompatible`. Plugins that declare nothing load under the implicit
 `plugin_api` 1 contract, exactly as before.
 
@@ -140,7 +140,7 @@ symbols, missing shared-library dependencies) to plain-language one-liners.
 | Field | Meaning |
 |---|---|
 | `plugin_api` | Plugin-contract version (integer). Current core implements `2`; anything higher is skipped. |
-| `min_app_version` / `max_app_version` | reveda version range the plugin supports (e.g. `"1.1.0"`). |
+| `min_app_version` / `max_app_version` | revoeda version range the plugin supports (e.g. `"1.1.0"`). |
 | `provides` | List of capabilities the plugin owns (e.g. `["sdl"]`). Core can query `pluginsObj.provides("sdl")` to suppress native features the plugin replaces. |
 | `requires_core` | List of core capabilities the plugin cannot run without (`menuItems`, `viewTypes`, `sdlAdapterV1`, ...). Unknown entries block the import. |
 | `plugin_version` | Installed version string, compared against the registry `version` for update notices. |
@@ -158,15 +158,15 @@ Plugins have a top-level application menu. `Plugins -> Browse Plugins...` opens
 the registry, while `Plugins -> Updates (N)` displays the number of known updates.
 A non-modal discovery banner is shown to new users and after an application
 release change; `Not now` dismisses it for 90 days. Its state is stored in
-`~/.reveda/reveda_settings.ini`.
+`~/.revoeda/revoeda_settings.ini`.
 
 Once per day at startup (throttled via the same settings file), the app fetches
 the plugin registry in a background thread and compares each installed plugin's
 `plugin_version` against the registry `version`. Registry results are cached so
 the menu count is available on later starts without waiting for another fetch.
-Newer versions are logged to `reveda.log`; there is no update popup. The Plugin
+Newer versions are logged to `revoeda.log`; there is no update popup. The Plugin
 Registry window also shows installed versions and highlights rows where an update
-is available. Set `REVEDA_DISABLE_UPDATE_CHECK` to disable the background fetch;
+is available. Set `REVOEDA_DISABLE_UPDATE_CHECK` to disable the background fetch;
 the registry window always fetches live when opened.
 
 Example:
@@ -209,7 +209,7 @@ compatible and imported. The loader wraps each callback with
 `check_and_prompt_license()`: a valid stored license runs the callback
 immediately; otherwise the license dialog opens first and the callback runs only
 after successful activation. The dialog accepts a license key and provides the
-purchase/checkout flow supplied by `revedaLicense` and the license server.
+purchase/checkout flow supplied by `revoedaLicense` and the license server.
 `payment_url` may be supplied as plugin metadata for checkout flows that use a
 fixed URL.
 
@@ -220,14 +220,14 @@ are installed while still gating the protected callback itself.
 ### First-party promotional access
 
 Revolution Semiconductor's first-party commercial plugins (`aiTerminal`,
-`revedaPlot`, `revedasim`, and `sdl` / RevSDL) currently have promotional
+`revoedaPlot`, `revoedasim`, and `sdl` / RevSDL) currently have promotional
 access until April 1, 2027 at 00:00 UTC. During this period, `has_valid_license()` and
 `check_and_prompt_license()` authorize those plugins without requiring a stored
 license or displaying an activation prompt. Installed paid licenses remain
 valid, and normal activation is required when the promotional period ends.
 
-The cutoff is fixed in `revedaLicense` and mirrored in the open-source
-`revedaEditor.backend.licenseManager` compatibility boundary so older compiled
+The cutoff is fixed in `revoedaLicense` and mirrored in the open-source
+`revoedaEditor.backend.licenseManager` compatibility boundary so older compiled
 license modules behave consistently. Registry display text is informational
 only; it does not grant access. Third-party plugins are not included in the
 promotion.
@@ -240,15 +240,15 @@ promotion.
 - `plugins/aiTerminal/__init__.py` exposes `toggleAITerminal`.
 - `plugins/aiTerminal/aiTerminal.py` implements `def toggleAITerminal(editorWindow): ...`.
 
-`revedasim` example:
-- `plugins/revedasim/config.json` defines `Simulation Environment...` under `Simulation` menu for `schematicEditor`.
-- `callback` is `startRevedasim`.
-- `plugins/revedasim/__init__.py` exposes `startRevedasim`.
-- `plugins/revedasim/simMainWindow.py` implements `def startRevedasim(schematicEditor): ...`.
+`revoedasim` example:
+- `plugins/revoedasim/config.json` defines `Simulation Environment...` under `Simulation` menu for `schematicEditor`.
+- `callback` is `startRevoedasim`.
+- `plugins/revoedasim/__init__.py` exposes `startRevoedasim`.
+- `plugins/revoedasim/simMainWindow.py` implements `def startRevoedasim(schematicEditor): ...`.
 
 Important distinction:
 - `config.json` does not define view-type dispatch.
-- View dispatch uses plugin module attributes/functions such as `viewTypes`, `createCellView`, and `openCellView` (as used by `revedasim`).
+- View dispatch uses plugin module attributes/functions such as `viewTypes`, `createCellView`, and `openCellView` (as used by `revoedasim`).
 
 Practical rules:
 - Keep plugin folder name and importable package name consistent.
@@ -260,7 +260,7 @@ Practical rules:
 1. Create a package directory under your plugins path.
 2. Add `__init__.py` with callable functions used by menu callbacks.
 3. Add `config.json` with metadata and `menu_items`.
-4. Test by restarting Revolution EDA and checking `reveda.log`.
+4. Test by restarting RevoEDA and checking `revoeda.log`.
 5. If needed, add support for view opening by exposing `viewTypes` plus `createCellView` and/or `openCellView` in the plugin module.
 
 Minimal `__init__.py` example:
@@ -288,7 +288,7 @@ Example:
       "url": "https://raw.githubusercontent.com/eskiyerli/revolutionEDA_plugins/main/aiTerminal/aiTerminal.zip"
     },
     {
-      "name": "revedasim",
+      "name": "revoedasim",
       "version": "0.9.0",
       "license": "Proprietary",
       "type": "binary",
@@ -310,7 +310,7 @@ For binary plugins, key matching priority is:
 
 Where values come from Python runtime information used by the app.
 
-## How To Upload a Plugin to the Revolution EDA Plugin Repository
+## How To Upload a Plugin to the RevoEDA Plugin Repository
 
 Current workflow is repository-based (not an in-app upload button):
 
@@ -322,7 +322,7 @@ Current workflow is repository-based (not an in-app upload button):
 5. For binary plugins, provide `binary_urls` entries for supported platform/Python combinations.
 6. Open a pull request.
 7. Include plugin name and version in the pull request description.
-8. Include license in the pull request description. Plugins in Revolution EDA can have their own license terms, independent of Revolution EDA licensing, including charging fees for licenses.
+8. Include license in the pull request description. Plugins in RevoEDA can have their own license terms, independent of RevoEDA licensing, including charging fees for licenses.
 9. Include a short description in the pull request description.
 10. Include source/binary ZIP URLs in the pull request description.
 11. Include tested platforms in the pull request description.
@@ -337,7 +337,7 @@ Recommended release checklist:
 ## Troubleshooting
 
 Plugin not shown:
-- Verify `REVEDA_PLUGIN_PATH` points to the correct folder.
+- Verify `REVOEDA_PLUGIN_PATH` points to the correct folder.
 - Verify plugin folder contains `__init__.py` and valid `config.json`.
 - Restart app after install/uninstall.
 
@@ -347,14 +347,14 @@ Plugin found but action missing:
 - Check callback function exists in the plugin module.
 
 Import/load failure:
-- Inspect `reveda.log` for `Failed to load plugin ...` errors.
-- Install missing Python dependencies in the same environment used by Revolution EDA.
+- Inspect `revoeda.log` for `Failed to load plugin ...` errors.
+- Install missing Python dependencies in the same environment used by RevoEDA.
 
 ## Related Files
 
-- `reveda.py`
-- `revedaEditor/backend/pluginsLoader.py`
-- `revedaEditor/gui/pluginsRegistry.py`
+- `revoeda.py`
+- `revoedaEditor/backend/pluginsLoader.py`
+- `revoedaEditor/gui/pluginsRegistry.py`
 - `plugins.json`
 - [Binary Plugins](./binaryPlugins.md) document.
 

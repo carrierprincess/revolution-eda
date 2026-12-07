@@ -1,0 +1,2394 @@
+# SPDX-License-Identifier: MPL-2.0
+#
+# RevoEDA
+# Copyright (c) 2026 carrierprincess
+
+"""Clean-room native Simulation & Analysis Environment (SAE) for RevoEDA.
+
+Implements:
+- ``revbench`` cellview persistence, creation, and opening (``viewTypes = ['revbench']``).
+- ``SimMainWindow``: 2×2 interactive control center (Analyses, Outputs,
+  Simulation Variables, Parametric Sweeps & PVT Corners) with ``.IC``/``.NODESET``
+  convergence sets, temperature control, and hierarchical netlisting via
+  ``xyceNetlist``, ``vacaskNetlist``, and ``spectreNetlist``.
+- External simulator runner (Xyce, Ngspice, VACASK via ``QProcess``) PLUS a
+  built-in pure-NumPy Modified Nodal Analysis (MNA) SPICE solver (DC OP, DC
+  Sweep, AC Small-Signal, Transient with R/C/L/V/I/E/G/D/MOSFET + subcircuits)
+  so portable standalone builds can simulate circuits immediately out of the box.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+import re
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from PySide6.QtCore import QProcess, Qt
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QToolBar,
+    QVBoxLayout,
+    QWidget,
+)
+from quantiphy import Quantity
+
+import revoedaEditor.backend.dataDefinitions as ddef
+import revoedaEditor.backend.libBackEnd as libb
+import revoedaEditor.backend.libraryMethods as libm
+from revoedaEditor.features import plot as revplot
+from revoedaEditor.netlisting.spectreNetlist import spectreNetlist
+from revoedaEditor.netlisting.vacaskNetlist import vacaskNetlist
+from revoedaEditor.netlisting.xyceNetlist import xyceNetlist
+
+viewTypes = ["revbench"]
+
+FEATURE_NAME = "sim"
+FEATURE_CONFIG: dict = {
+    "plugin_name": "NativeSim",
+    "plugin_version": "2.0.0",
+    "plugin_api": 2,
+    "min_app_version": "2.0.0",
+    "license": "MPL-2.0",
+    "license_required": False,
+    "provides": ["sim"],
+    "menu_items": [
+        {
+            "location": "menuBar",
+            "menu": "Simulation",
+            "action": "SimulationEnvironment",
+            "text": "Simulation Environment...",
+            "callback": "startRevoedasim",
+            "shortcut": "Ctrl+Shift+R",
+            "read_only_safe": True,
+            "apply": ["schematicEditor"],
+        },
+    ],
+}
+
+
+# ---------------------------------------------------------------------------
+# Engineering Number Parser & Revbench Persistence Schema
+# ---------------------------------------------------------------------------
+
+_SI_SUFFIX: dict[str, float] = {
+    "t": 1e12,
+    "g": 1e9,
+    "meg": 1e6,
+    "x": 1e6,
+    "k": 1e3,
+    "m": 1e-3,
+    "u": 1e-6,
+    "n": 1e-9,
+    "p": 1e-12,
+    "f": 1e-15,
+    "a": 1e-18,
+}
+
+
+def parseSpiceValue(raw: Any, params: dict[str, float] | None = None) -> float:
+    """Evaluate a SPICE numeric token, SI suffix, or ``{param}`` expression."""
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    text = str(raw).strip().strip("{}")
+    if not text:
+        return 0.0
+    env = dict(params or {})
+    if text in env:
+        return float(env[text])
+    if text.lower() in env:
+        return float(env[text.lower()])
+
+    try:
+        return float(Quantity(text))
+    except Exception:
+        pass
+
+    m = re.match(r"^([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)([A-Za-z]*)$", text)
+    if m:
+        base = float(m.group(1))
+        suf = m.group(2).lower()
+        if not suf:
+            return base
+        if suf.startswith("meg"):
+            return base * 1e6
+        if suf[0] in _SI_SUFFIX:
+            return base * _SI_SUFFIX[suf[0]]
+        return base
+
+    # Safe arithmetic expression with parameter substitution
+    def _subId(match: re.Match) -> str:
+        tok = match.group(0)
+        if tok in env:
+            return repr(float(env[tok]))
+        if tok.lower() in env:
+            return repr(float(env[tok.lower()]))
+        return tok
+
+    expr = re.sub(r"\b[A-Za-z_][A-Za-z0-9_]*\b", _subId, text)
+    return float(
+        eval(  # noqa: S307
+            expr,
+            {"__builtins__": {}, "sin": math.sin, "cos": math.cos,
+             "sqrt": math.sqrt, "exp": math.exp, "pi": math.pi},
+            {},
+        )
+    )
+
+
+def parseSweepSpec(spec: str, params: dict[str, float] | None = None) -> list[float]:
+    """Expand ``start:stop:step`` or comma-separated sweep values."""
+    text = spec.strip()
+    if not text:
+        return []
+    if ":" in text:
+        parts = [p.strip() for p in text.split(":")]
+        if len(parts) >= 3:
+            start = parseSpiceValue(parts[0], params)
+            stop = parseSpiceValue(parts[1], params)
+            step = parseSpiceValue(parts[2], params)
+            if abs(step) < 1e-30:
+                return [start]
+            count = max(1, int(round(abs(stop - start) / abs(step))) + 1)
+            signedStep = abs(step) if stop >= start else -abs(step)
+            return [start + k * signedStep for k in range(count)]
+    return [parseSpiceValue(tok, params) for tok in re.split(r"[,\s]+", text) if tok]
+
+
+def defaultRevbenchData(libName: str = "", cellName: str = "",
+                        viewName: str = "schematic") -> list[dict]:
+    """Canonical JSON array format for a ``revbench`` cellview."""
+    return [
+        {"viewType": "revbench", "version": "2.0"},
+        {
+            "design": {"lib": libName, "cell": cellName, "view": viewName},
+            "simulator": "Auto",
+            "simulatorBin": "",
+            "temperature": 27.0,
+            "tempUnit": "C",
+            "includePaths": [],
+            "modelLibraries": [],
+            "icSet": {},
+            "nodeset": {},
+            "options": {"reltol": "1e-4", "abstol": "1e-12", "vntol": "1e-6"},
+            "pvt": {"corners": ["TT"], "temps": [27.0]},
+            "variables": [],
+            "sweeps": [],
+            "analyses": [
+                {
+                    "type": "tran",
+                    "enabled": True,
+                    "params": {"tstep": "1n", "tstop": "100n", "tstart": "0", "uic": False},
+                }
+            ],
+            "outputs": [],
+        },
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Built-In Pure-NumPy Modified Nodal Analysis (MNA) SPICE Engine
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _SpiceElem:
+    kind: str
+    name: str
+    nodes: list[str]
+    value: float = 0.0
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+class BuiltinSpiceEngine:
+    """Self-contained MNA circuit solver for portable out-of-the-box simulation.
+
+    Supports R, C, L, V (DC / AC / PULSE / SIN), I, E (VCVS), G (VCCS),
+    D (Shockley diode), M (Level-1 NMOS/PMOS), ``.PARAM``, and ``.SUBCKT``
+    expansion across DC OP, DC Sweep, AC Small-Signal, and Transient analyses.
+    """
+
+    def __init__(self, netlistText: str, extraParams: dict[str, float] | None = None):
+        self.params: dict[str, float] = {
+            k.lower(): float(v) for k, v in (extraParams or {}).items()
+        }
+        self.models: dict[str, tuple[str, dict[str, float]]] = {}
+        self.icMap: dict[str, float] = {}
+        self.elements = self._parseNetlist(netlistText)
+
+    def _parseNetlist(self, text: str) -> list[_SpiceElem]:
+        # Join '+' continuation lines
+        logicalLines: list[str] = []
+        for raw in text.splitlines():
+            s = raw.strip()
+            if not s or s.startswith("*") or s.startswith("//"):
+                continue
+            if ";" in s:
+                s = s.split(";", 1)[0].strip()
+            if s.startswith("+") and logicalLines:
+                logicalLines[-1] += " " + s[1:].strip()
+            else:
+                logicalLines.append(s)
+
+        subckts: dict[str, tuple[list[str], list[str]]] = {}
+        topLines: list[str] = []
+        curSub: tuple[str, list[str], list[str]] | None = None
+
+        for ln in logicalLines:
+            low = ln.lower()
+            if low.startswith(".subckt "):
+                toks = ln.split()
+                sname = toks[1].lower()
+                ports = [t for t in toks[2:] if "=" not in t]
+                curSub = (sname, ports, [])
+                continue
+            if low.startswith(".ends"):
+                if curSub is not None:
+                    subckts[curSub[0]] = (curSub[1], curSub[2])
+                    curSub = None
+                continue
+            if curSub is not None:
+                curSub[2].append(ln)
+            else:
+                topLines.append(ln)
+
+        # First pass: .param, .model, .ic, .nodeset
+        bodyLines: list[str] = []
+        for ln in topLines:
+            low = ln.lower()
+            if low.startswith(".param"):
+                for m in re.finditer(r"(\w+)\s*=\s*([^\s]+)", ln[6:]):
+                    self.params[m.group(1).lower()] = parseSpiceValue(
+                        m.group(2), self.params
+                    )
+            elif low.startswith(".model"):
+                m = re.match(r"^\.model\s+(\S+)\s+(\w+)\s*\(?(.*?)\)?$", ln, re.I)
+                if m:
+                    mname = m.group(1).lower()
+                    mtype = m.group(2).lower()
+                    mparams: dict[str, float] = {}
+                    for pm in re.finditer(r"(\w+)\s*=\s*([^\s,)]+)", m.group(3)):
+                        mparams[pm.group(1).lower()] = parseSpiceValue(
+                            pm.group(2), self.params
+                        )
+                    self.models[mname] = (mtype, mparams)
+            elif low.startswith((".ic", ".nodeset")):
+                for m in re.finditer(r"v\(\s*([^)]+)\s*\)\s*=\s*([^\s]+)", ln, re.I):
+                    self.icMap[m.group(1).strip()] = parseSpiceValue(
+                        m.group(2), self.params
+                    )
+            elif low.startswith("."):
+                continue
+            else:
+                bodyLines.append(ln)
+
+        return self._expandElements(bodyLines, subckts, prefix="", nodeMap={}, depth=0)
+
+    def _expandElements(self, lines: list[str], subckts: dict, prefix: str,
+                        nodeMap: dict[str, str], depth: int) -> list[_SpiceElem]:
+        if depth > 8:
+            return []
+        out: list[_SpiceElem] = []
+
+        def mapNode(n: str) -> str:
+            if n in ("0", "gnd", "gnd!", "GND"):
+                return "0"
+            if n in nodeMap:
+                return nodeMap[n]
+            if n.endswith("!"):
+                return n
+            return f"{prefix}{n}" if prefix else n
+
+        for ln in lines:
+            toks = ln.split()
+            if len(toks) < 3:
+                continue
+            head = toks[0]
+            lead = head[0].upper()
+            ename = f"{prefix}{head}"
+
+            if lead == "X" and subckts:
+                # Find subckt name (last non-kv token)
+                nonKv = [t for t in toks[1:] if "=" not in t]
+                if len(nonKv) >= 2:
+                    subName = nonKv[-1].lower()
+                    extNodes = [mapNode(t) for t in nonKv[:-1]]
+                    if subName in subckts:
+                        ports, subBody = subckts[subName]
+                        subMap = {
+                            ports[i]: extNodes[i]
+                            for i in range(min(len(ports), len(extNodes)))
+                        }
+                        out.extend(
+                            self._expandElements(
+                                subBody, subckts, f"{ename}.", subMap, depth + 1
+                            )
+                        )
+                        continue
+
+            if lead in ("R", "C", "L"):
+                n1, n2 = mapNode(toks[1]), mapNode(toks[2])
+                valTok = next(
+                    (t.split("=", 1)[1] for t in toks[3:] if t.lower().startswith((lead.lower() + "=", "val="))),
+                    toks[3] if len(toks) > 3 and "=" not in toks[3] else "1k",
+                )
+                val = parseSpiceValue(valTok, self.params)
+                out.append(_SpiceElem(lead, ename, [n1, n2], val))
+            elif lead in ("V", "I"):
+                n1, n2 = mapNode(toks[1]), mapNode(toks[2])
+                rest = " ".join(toks[3:])
+                extra = self._parseSourceSpec(rest)
+                out.append(_SpiceElem(lead, ename, [n1, n2], extra["dc"], extra))
+            elif lead in ("E", "G") and len(toks) >= 6:
+                nodes = [mapNode(toks[k]) for k in range(1, 5)]
+                gain = parseSpiceValue(toks[5], self.params)
+                out.append(_SpiceElem(lead, ename, nodes, gain))
+            elif lead == "D" and len(toks) >= 4:
+                n1, n2 = mapNode(toks[1]), mapNode(toks[2])
+                mname = toks[3].lower()
+                _, mp = self.models.get(mname, ("d", {}))
+                out.append(_SpiceElem("D", ename, [n1, n2], 1.0, dict(mp)))
+            elif lead == "M" and len(toks) >= 6:
+                nodes = [mapNode(toks[k]) for k in range(1, 5)]
+                mname = toks[5].lower()
+                mtype, mp = self.models.get(
+                    mname,
+                    ("pmos" if "p" in mname else "nmos", {}),
+                )
+                kv: dict[str, Any] = dict(mp)
+                kv["type"] = "pmos" if mtype.startswith("p") else "nmos"
+                for tok in toks[6:]:
+                    if "=" in tok:
+                        k, v = tok.split("=", 1)
+                        kv[k.lower()] = parseSpiceValue(v, self.params)
+                out.append(_SpiceElem("M", ename, nodes, 0.0, kv))
+        return out
+
+    def _parseSourceSpec(self, spec: str) -> dict[str, Any]:
+        info: dict[str, Any] = {"dc": 0.0, "ac_mag": 0.0, "ac_phase": 0.0, "wave": None}
+        mAc = re.search(
+            r"\bac\s+([+-]?\S+)(?:\s+([+-]?\S+))?", spec, flags=re.IGNORECASE
+        )
+        if mAc:
+            info["ac_mag"] = parseSpiceValue(mAc.group(1), self.params)
+            if mAc.group(2) and not mAc.group(2).lower().startswith(("sin", "pulse", "dc")):
+                try:
+                    info["ac_phase"] = parseSpiceValue(mAc.group(2), self.params)
+                except Exception:
+                    pass
+
+        mPulse = re.search(r"pulse\s*\(([^)]+)\)", spec, flags=re.IGNORECASE)
+        mSin = re.search(r"sin\s*\(([^)]+)\)", spec, flags=re.IGNORECASE)
+        if mPulse:
+            vals = [
+                parseSpiceValue(x, self.params)
+                for x in re.split(r"[,\s]+", mPulse.group(1).strip())
+                if x
+            ]
+            while len(vals) < 7:
+                vals.append(0.0)
+            info["wave"] = ("pulse", vals[:7])
+            info["dc"] = vals[0]
+        elif mSin:
+            vals = [
+                parseSpiceValue(x, self.params)
+                for x in re.split(r"[,\s]+", mSin.group(1).strip())
+                if x
+            ]
+            while len(vals) < 3:
+                vals.append(0.0)
+            info["wave"] = ("sin", vals)
+            info["dc"] = vals[0]
+
+        mDc = re.search(r"\bdc\s+([+-]?[0-9.eE+-]+[A-Za-z]*)", spec, flags=re.IGNORECASE)
+        if mDc:
+            info["dc"] = parseSpiceValue(mDc.group(1), self.params)
+        elif info["wave"] is None:
+            stripped = re.sub(r"\bac\b.*", "", spec, flags=re.IGNORECASE).strip()
+            if stripped:
+                firstTok = stripped.split()[0]
+                try:
+                    info["dc"] = parseSpiceValue(firstTok, self.params)
+                except Exception:
+                    pass
+        return info
+
+    @staticmethod
+    def _evalWave(elem: _SpiceElem, t: float, overrideDc: float | None = None) -> float:
+        if overrideDc is not None:
+            return overrideDc
+        wv = elem.extra.get("wave")
+        if wv is None:
+            return elem.value
+        kind, vals = wv
+        if kind == "sin":
+            vo, va, freq = vals[0], vals[1], vals[2]
+            td = vals[3] if len(vals) > 3 else 0.0
+            if t <= td:
+                return vo
+            return vo + va * math.sin(2.0 * math.pi * freq * (t - td))
+        if kind == "pulse":
+            v1, v2, td, tr, tf, pw, per = vals
+            if t < td:
+                return v1
+            tau = t - td
+            if per > 0:
+                tau = math.fmod(tau, per)
+            tr = max(tr, 1e-15)
+            tf = max(tf, 1e-15)
+            if tau < tr:
+                return v1 + (v2 - v1) * (tau / tr)
+            if tau < tr + pw:
+                return v2
+            if tau < tr + pw + tf:
+                return v2 + (v1 - v2) * ((tau - tr - pw) / tf)
+            return v1
+        return elem.value
+
+    def _topology(self) -> tuple[list[str], dict[str, int], list[_SpiceElem]]:
+        nodeSet: set[str] = set()
+        vbranches: list[_SpiceElem] = []
+        for el in self.elements:
+            for nd in el.nodes:
+                if nd != "0":
+                    nodeSet.add(nd)
+            if el.kind in ("V", "E", "L"):
+                vbranches.append(el)
+        nodes = sorted(nodeSet)
+        nodeIdx = {n: i for i, n in enumerate(nodes)}
+        return nodes, nodeIdx, vbranches
+
+    def _stampNonlinear(self, G: np.ndarray, rhs: np.ndarray, xVec: np.ndarray,
+                        nodeIdx: dict[str, int], tempK: float = 300.15) -> None:
+        vt = 8.617333262e-5 * max(tempK, 1.0)
+
+        def vAt(nd: str) -> float:
+            return 0.0 if nd == "0" else float(xVec[nodeIdx[nd]])
+
+        def addG(nA: str, nB: str, g: float) -> None:
+            if nA != "0":
+                iA = nodeIdx[nA]
+                G[iA, iA] += g
+                if nB != "0":
+                    G[iA, nodeIdx[nB]] -= g
+            if nB != "0":
+                iB = nodeIdx[nB]
+                G[iB, iB] += g
+                if nA != "0":
+                    G[iB, nodeIdx[nA]] -= g
+
+        def addI(nPos: str, nNeg: str, cur: float) -> None:
+            # Current flowing from nPos -> nNeg
+            if nPos != "0":
+                rhs[nodeIdx[nPos]] -= cur
+            if nNeg != "0":
+                rhs[nodeIdx[nNeg]] += cur
+
+        for el in self.elements:
+            if el.kind == "D":
+                nA, nK = el.nodes
+                vd = max(-5.0, min(0.95, vAt(nA) - vAt(nK)))
+                isSat = float(el.extra.get("is", 1e-14))
+                nIdeality = max(0.5, float(el.extra.get("n", 1.0)))
+                nvt = nIdeality * vt
+                expTerm = math.exp(vd / nvt)
+                idCur = isSat * (expTerm - 1.0)
+                gd = max(1e-12, isSat * expTerm / nvt)
+                ieq = idCur - gd * vd
+                addG(nA, nK, gd)
+                addI(nA, nK, ieq)
+            elif el.kind == "M":
+                nD, nG, nS, _nB = el.nodes
+                isPmos = el.extra.get("type") == "pmos"
+                w = float(el.extra.get("w", 2e-6))
+                length = max(1e-9, float(el.extra.get("l", 180e-9)))
+                mMult = float(el.extra.get("m", el.extra.get("nf", 1.0)))
+                kp = float(el.extra.get("kp", 90e-6 if isPmos else 220e-6))
+                vtoDefault = -0.42 if isPmos else 0.42
+                vto = float(el.extra.get("vto", el.extra.get("vth0", vtoDefault)))
+                lam = float(el.extra.get("lambda", 0.05))
+                beta = kp * (w / length) * max(1.0, mMult)
+
+                vd = vAt(nD)
+                vg = vAt(nG)
+                vs = vAt(nS)
+                if not isPmos:
+                    swapped = vd < vs
+                    dNode, sNode = (nS, nD) if swapped else (nD, nS)
+                    vgs = vg - (vd if swapped else vs)
+                    vds = abs(vd - vs)
+                    vov = vgs - abs(vto)
+                    if vov <= 0.0:
+                        idCur, gm, gds = 0.0, 0.0, 1e-12
+                    elif vds < vov:
+                        idCur = beta * (vov * vds - 0.5 * vds * vds) * (1.0 + lam * vds)
+                        gm = beta * vds * (1.0 + lam * vds)
+                        gds = max(1e-12, beta * (vov - vds) + beta * lam * (vov * vds - 0.5 * vds * vds))
+                    else:
+                        idCur = 0.5 * beta * vov * vov * (1.0 + lam * vds)
+                        gm = beta * vov * (1.0 + lam * vds)
+                        gds = max(1e-12, 0.5 * beta * vov * vov * lam)
+                    ieq = idCur - gm * vgs - gds * vds
+                    addG(dNode, sNode, gds)
+                    # VCCS gm * (V(nG) - V(sNode)) from dNode -> sNode
+                    if dNode != "0":
+                        if nG != "0":
+                            G[nodeIdx[dNode], nodeIdx[nG]] += gm
+                        if sNode != "0":
+                            G[nodeIdx[dNode], nodeIdx[sNode]] -= gm
+                    if sNode != "0":
+                        if nG != "0":
+                            G[nodeIdx[sNode], nodeIdx[nG]] -= gm
+                        if sNode != "0":
+                            G[nodeIdx[sNode], nodeIdx[sNode]] += gm
+                    addI(dNode, sNode, ieq)
+                else:
+                    swapped = vs < vd
+                    sNode, dNode = (nD, nS) if swapped else (nS, nD)
+                    vsg = (vd if swapped else vs) - vg
+                    vsd = abs(vs - vd)
+                    vov = vsg - abs(vto)
+                    if vov <= 0.0:
+                        idCur, gm, gds = 0.0, 0.0, 1e-12
+                    elif vsd < vov:
+                        idCur = beta * (vov * vsd - 0.5 * vsd * vsd) * (1.0 + lam * vsd)
+                        gm = beta * vsd * (1.0 + lam * vsd)
+                        gds = max(1e-12, beta * (vov - vsd))
+                    else:
+                        idCur = 0.5 * beta * vov * vov * (1.0 + lam * vsd)
+                        gm = beta * vov * (1.0 + lam * vsd)
+                        gds = max(1e-12, 0.5 * beta * vov * vov * lam)
+                    ieq = idCur - gm * vsg - gds * vsd
+                    addG(sNode, dNode, gds)
+                    if sNode != "0":
+                        G[nodeIdx[sNode], nodeIdx[sNode]] += gm
+                        if nG != "0":
+                            G[nodeIdx[sNode], nodeIdx[nG]] -= gm
+                    if dNode != "0":
+                        G[nodeIdx[dNode], nodeIdx[sNode]] -= gm
+                        if nG != "0":
+                            G[nodeIdx[dNode], nodeIdx[nG]] += gm
+                    addI(sNode, dNode, ieq)
+
+    def solveDcPoint(self, t: float = 0.0,
+                     sourceOverrides: dict[str, float] | None = None,
+                     tempC: float = 27.0) -> tuple[list[str], list[_SpiceElem], np.ndarray]:
+        nodes, nodeIdx, vbranches = self._topology()
+        nN = len(nodes)
+        nB = len(vbranches)
+        dim = nN + nB
+        if dim == 0:
+            return nodes, vbranches, np.zeros(0)
+
+        xVec = np.zeros(dim, dtype=float)
+        for nd, icVal in self.icMap.items():
+            if nd in nodeIdx:
+                xVec[nodeIdx[nd]] = icVal
+
+        overrides = {k.lower(): v for k, v in (sourceOverrides or {}).items()}
+        tempK = tempC + 273.15
+
+        for _it in range(60):
+            G = np.zeros((dim, dim), dtype=float)
+            rhs = np.zeros(dim, dtype=float)
+            for i in range(nN):
+                G[i, i] += 1e-12  # Gmin stabilization
+
+            for el in self.elements:
+                if el.kind == "R":
+                    g = 1.0 / max(1e-6, abs(el.value))
+                    n1, n2 = el.nodes
+                    if n1 != "0":
+                        G[nodeIdx[n1], nodeIdx[n1]] += g
+                        if n2 != "0":
+                            G[nodeIdx[n1], nodeIdx[n2]] -= g
+                    if n2 != "0":
+                        G[nodeIdx[n2], nodeIdx[n2]] += g
+                        if n1 != "0":
+                            G[nodeIdx[n2], nodeIdx[n1]] -= g
+                elif el.kind == "I":
+                    ov = overrides.get(el.name.lower())
+                    cur = self._evalWave(el, t, ov)
+                    n1, n2 = el.nodes
+                    if n1 != "0":
+                        rhs[nodeIdx[n1]] -= cur
+                    if n2 != "0":
+                        rhs[nodeIdx[n2]] += cur
+                elif el.kind == "G":
+                    npOut, nmOut, npCtrl, nmCtrl = el.nodes
+                    gm = el.value
+                    if npOut != "0":
+                        if npCtrl != "0":
+                            G[nodeIdx[npOut], nodeIdx[npCtrl]] += gm
+                        if nmCtrl != "0":
+                            G[nodeIdx[npOut], nodeIdx[nmCtrl]] -= gm
+                    if nmOut != "0":
+                        if npCtrl != "0":
+                            G[nodeIdx[nmOut], nodeIdx[npCtrl]] -= gm
+                        if nmCtrl != "0":
+                            G[nodeIdx[nmOut], nodeIdx[nmCtrl]] += gm
+
+            for bIdx, br in enumerate(vbranches):
+                row = nN + bIdx
+                n1, n2 = br.nodes[0], br.nodes[1]
+                if n1 != "0":
+                    G[nodeIdx[n1], row] += 1.0
+                    G[row, nodeIdx[n1]] += 1.0
+                if n2 != "0":
+                    G[nodeIdx[n2], row] -= 1.0
+                    G[row, nodeIdx[n2]] -= 1.0
+                if br.kind == "V":
+                    ov = overrides.get(br.name.lower())
+                    rhs[row] = self._evalWave(br, t, ov)
+                elif br.kind == "L":
+                    # DC inductor is a low-resistance short
+                    G[row, row] -= 1e-6
+                elif br.kind == "E":
+                    npCtrl, nmCtrl = br.nodes[2], br.nodes[3]
+                    if npCtrl != "0":
+                        G[row, nodeIdx[npCtrl]] -= br.value
+                    if nmCtrl != "0":
+                        G[row, nodeIdx[nmCtrl]] += br.value
+
+            self._stampNonlinear(G, rhs, xVec, nodeIdx, tempK=tempK)
+            try:
+                xNext = np.linalg.solve(G, rhs)
+            except np.linalg.LinAlgError:
+                xNext, *_ = np.linalg.lstsq(G, rhs, rcond=None)
+            if np.max(np.abs(xNext - xVec)) < 1e-8:
+                xVec = xNext
+                break
+            xVec = 0.35 * xVec + 0.65 * xNext
+
+        return nodes, vbranches, xVec
+
+    def runTransient(self, tstep: float, tstop: float,
+                     tempC: float = 27.0, uic: bool = False) -> revplot.SimulationDataset:
+        nodes, vbranches, x0 = self.solveDcPoint(t=0.0, tempC=tempC)
+        nodeIdx = {n: i for i, n in enumerate(nodes)}
+        nN = len(nodes)
+        nB = len(vbranches)
+        dim = nN + nB
+        if uic:
+            x0 = np.zeros(dim, dtype=float)
+            for nd, icVal in self.icMap.items():
+                if nd in nodeIdx:
+                    x0[nodeIdx[nd]] = icVal
+
+        dt = max(min(tstep, tstop / 40.0), tstop / 4000.0)
+        times = np.arange(0.0, tstop + 0.5 * dt, dt)
+        hist = np.zeros((len(times), dim), dtype=float)
+        if dim > 0:
+            hist[0] = x0
+
+        xPrev = x0.copy()
+        tempK = tempC + 273.15
+        brMap = {id(br): (nN + idx) for idx, br in enumerate(vbranches)}
+
+        for stepIdx in range(1, len(times)):
+            tNow = float(times[stepIdx])
+            xGuess = xPrev.copy()
+            for _it in range(25):
+                G = np.zeros((dim, dim), dtype=float)
+                rhs = np.zeros(dim, dtype=float)
+                for i in range(nN):
+                    G[i, i] += 1e-12
+
+                for el in self.elements:
+                    if el.kind == "R":
+                        g = 1.0 / max(1e-6, abs(el.value))
+                        n1, n2 = el.nodes
+                        if n1 != "0":
+                            G[nodeIdx[n1], nodeIdx[n1]] += g
+                            if n2 != "0":
+                                G[nodeIdx[n1], nodeIdx[n2]] -= g
+                        if n2 != "0":
+                            G[nodeIdx[n2], nodeIdx[n2]] += g
+                            if n1 != "0":
+                                G[nodeIdx[n2], nodeIdx[n1]] -= g
+                    elif el.kind == "C":
+                        gc = max(0.0, el.value) / dt
+                        n1, n2 = el.nodes
+                        v1Prev = 0.0 if n1 == "0" else xPrev[nodeIdx[n1]]
+                        v2Prev = 0.0 if n2 == "0" else xPrev[nodeIdx[n2]]
+                        ieq = gc * (v1Prev - v2Prev)
+                        if n1 != "0":
+                            G[nodeIdx[n1], nodeIdx[n1]] += gc
+                            rhs[nodeIdx[n1]] += ieq
+                            if n2 != "0":
+                                G[nodeIdx[n1], nodeIdx[n2]] -= gc
+                        if n2 != "0":
+                            G[nodeIdx[n2], nodeIdx[n2]] += gc
+                            rhs[nodeIdx[n2]] -= ieq
+                            if n1 != "0":
+                                G[nodeIdx[n2], nodeIdx[n1]] -= gc
+                    elif el.kind == "I":
+                        cur = self._evalWave(el, tNow)
+                        n1, n2 = el.nodes
+                        if n1 != "0":
+                            rhs[nodeIdx[n1]] -= cur
+                        if n2 != "0":
+                            rhs[nodeIdx[n2]] += cur
+                    elif el.kind == "G":
+                        npOut, nmOut, npCtrl, nmCtrl = el.nodes
+                        gm = el.value
+                        if npOut != "0":
+                            if npCtrl != "0":
+                                G[nodeIdx[npOut], nodeIdx[npCtrl]] += gm
+                            if nmCtrl != "0":
+                                G[nodeIdx[npOut], nodeIdx[nmCtrl]] -= gm
+                        if nmOut != "0":
+                            if npCtrl != "0":
+                                G[nodeIdx[nmOut], nodeIdx[npCtrl]] -= gm
+                            if nmCtrl != "0":
+                                G[nodeIdx[nmOut], nodeIdx[nmCtrl]] += gm
+
+                for br in vbranches:
+                    row = brMap[id(br)]
+                    n1, n2 = br.nodes[0], br.nodes[1]
+                    if n1 != "0":
+                        G[nodeIdx[n1], row] += 1.0
+                        G[row, nodeIdx[n1]] += 1.0
+                    if n2 != "0":
+                        G[nodeIdx[n2], row] -= 1.0
+                        G[row, nodeIdx[n2]] -= 1.0
+                    if br.kind == "V":
+                        rhs[row] = self._evalWave(br, tNow)
+                    elif br.kind == "L":
+                        rEq = max(1e-15, br.value) / dt
+                        G[row, row] -= rEq
+                        rhs[row] -= rEq * xPrev[row]
+                    elif br.kind == "E":
+                        npCtrl, nmCtrl = br.nodes[2], br.nodes[3]
+                        if npCtrl != "0":
+                            G[row, nodeIdx[npCtrl]] -= br.value
+                        if nmCtrl != "0":
+                            G[row, nodeIdx[nmCtrl]] += br.value
+
+                self._stampNonlinear(G, rhs, xGuess, nodeIdx, tempK=tempK)
+                try:
+                    xNext = np.linalg.solve(G, rhs)
+                except np.linalg.LinAlgError:
+                    xNext, *_ = np.linalg.lstsq(G, rhs, rcond=None)
+                if np.max(np.abs(xNext - xGuess)) < 1e-7:
+                    xGuess = xNext
+                    break
+                xGuess = xNext
+
+            hist[stepIdx] = xGuess
+            xPrev = xGuess
+
+        vectors: dict[str, np.ndarray] = {"time": times}
+        dcVoltages: dict[str, float] = {}
+        dcCurrents: dict[str, float] = {}
+        for idx, nd in enumerate(nodes):
+            vectors[f"V({nd})"] = hist[:, idx]
+            dcVoltages[nd] = float(x0[idx])
+        for bIdx, br in enumerate(vbranches):
+            vectors[f"I({br.name})"] = hist[:, nN + bIdx]
+            dcCurrents[f"I({br.name})"] = float(x0[nN + bIdx])
+
+        return revplot.SimulationDataset(
+            title="Transient Simulation",
+            plotName="Transient Analysis",
+            isComplex=False,
+            runs=[revplot.SweepRun(indepName="time", indepUnit="s", vectors=vectors)],
+            dcOpVoltages=dcVoltages,
+            dcOpCurrents=dcCurrents,
+        )
+
+    def runAc(self, sweepType: str, pts: int, fstart: float,
+              fstop: float, tempC: float = 27.0) -> revplot.SimulationDataset:
+        nodes, vbranches, xDc = self.solveDcPoint(t=0.0, tempC=tempC)
+        nodeIdx = {n: i for i, n in enumerate(nodes)}
+        nN = len(nodes)
+        nB = len(vbranches)
+        dim = nN + nB
+
+        st = sweepType.lower()
+        if st.startswith("dec"):
+            decades = max(0.1, math.log10(max(fstop, fstart * 1.01) / max(fstart, 1e-3)))
+            totalPts = max(8, int(round(pts * decades)) + 1)
+            freqs = np.logspace(math.log10(max(fstart, 1e-3)), math.log10(max(fstop, 1.0)), totalPts)
+        elif st.startswith("oct"):
+            octaves = max(0.1, math.log2(max(fstop, fstart * 1.01) / max(fstart, 1e-3)))
+            totalPts = max(8, int(round(pts * octaves)) + 1)
+            freqs = np.logspace(math.log10(max(fstart, 1e-3)), math.log10(max(fstop, 1.0)), totalPts)
+        else:
+            freqs = np.linspace(fstart, fstop, max(4, int(pts)))
+
+        # Build DC linearized Jacobian G0
+        G0 = np.zeros((dim, dim), dtype=float)
+        dummyRhs = np.zeros(dim, dtype=float)
+        for i in range(nN):
+            G0[i, i] += 1e-12
+        for el in self.elements:
+            if el.kind == "R":
+                g = 1.0 / max(1e-6, abs(el.value))
+                n1, n2 = el.nodes
+                if n1 != "0":
+                    G0[nodeIdx[n1], nodeIdx[n1]] += g
+                    if n2 != "0":
+                        G0[nodeIdx[n1], nodeIdx[n2]] -= g
+                if n2 != "0":
+                    G0[nodeIdx[n2], nodeIdx[n2]] += g
+                    if n1 != "0":
+                        G0[nodeIdx[n2], nodeIdx[n1]] -= g
+            elif el.kind == "G":
+                npOut, nmOut, npCtrl, nmCtrl = el.nodes
+                gm = el.value
+                if npOut != "0":
+                    if npCtrl != "0":
+                        G0[nodeIdx[npOut], nodeIdx[npCtrl]] += gm
+                    if nmCtrl != "0":
+                        G0[nodeIdx[npOut], nodeIdx[nmCtrl]] -= gm
+                if nmOut != "0":
+                    if npCtrl != "0":
+                        G0[nodeIdx[nmOut], nodeIdx[npCtrl]] -= gm
+                    if nmCtrl != "0":
+                        G0[nodeIdx[nmOut], nodeIdx[nmCtrl]] += gm
+        if dim > 0:
+            self._stampNonlinear(G0, dummyRhs, xDc, nodeIdx, tempK=tempC + 273.15)
+
+        acRhs = np.zeros(dim, dtype=complex)
+        for el in self.elements:
+            if el.kind == "I" and el.extra.get("ac_mag", 0.0) != 0.0:
+                ph = math.radians(float(el.extra.get("ac_phase", 0.0)))
+                cur = float(el.extra["ac_mag"]) * np.exp(1j * ph)
+                n1, n2 = el.nodes
+                if n1 != "0":
+                    acRhs[nodeIdx[n1]] -= cur
+                if n2 != "0":
+                    acRhs[nodeIdx[n2]] += cur
+
+        for bIdx, br in enumerate(vbranches):
+            row = nN + bIdx
+            n1, n2 = br.nodes[0], br.nodes[1]
+            if n1 != "0":
+                G0[nodeIdx[n1], row] += 1.0
+                G0[row, nodeIdx[n1]] += 1.0
+            if n2 != "0":
+                G0[nodeIdx[n2], row] -= 1.0
+                G0[row, nodeIdx[n2]] -= 1.0
+            if br.kind == "V":
+                ph = math.radians(float(br.extra.get("ac_phase", 0.0)))
+                acRhs[row] = float(br.extra.get("ac_mag", 0.0)) * np.exp(1j * ph)
+            elif br.kind == "E":
+                npCtrl, nmCtrl = br.nodes[2], br.nodes[3]
+                if npCtrl != "0":
+                    G0[row, nodeIdx[npCtrl]] -= br.value
+                if nmCtrl != "0":
+                    G0[row, nodeIdx[nmCtrl]] += br.value
+
+        Cmat = np.zeros((dim, dim), dtype=float)
+        for el in self.elements:
+            if el.kind == "C":
+                cVal = max(0.0, el.value)
+                n1, n2 = el.nodes
+                if n1 != "0":
+                    Cmat[nodeIdx[n1], nodeIdx[n1]] += cVal
+                    if n2 != "0":
+                        Cmat[nodeIdx[n1], nodeIdx[n2]] -= cVal
+                if n2 != "0":
+                    Cmat[nodeIdx[n2], nodeIdx[n2]] += cVal
+                    if n1 != "0":
+                        Cmat[nodeIdx[n2], nodeIdx[n1]] -= cVal
+        for bIdx, br in enumerate(vbranches):
+            if br.kind == "L":
+                Cmat[nN + bIdx, nN + bIdx] -= max(0.0, br.value)
+
+        resp = np.zeros((len(freqs), dim), dtype=complex)
+        if dim > 0:
+            for fIdx, fHz in enumerate(freqs):
+                Y = G0.astype(complex) + (1j * 2.0 * math.pi * float(fHz)) * Cmat
+                try:
+                    resp[fIdx] = np.linalg.solve(Y, acRhs)
+                except np.linalg.LinAlgError:
+                    resp[fIdx], *_ = np.linalg.lstsq(Y, acRhs, rcond=None)
+
+        vectors: dict[str, np.ndarray] = {"frequency": freqs}
+        dcVoltages = {nd: float(xDc[i]) for i, nd in enumerate(nodes)}
+        for idx, nd in enumerate(nodes):
+            vectors[f"V({nd})"] = resp[:, idx]
+        for bIdx, br in enumerate(vbranches):
+            vectors[f"I({br.name})"] = resp[:, nN + bIdx]
+
+        return revplot.SimulationDataset(
+            title="AC Frequency Response",
+            plotName="AC Analysis",
+            isComplex=True,
+            runs=[revplot.SweepRun(indepName="frequency", indepUnit="Hz", vectors=vectors)],
+            dcOpVoltages=dcVoltages,
+        )
+
+    def runDcSweep(self, srcName: str, start: float, stop: float,
+                   step: float, tempC: float = 27.0) -> revplot.SimulationDataset:
+        pts = parseSweepSpec(f"{start}:{stop}:{step}", self.params)
+        if not pts:
+            pts = [0.0]
+        nodes, vbranches, xOp = self.solveDcPoint(t=0.0, tempC=tempC)
+        nN = len(nodes)
+        dim = len(xOp)
+        hist = np.zeros((len(pts), dim), dtype=float)
+        for idx, val in enumerate(pts):
+            if srcName.lower() in self.params:
+                self.params[srcName.lower()] = val
+            _, _, xSol = self.solveDcPoint(
+                t=0.0, sourceOverrides={srcName: val}, tempC=tempC
+            )
+            if len(xSol) == dim:
+                hist[idx] = xSol
+
+        indep = srcName or "sweep"
+        vectors: dict[str, np.ndarray] = {indep: np.asarray(pts, dtype=float)}
+        dcVoltages = {nd: float(xOp[i]) for i, nd in enumerate(nodes)}
+        for i, nd in enumerate(nodes):
+            vectors[f"V({nd})"] = hist[:, i]
+        for bIdx, br in enumerate(vbranches):
+            vectors[f"I({br.name})"] = hist[:, nN + bIdx]
+
+        return revplot.SimulationDataset(
+            title=f"DC Sweep ({indep})",
+            plotName="DC Transfer Characteristic",
+            isComplex=False,
+            runs=[revplot.SweepRun(indepName=indep, indepUnit="V", vectors=vectors)],
+            dcOpVoltages=dcVoltages,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Analysis Configuration Dialog
+# ---------------------------------------------------------------------------
+
+
+class _AnalysisDialog(QDialog):
+    """Dialog for adding or editing a DC, AC, Transient, Noise, or HB analysis."""
+
+    def __init__(self, initial: dict | None = None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Configure Analysis — RevoEDA")
+        self.resize(420, 290)
+        data = initial or {
+            "type": "tran",
+            "enabled": True,
+            "params": {"tstep": "1n", "tstop": "100n", "tstart": "0", "uic": False},
+        }
+
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+
+        self.typeCombo = QComboBox()
+        self.typeCombo.addItems(["tran", "ac", "dc", "op", "noise", "hb"])
+        self.typeCombo.setCurrentText(str(data.get("type", "tran")))
+        form.addRow("Analysis Type:", self.typeCombo)
+
+        self.enabledCheck = QCheckBox("Enabled")
+        self.enabledCheck.setChecked(bool(data.get("enabled", True)))
+        form.addRow("", self.enabledCheck)
+
+        p = data.get("params", {}) or {}
+        self.field1 = QLineEdit(str(p.get("tstep", p.get("sweepType", p.get("source", "1n")))))
+        self.field2 = QLineEdit(str(p.get("tstop", p.get("points", p.get("start", "100n")))))
+        self.field3 = QLineEdit(str(p.get("tstart", p.get("fstart", p.get("stop", "0")))))
+        self.field4 = QLineEdit(str(p.get("fstop", p.get("step", p.get("harmonics", "1G")))))
+        self.uicCheck = QCheckBox("Use Initial Conditions (UIC)")
+        self.uicCheck.setChecked(bool(p.get("uic", False)))
+
+        self.lbl1 = QLabel()
+        self.lbl2 = QLabel()
+        self.lbl3 = QLabel()
+        self.lbl4 = QLabel()
+        form.addRow(self.lbl1, self.field1)
+        form.addRow(self.lbl2, self.field2)
+        form.addRow(self.lbl3, self.field3)
+        form.addRow(self.lbl4, self.field4)
+        form.addRow("", self.uicCheck)
+        layout.addLayout(form)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+        self.typeCombo.currentTextChanged.connect(self._syncFieldLabels)
+        self._syncFieldLabels(self.typeCombo.currentText(), initParams=p)
+
+    def _syncFieldLabels(self, kind: str, initParams: dict | None = None) -> None:
+        p = initParams or {}
+        self.field1.setVisible(kind != "op")
+        self.field2.setVisible(kind not in ("op",))
+        self.field3.setVisible(kind in ("tran", "ac", "dc", "noise"))
+        self.field4.setVisible(kind in ("ac", "dc", "noise"))
+        self.uicCheck.setVisible(kind == "tran")
+        self.lbl1.setVisible(self.field1.isVisible())
+        self.lbl2.setVisible(self.field2.isVisible())
+        self.lbl3.setVisible(self.field3.isVisible())
+        self.lbl4.setVisible(self.field4.isVisible())
+
+        if kind == "tran":
+            self.lbl1.setText("Step (tstep):")
+            self.lbl2.setText("Stop Time (tstop):")
+            self.lbl3.setText("Start Save (tstart):")
+            if initParams is None:
+                self.field1.setText("1n")
+                self.field2.setText("100n")
+                self.field3.setText("0")
+        elif kind == "ac":
+            self.lbl1.setText("Sweep Type (DEC/LIN/OCT):")
+            self.lbl2.setText("Points per Decade/Sweep:")
+            self.lbl3.setText("Start Freq (Hz):")
+            self.lbl4.setText("Stop Freq (Hz):")
+            if initParams is None:
+                self.field1.setText("DEC")
+                self.field2.setText("20")
+                self.field3.setText("1k")
+                self.field4.setText("1G")
+            else:
+                self.field1.setText(str(p.get("sweepType", "DEC")))
+                self.field2.setText(str(p.get("points", "20")))
+                self.field3.setText(str(p.get("fstart", "1k")))
+                self.field4.setText(str(p.get("fstop", "1G")))
+        elif kind == "dc":
+            self.lbl1.setText("Source / Parameter:")
+            self.lbl2.setText("Start:")
+            self.lbl3.setText("Stop:")
+            self.lbl4.setText("Step:")
+            if initParams is None:
+                self.field1.setText("V1")
+                self.field2.setText("0")
+                self.field3.setText("1.8")
+                self.field4.setText("0.05")
+            else:
+                self.field1.setText(str(p.get("source", "V1")))
+                self.field2.setText(str(p.get("start", "0")))
+                self.field3.setText(str(p.get("stop", "1.8")))
+                self.field4.setText(str(p.get("step", "0.05")))
+        elif kind == "noise":
+            self.lbl1.setText("Output Node:")
+            self.lbl2.setText("Input Source:")
+            self.lbl3.setText("Start Freq (Hz):")
+            self.lbl4.setText("Stop Freq (Hz):")
+            if initParams is None:
+                self.field1.setText("out")
+                self.field2.setText("V1")
+                self.field3.setText("1k")
+                self.field4.setText("1G")
+        elif kind == "hb":
+            self.lbl1.setText("Fundamental Freq (Hz):")
+            self.lbl2.setText("Number of Harmonics:")
+            if initParams is None:
+                self.field1.setText("1G")
+                self.field2.setText("7")
+
+    def toAnalysisDict(self) -> dict:
+        kind = self.typeCombo.currentText()
+        if kind == "tran":
+            params = {
+                "tstep": self.field1.text().strip() or "1n",
+                "tstop": self.field2.text().strip() or "100n",
+                "tstart": self.field3.text().strip() or "0",
+                "uic": self.uicCheck.isChecked(),
+            }
+        elif kind == "ac":
+            params = {
+                "sweepType": self.field1.text().strip().upper() or "DEC",
+                "points": self.field2.text().strip() or "20",
+                "fstart": self.field3.text().strip() or "1k",
+                "fstop": self.field4.text().strip() or "1G",
+            }
+        elif kind == "dc":
+            params = {
+                "source": self.field1.text().strip() or "V1",
+                "start": self.field2.text().strip() or "0",
+                "stop": self.field3.text().strip() or "1.8",
+                "step": self.field4.text().strip() or "0.05",
+            }
+        elif kind == "noise":
+            params = {
+                "output": self.field1.text().strip() or "out",
+                "source": self.field2.text().strip() or "V1",
+                "fstart": self.field3.text().strip() or "1k",
+                "fstop": self.field4.text().strip() or "1G",
+            }
+        elif kind == "hb":
+            params = {
+                "fund": self.field1.text().strip() or "1G",
+                "harmonics": self.field2.text().strip() or "7",
+            }
+        else:
+            params = {}
+        return {"type": kind, "enabled": self.enabledCheck.isChecked(), "params": params}
+
+
+# ---------------------------------------------------------------------------
+# SimMainWindow — 2x2 Simulation & Analysis Environment
+# ---------------------------------------------------------------------------
+
+
+class SimMainWindow(QMainWindow):
+    """Main window for ``revbench`` simulation setup, netlisting, and runs."""
+
+    def __init__(self, viewItemTuple: ddef.viewItemTuple | None = None,
+                 schematicWindow=None, parent=None):
+        super().__init__(parent)
+        self.viewItemTuple = viewItemTuple
+        self.schematicWindow = schematicWindow
+        self.app = QApplication.instance()
+        self.appMainW = getattr(self.app, "appMainW", None)
+        self.benchPath: Path | None = (
+            viewItemTuple.viewItem.viewPath if viewItemTuple is not None else None
+        )
+        self.benchState: dict = defaultRevbenchData()[1]
+        self.lastNetlistPath: Path | None = None
+        self.lastLogText: str = ""
+        self.lastDataset: revplot.SimulationDataset | None = None
+        self.activeProcess: QProcess | None = None
+        self.plotWindow: revplot.WaveformPlotWindow | None = None
+        self._pluginActions: list[QAction] = []
+
+        self.resize(1040, 700)
+        self._createMenusAndToolbars()
+        self._buildCentralGrid()
+
+        if self.benchPath and self.benchPath.is_file():
+            self.loadBenchFromFile(self.benchPath)
+        elif schematicWindow is not None:
+            self.benchState["design"] = {
+                "lib": schematicWindow.libName,
+                "cell": schematicWindow.cellName,
+                "view": schematicWindow.viewItem.viewName,
+            }
+            self._refreshUiFromState()
+
+        pluginsObj = getattr(self.app, "pluginsObj", None)
+        if pluginsObj is not None and hasattr(pluginsObj, "applyPluginMenus"):
+            pluginsObj.applyPluginMenus(self)
+
+        self._updateTitle()
+
+    def _updateTitle(self) -> None:
+        des = self.benchState.get("design", {})
+        dut = f"{des.get('lib', '')}/{des.get('cell', '')}/{des.get('view', '')}".strip("/")
+        benchLabel = self.benchPath.stem if self.benchPath else "unsaved"
+        self.setWindowTitle(
+            f"RevoEDA — Simulation Environment [{benchLabel} -> {dut or 'no DUT'}]"
+        )
+
+    def _createMenusAndToolbars(self) -> None:
+        mb = self.menuBar()
+        mb.setNativeMenuBar(False)
+
+        # Session
+        sessionMenu = mb.addMenu("&Session")
+        designWinAct = QAction("Design Window", self)
+        designWinAct.setShortcut("Ctrl+D")
+        designWinAct.triggered.connect(self.raiseDesignWindow)
+        sessionMenu.addAction(designWinAct)
+
+        saveAct = QAction("Save Revbench", self)
+        saveAct.setShortcut("Ctrl+S")
+        saveAct.triggered.connect(self.saveBench)
+        sessionMenu.addAction(saveAct)
+
+        saveAsAct = QAction("Save Revbench As...", self)
+        saveAsAct.triggered.connect(self.saveBenchAs)
+        sessionMenu.addAction(saveAsAct)
+
+        loadAct = QAction("Load Revbench...", self)
+        loadAct.triggered.connect(self.loadBenchDialog)
+        sessionMenu.addAction(loadAct)
+        sessionMenu.addSeparator()
+        exitAct = QAction("Exit", self)
+        exitAct.setShortcut("Ctrl+Q")
+        exitAct.triggered.connect(self.close)
+        sessionMenu.addAction(exitAct)
+
+        # Setup
+        setupMenu = mb.addMenu("S&etup")
+        dutAct = QAction("Design...", self)
+        dutAct.triggered.connect(self.configureDesignDialog)
+        setupMenu.addAction(dutAct)
+
+        simSetupAct = QAction("Simulation Setup...", self)
+        simSetupAct.triggered.connect(self.configureSimulatorDialog)
+        setupMenu.addAction(simSetupAct)
+
+        incAct = QAction("Model & Include Paths...", self)
+        incAct.triggered.connect(self.configureIncludesDialog)
+        setupMenu.addAction(incAct)
+
+        # Analysis
+        analysisMenu = mb.addMenu("&Analysis")
+        addAnAct = QAction("Analyses...", self)
+        addAnAct.triggered.connect(self.addOrEditAnalysisDialog)
+        analysisMenu.addAction(addAnAct)
+
+        # Parameters
+        paramMenu = mb.addMenu("&Parameters")
+        addVarAct = QAction("Add Design Variable", self)
+        addVarAct.triggered.connect(self.addVariableRow)
+        paramMenu.addAction(addVarAct)
+
+        addSwpAct = QAction("Add Parametric Sweep", self)
+        addSwpAct.triggered.connect(self.addSweepRow)
+        paramMenu.addAction(addSwpAct)
+
+        pvtAct = QAction("PVT Corner Setup...", self)
+        pvtAct.triggered.connect(self.configurePvtDialog)
+        paramMenu.addAction(pvtAct)
+
+        # Outputs
+        outputsMenu = mb.addMenu("&Outputs")
+        addOutAct = QAction("Add Output Expression", self)
+        addOutAct.triggered.connect(self.addOutputRow)
+        outputsMenu.addAction(addOutAct)
+
+        # Simulation
+        simMenu = mb.addMenu("S&imulation")
+        netRunAct = QAction("Netlist and Run", self)
+        netRunAct.setShortcut("F5")
+        netRunAct.triggered.connect(self.netlistAndRun)
+        simMenu.addAction(netRunAct)
+
+        runOnlyAct = QAction("Run Existing Netlist", self)
+        runOnlyAct.triggered.connect(self.runExistingNetlist)
+        simMenu.addAction(runOnlyAct)
+
+        stopAct = QAction("Stop", self)
+        stopAct.triggered.connect(self.stopSimulation)
+        simMenu.addAction(stopAct)
+        simMenu.addSeparator()
+
+        convAct = QAction("Initial Conditions (.IC / .NODESET)...", self)
+        convAct.triggered.connect(self.configureConvergenceDialog)
+        simMenu.addAction(convAct)
+
+        createNetAct = QAction("Create Netlist", self)
+        createNetAct.triggered.connect(lambda: self.generateNetlistFile(showEditor=False))
+        simMenu.addAction(createNetAct)
+
+        dispNetAct = QAction("Display Netlist...", self)
+        dispNetAct.triggered.connect(lambda: self.generateNetlistFile(showEditor=True))
+        simMenu.addAction(dispNetAct)
+
+        logAct = QAction("Show Simulation Log...", self)
+        logAct.triggered.connect(self.showSimulationLog)
+        simMenu.addAction(logAct)
+
+        # Results (populated by plot feature + direct fallback)
+        mb.addMenu("&Results")
+
+        # Tools (Signal Calculator + AI Terminal attaches here!)
+        toolsMenu = mb.addMenu("&Tools")
+        calcAct = QAction("Signal Calculator...", self)
+        calcAct.triggered.connect(self.openSignalCalculator)
+        toolsMenu.addAction(calcAct)
+
+        # Main Toolbar
+        tb = QToolBar("Simulation Actions", self)
+        self.addToolBar(tb)
+        tb.addAction(saveAct)
+        tb.addAction(simSetupAct)
+        tb.addAction(addAnAct)
+        tb.addAction(addOutAct)
+        tb.addSeparator()
+        tb.addAction(createNetAct)
+        tb.addAction(dispNetAct)
+        tb.addAction(netRunAct)
+        tb.addAction(stopAct)
+
+        # Settings Toolbar (Simulator selector + Temperature + Message line)
+        settingsTb = QToolBar("Simulation Settings", self)
+        self.addToolBarBreak()
+        self.addToolBar(settingsTb)
+        settingsTb.addWidget(QLabel(" Simulator: "))
+        self.simCombo = QComboBox()
+        self.simCombo.addItems(["Auto", "Xyce", "VACASK", "Ngspice", "Built-in SPICE"])
+        self.simCombo.currentTextChanged.connect(self._onSimulatorChanged)
+        settingsTb.addWidget(self.simCombo)
+
+        settingsTb.addSeparator()
+        settingsTb.addWidget(QLabel(" Temp: "))
+        self.tempEdit = QLineEdit("27.0")
+        self.tempEdit.setFixedWidth(64)
+        settingsTb.addWidget(self.tempEdit)
+        self.tempUnitCombo = QComboBox()
+        self.tempUnitCombo.addItems(["C", "K"])
+        settingsTb.addWidget(self.tempUnitCombo)
+
+        settingsTb.addSeparator()
+        self.statusLine = QLabel("RevoEDA SAE: Ready")
+        self.statusLine.setStyleSheet("padding-left: 8px; font-weight: bold;")
+        settingsTb.addWidget(self.statusLine)
+
+    def _buildCentralGrid(self) -> None:
+        # Outer splitter allows AI Terminal to dock cleanly on the right/bottom
+        self.mainSplitter = QSplitter(Qt.Orientation.Horizontal, self)
+        self.setCentralWidget(self.mainSplitter)
+
+        gridContainer = QWidget()
+        outerVSplit = QSplitter(Qt.Orientation.Vertical, gridContainer)
+        topHSplit = QSplitter(Qt.Orientation.Horizontal)
+        botHSplit = QSplitter(Qt.Orientation.Horizontal)
+
+        # 1. Top-Left: Analyses
+        anGroup = QGroupBox("Analyses")
+        anLay = QVBoxLayout(anGroup)
+        self.analysesTable = QTableWidget(0, 3)
+        self.analysesTable.setHorizontalHeaderLabels(["On", "Type", "Parameters"])
+        self.analysesTable.horizontalHeader().setSectionResizeMode(
+            2, QHeaderView.ResizeMode.Stretch
+        )
+        self.analysesTable.itemDoubleClicked.connect(lambda _: self.editSelectedAnalysis())
+        anLay.addWidget(self.analysesTable, 1)
+        anBtnRow = QHBoxLayout()
+        for label, fn in (
+            ("Add...", self.addOrEditAnalysisDialog),
+            ("Edit...", self.editSelectedAnalysis),
+            ("Delete", self.deleteSelectedAnalysis),
+        ):
+            btn = QPushButton(label)
+            btn.clicked.connect(fn)
+            anBtnRow.addWidget(btn)
+        anBtnRow.addStretch()
+        anLay.addLayout(anBtnRow)
+        topHSplit.addWidget(anGroup)
+
+        # 2. Top-Right: Outputs
+        outGroup = QGroupBox("Outputs")
+        outLay = QVBoxLayout(outGroup)
+        self.outputsTable = QTableWidget(0, 5)
+        self.outputsTable.setHorizontalHeaderLabels(
+            ["Name", "Expression", "Plot", "Save", "Value"]
+        )
+        self.outputsTable.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.Stretch
+        )
+        outLay.addWidget(self.outputsTable, 1)
+        outBtnRow = QHBoxLayout()
+        for label, fn in (
+            ("+ Add Output", self.addOutputRow),
+            ("Delete", lambda: self._deleteSelectedRow(self.outputsTable)),
+            ("Plot Now", self.openWaveformPlotter),
+        ):
+            btn = QPushButton(label)
+            btn.clicked.connect(fn)
+            outBtnRow.addWidget(btn)
+        outBtnRow.addStretch()
+        outLay.addLayout(outBtnRow)
+        topHSplit.addWidget(outGroup)
+
+        # 3. Bottom-Left: Simulation Variables
+        varGroup = QGroupBox("Simulation Variables")
+        varLay = QVBoxLayout(varGroup)
+        self.varsTable = QTableWidget(0, 2)
+        self.varsTable.setHorizontalHeaderLabels(["Variable", "Value"])
+        self.varsTable.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.Stretch
+        )
+        varLay.addWidget(self.varsTable, 1)
+        varBtnRow = QHBoxLayout()
+        for label, fn in (
+            ("+ Add", self.addVariableRow),
+            ("Delete", lambda: self._deleteSelectedRow(self.varsTable)),
+        ):
+            btn = QPushButton(label)
+            btn.clicked.connect(fn)
+            varBtnRow.addWidget(btn)
+        varBtnRow.addStretch()
+        varLay.addLayout(varBtnRow)
+        botHSplit.addWidget(varGroup)
+
+        # 4. Bottom-Right: Parametric Sweeps
+        swpGroup = QGroupBox("Parametric Sweeps (Outer -> Inner)")
+        swpLay = QVBoxLayout(swpGroup)
+        self.sweepsTable = QTableWidget(0, 3)
+        self.sweepsTable.setHorizontalHeaderLabels(["On", "Parameter", "Start:Stop:Step / List"])
+        self.sweepsTable.horizontalHeader().setSectionResizeMode(
+            2, QHeaderView.ResizeMode.Stretch
+        )
+        swpLay.addWidget(self.sweepsTable, 1)
+        swpBtnRow = QHBoxLayout()
+        for label, fn in (
+            ("+ Add Sweep", self.addSweepRow),
+            ("Delete", lambda: self._deleteSelectedRow(self.sweepsTable)),
+            ("PVT Corners...", self.configurePvtDialog),
+        ):
+            btn = QPushButton(label)
+            btn.clicked.connect(fn)
+            swpBtnRow.addWidget(btn)
+        swpBtnRow.addStretch()
+        swpLay.addLayout(swpBtnRow)
+        botHSplit.addWidget(swpGroup)
+
+        outerVSplit.addWidget(topHSplit)
+        outerVSplit.addWidget(botHSplit)
+        lay = QVBoxLayout(gridContainer)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.addWidget(outerVSplit)
+        self.mainSplitter.addWidget(gridContainer)
+
+    @staticmethod
+    def _deleteSelectedRow(table: QTableWidget) -> None:
+        row = table.currentRow()
+        if row >= 0:
+            table.removeRow(row)
+
+    def _onSimulatorChanged(self, text: str) -> None:
+        self.benchState["simulator"] = text
+
+    def _syncStateFromUi(self) -> dict:
+        try:
+            self.benchState["temperature"] = float(self.tempEdit.text().strip())
+        except ValueError:
+            self.benchState["temperature"] = 27.0
+        self.benchState["tempUnit"] = self.tempUnitCombo.currentText()
+        self.benchState["simulator"] = self.simCombo.currentText()
+
+        varsOut: list[dict] = []
+        for r in range(self.varsTable.rowCount()):
+            nIt = self.varsTable.item(r, 0)
+            vIt = self.varsTable.item(r, 1)
+            name = nIt.text().strip() if nIt else ""
+            val = vIt.text().strip() if vIt else ""
+            if name:
+                varsOut.append({"name": name, "value": val})
+        self.benchState["variables"] = varsOut
+
+        sweepsOut: list[dict] = []
+        for r in range(self.sweepsTable.rowCount()):
+            cIt = self.sweepsTable.item(r, 0)
+            pIt = self.sweepsTable.item(r, 1)
+            sIt = self.sweepsTable.item(r, 2)
+            pname = pIt.text().strip() if pIt else ""
+            spec = sIt.text().strip() if sIt else ""
+            if pname and spec:
+                sweepsOut.append({
+                    "enabled": cIt.checkState() == Qt.CheckState.Checked if cIt else True,
+                    "param": pname,
+                    "values": spec,
+                })
+        self.benchState["sweeps"] = sweepsOut
+
+        outputsOut: list[dict] = []
+        for r in range(self.outputsTable.rowCount()):
+            nIt = self.outputsTable.item(r, 0)
+            eIt = self.outputsTable.item(r, 1)
+            pIt = self.outputsTable.item(r, 2)
+            sIt = self.outputsTable.item(r, 3)
+            expr = eIt.text().strip() if eIt else ""
+            name = nIt.text().strip() if nIt else expr
+            if expr:
+                outputsOut.append({
+                    "name": name,
+                    "expr": expr,
+                    "plot": pIt.checkState() == Qt.CheckState.Checked if pIt else True,
+                    "save": sIt.checkState() == Qt.CheckState.Checked if sIt else True,
+                })
+        self.benchState["outputs"] = outputsOut
+
+        for r, an in enumerate(self.benchState.get("analyses", [])):
+            if r < self.analysesTable.rowCount():
+                cIt = self.analysesTable.item(r, 0)
+                if cIt is not None:
+                    an["enabled"] = cIt.checkState() == Qt.CheckState.Checked
+        return self.benchState
+
+    def _refreshUiFromState(self) -> None:
+        st = self.benchState
+        self.simCombo.setCurrentText(str(st.get("simulator", "Auto")))
+        self.tempEdit.setText(str(st.get("temperature", 27.0)))
+        self.tempUnitCombo.setCurrentText(str(st.get("tempUnit", "C")))
+
+        # Analyses
+        analyses = st.get("analyses", [])
+        self.analysesTable.setRowCount(len(analyses))
+        for r, an in enumerate(analyses):
+            chk = QTableWidgetItem()
+            chk.setCheckState(
+                Qt.CheckState.Checked if an.get("enabled", True) else Qt.CheckState.Unchecked
+            )
+            self.analysesTable.setItem(r, 0, chk)
+            self.analysesTable.setItem(r, 1, QTableWidgetItem(str(an.get("type", "tran"))))
+            summary = ", ".join(f"{k}={v}" for k, v in (an.get("params", {}) or {}).items())
+            self.analysesTable.setItem(r, 2, QTableWidgetItem(summary))
+
+        # Outputs
+        outputs = st.get("outputs", [])
+        self.outputsTable.setRowCount(len(outputs))
+        for r, out in enumerate(outputs):
+            self.outputsTable.setItem(r, 0, QTableWidgetItem(str(out.get("name", ""))))
+            self.outputsTable.setItem(r, 1, QTableWidgetItem(str(out.get("expr", ""))))
+            pChk = QTableWidgetItem()
+            pChk.setCheckState(
+                Qt.CheckState.Checked if out.get("plot", True) else Qt.CheckState.Unchecked
+            )
+            sChk = QTableWidgetItem()
+            sChk.setCheckState(
+                Qt.CheckState.Checked if out.get("save", True) else Qt.CheckState.Unchecked
+            )
+            self.outputsTable.setItem(r, 2, pChk)
+            self.outputsTable.setItem(r, 3, sChk)
+            self.outputsTable.setItem(r, 4, QTableWidgetItem(""))
+
+        # Variables
+        variables = st.get("variables", [])
+        self.varsTable.setRowCount(len(variables))
+        for r, var in enumerate(variables):
+            self.varsTable.setItem(r, 0, QTableWidgetItem(str(var.get("name", ""))))
+            self.varsTable.setItem(r, 1, QTableWidgetItem(str(var.get("value", ""))))
+
+        # Sweeps
+        sweeps = st.get("sweeps", [])
+        self.sweepsTable.setRowCount(len(sweeps))
+        for r, swp in enumerate(sweeps):
+            chk = QTableWidgetItem()
+            chk.setCheckState(
+                Qt.CheckState.Checked if swp.get("enabled", True) else Qt.CheckState.Unchecked
+            )
+            self.sweepsTable.setItem(r, 0, chk)
+            self.sweepsTable.setItem(r, 1, QTableWidgetItem(str(swp.get("param", ""))))
+            self.sweepsTable.setItem(r, 2, QTableWidgetItem(str(swp.get("values", ""))))
+
+        self._updateTitle()
+
+    # ------------------------------------------------------------------
+    # Table Row Helpers & Dialogs
+    # ------------------------------------------------------------------
+
+    def addOrEditAnalysisDialog(self) -> None:
+        dlg = _AnalysisDialog(parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._syncStateFromUi()
+            self.benchState.setdefault("analyses", []).append(dlg.toAnalysisDict())
+            self._refreshUiFromState()
+
+    def editSelectedAnalysis(self) -> None:
+        row = self.analysesTable.currentRow()
+        analyses = self.benchState.get("analyses", [])
+        if row < 0 or row >= len(analyses):
+            self.addOrEditAnalysisDialog()
+            return
+        dlg = _AnalysisDialog(initial=analyses[row], parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._syncStateFromUi()
+            self.benchState["analyses"][row] = dlg.toAnalysisDict()
+            self._refreshUiFromState()
+
+    def deleteSelectedAnalysis(self) -> None:
+        row = self.analysesTable.currentRow()
+        analyses = self.benchState.get("analyses", [])
+        if 0 <= row < len(analyses):
+            self._syncStateFromUi()
+            analyses.pop(row)
+            self._refreshUiFromState()
+
+    def addOutputRow(self, name: str = "", expr: str = "") -> None:
+        r = self.outputsTable.rowCount()
+        self.outputsTable.insertRow(r)
+        self.outputsTable.setItem(r, 0, QTableWidgetItem(name or f"out{r + 1}"))
+        self.outputsTable.setItem(r, 1, QTableWidgetItem(expr or "v('out')"))
+        for col in (2, 3):
+            chk = QTableWidgetItem()
+            chk.setCheckState(Qt.CheckState.Checked)
+            self.outputsTable.setItem(r, col, chk)
+        self.outputsTable.setItem(r, 4, QTableWidgetItem(""))
+
+    def addVariableRow(self, name: str = "", val: str = "") -> None:
+        r = self.varsTable.rowCount()
+        self.varsTable.insertRow(r)
+        self.varsTable.setItem(r, 0, QTableWidgetItem(name or f"vdd"))
+        self.varsTable.setItem(r, 1, QTableWidgetItem(val or "1.8"))
+
+    def addSweepRow(self, param: str = "", spec: str = "") -> None:
+        r = self.sweepsTable.rowCount()
+        self.sweepsTable.insertRow(r)
+        chk = QTableWidgetItem()
+        chk.setCheckState(Qt.CheckState.Checked)
+        self.sweepsTable.setItem(r, 0, chk)
+        self.sweepsTable.setItem(r, 1, QTableWidgetItem(param or "vdd"))
+        self.sweepsTable.setItem(r, 2, QTableWidgetItem(spec or "1.2:1.8:0.3"))
+
+    def configureDesignDialog(self) -> None:
+        des = self.benchState.get("design", {})
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Design Under Test (DUT)")
+        form = QFormLayout(dlg)
+        libEd = QLineEdit(str(des.get("lib", "")))
+        cellEd = QLineEdit(str(des.get("cell", "")))
+        viewEd = QLineEdit(str(des.get("view", "schematic")))
+        form.addRow("Library:", libEd)
+        form.addRow("Cell:", cellEd)
+        form.addRow("View (schematic/config):", viewEd)
+        bb = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        form.addRow(bb)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.benchState["design"] = {
+                "lib": libEd.text().strip(),
+                "cell": cellEd.text().strip(),
+                "view": viewEd.text().strip() or "schematic",
+            }
+            self._updateTitle()
+
+    def configureSimulatorDialog(self) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Simulation Setup")
+        form = QFormLayout(dlg)
+        binEd = QLineEdit(str(self.benchState.get("simulatorBin", "")))
+        binEd.setPlaceholderText("Leave empty to auto-detect Xyce / vacask / ngspice on PATH")
+        reltolEd = QLineEdit(str(self.benchState.get("options", {}).get("reltol", "1e-4")))
+        form.addRow("Custom Simulator Binary:", binEd)
+        form.addRow("Relative Tolerance (reltol):", reltolEd)
+        bb = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        form.addRow(bb)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.benchState["simulatorBin"] = binEd.text().strip()
+            self.benchState.setdefault("options", {})["reltol"] = reltolEd.text().strip()
+
+    def configureIncludesDialog(self) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Model Libraries & Include Paths (one path per line)")
+        dlg.resize(520, 320)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel("Model Library Files (.lib / .scs / .va):"))
+        modEd = QPlainTextEdit("\n".join(self.benchState.get("modelLibraries", [])))
+        lay.addWidget(modEd)
+        lay.addWidget(QLabel("Include Files / Directories:"))
+        incEd = QPlainTextEdit("\n".join(self.benchState.get("includePaths", [])))
+        lay.addWidget(incEd)
+        bb = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        lay.addWidget(bb)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.benchState["modelLibraries"] = [
+                ln.strip() for ln in modEd.toPlainText().splitlines() if ln.strip()
+            ]
+            self.benchState["includePaths"] = [
+                ln.strip() for ln in incEd.toPlainText().splitlines() if ln.strip()
+            ]
+
+    def configureConvergenceDialog(self) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Convergence Aids (.IC & .NODESET — net=voltage per line)")
+        dlg.resize(420, 280)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel(".IC Initial Conditions (e.g. out=0.9):"))
+        icText = "\n".join(f"{k}={v}" for k, v in self.benchState.get("icSet", {}).items())
+        icEd = QPlainTextEdit(icText)
+        lay.addWidget(icEd)
+        lay.addWidget(QLabel(".NODESET Hints:"))
+        nsText = "\n".join(f"{k}={v}" for k, v in self.benchState.get("nodeset", {}).items())
+        nsEd = QPlainTextEdit(nsText)
+        lay.addWidget(nsEd)
+        bb = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        lay.addWidget(bb)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            for key, ed in (("icSet", icEd), ("nodeset", nsEd)):
+                parsed: dict[str, str] = {}
+                for ln in ed.toPlainText().splitlines():
+                    if "=" in ln:
+                        n, v = ln.split("=", 1)
+                        parsed[n.strip()] = v.strip()
+                self.benchState[key] = parsed
+
+    def configurePvtDialog(self) -> None:
+        pvt = self.benchState.get("pvt", {})
+        cornersStr, ok = QInputDialog.getText(
+            self,
+            "PVT Corner Setup",
+            "Process Corners (comma-separated, e.g. TT, FF, SS):",
+            text=", ".join(pvt.get("corners", ["TT"])),
+        )
+        if ok:
+            self.benchState.setdefault("pvt", {})["corners"] = [
+                c.strip() for c in cornersStr.split(",") if c.strip()
+            ]
+
+    # ------------------------------------------------------------------
+    # Persistence (revbench JSON)
+    # ------------------------------------------------------------------
+
+    def toRevbenchJson(self) -> list[dict]:
+        self._syncStateFromUi()
+        return [
+            {"viewType": "revbench", "version": "2.0"},
+            copy.deepcopy(self.benchState),
+        ]
+
+    def applyRevbenchJson(self, payload: list[dict]) -> None:
+        if isinstance(payload, list) and len(payload) >= 2 and isinstance(payload[1], dict):
+            merged = defaultRevbenchData()[1]
+            merged.update(copy.deepcopy(payload[1]))
+            self.benchState = merged
+            self._refreshUiFromState()
+
+    def loadBenchFromFile(self, path: Path) -> bool:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            QMessageBox.critical(self, "Load Revbench", f"Failed to read {path}:\n{exc}")
+            return False
+        self.benchPath = path
+        self.applyRevbenchJson(raw)
+        self.statusLine.setText(f"Loaded revbench: {path.name}")
+        return True
+
+    def saveBench(self) -> bool:
+        if self.benchPath is None:
+            return self.saveBenchAs()
+        self.benchPath.parent.mkdir(parents=True, exist_ok=True)
+        payload = self.toRevbenchJson()
+        self.benchPath.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        self.statusLine.setText(f"Saved revbench -> {self.benchPath.name}")
+        self._updateTitle()
+        return True
+
+    def saveBenchAs(self) -> bool:
+        startDir = str(self.benchPath.parent if self.benchPath else Path.cwd())
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Revbench As", f"{startDir}/revbench.json", "Revbench JSON (*.json)"
+        )
+        if not path:
+            return False
+        self.benchPath = Path(path)
+        return self.saveBench()
+
+    def loadBenchDialog(self) -> None:
+        startDir = str(self.benchPath.parent if self.benchPath else Path.cwd())
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load Revbench", startDir, "Revbench JSON (*.json)"
+        )
+        if path:
+            self.loadBenchFromFile(Path(path))
+
+    # ------------------------------------------------------------------
+    # Linked Schematic Resolution & Netlisting
+    # ------------------------------------------------------------------
+
+    def _resolveSchematicEditor(self, openIfNeeded: bool = True):
+        if self.schematicWindow is not None:
+            try:
+                if self.schematicWindow.centralW is not None:
+                    return self.schematicWindow
+            except RuntimeError:
+                self.schematicWindow = None
+
+        des = self.benchState.get("design", {})
+        libName = des.get("lib", "")
+        cellName = des.get("cell", "")
+        viewName = des.get("view", "schematic") or "schematic"
+        if not (self.appMainW and libName and cellName):
+            return None
+
+        key = ddef.viewNameTuple(libName, cellName, "schematic")
+        existing = getattr(self.appMainW, "openViews", {}).get(key)
+        if existing is not None:
+            self.schematicWindow = existing
+            return existing
+
+        if openIfNeeded and hasattr(self.appMainW, "libraryDict"):
+            libDir = self.appMainW.libraryDict.get(libName)
+            schFile = (
+                libDir / cellName / "schematic.json" if libDir is not None else None
+            )
+            if schFile and schFile.is_file():
+                libBrowser = getattr(self.appMainW, "libraryBrowser", None)
+                libView = getattr(libBrowser, "designView", None)
+                model = getattr(libView, "libraryModel", None)
+                viewItem = None
+                if model is not None:
+                    root = model.invisibleRootItem()
+                    for libRow in range(root.rowCount()):
+                        libItem = root.child(libRow)
+                        if libItem.text() != libName:
+                            continue
+                        for cellRow in range(libItem.rowCount()):
+                            cell = libItem.child(cellRow)
+                            if cell.text() != cellName:
+                                continue
+                            for viewRow in range(cell.rowCount()):
+                                if cell.child(viewRow).text() == "schematic":
+                                    viewItem = cell.child(viewRow)
+                if viewItem is not None and hasattr(libView, "openView"):
+                    libView.openView(viewItem)
+                    opened = getattr(self.appMainW, "openViews", {}).get(key)
+                    self.schematicWindow = opened
+                    return opened
+        return None
+
+    def raiseDesignWindow(self) -> None:
+        sch = self._resolveSchematicEditor(openIfNeeded=True)
+        if sch is not None:
+            sch.show()
+            sch.raise_()
+            sch.activateWindow()
+
+    def _simulationRunDir(self) -> Path:
+        des = self.benchState.get("design", {})
+        base = getattr(self.appMainW, "simulationOutputPath", None)
+        if not base:
+            proj = (
+                self.appMainW.projectManager.active_project
+                if self.appMainW and hasattr(self.appMainW, "projectManager")
+                else None
+            )
+            base = (proj or Path.cwd()) / "sim_runs"
+        out = Path(base) / (des.get("lib") or "work") / (des.get("cell") or "tb")
+        out.mkdir(parents=True, exist_ok=True)
+        return out
+
+    def _selectedSimulatorFlavor(self) -> str:
+        choice = self.simCombo.currentText()
+        if choice in ("Xyce", "VACASK", "Ngspice", "Built-in SPICE"):
+            return choice
+        # Auto-detect installed simulator binary
+        custom = str(self.benchState.get("simulatorBin", "")).strip()
+        if custom:
+            low = Path(custom).name.lower()
+            if "vacask" in low:
+                return "VACASK"
+            if "ngspice" in low:
+                return "Ngspice"
+            return "Xyce"
+        if shutil.which("Xyce") or shutil.which("xyce"):
+            return "Xyce"
+        if shutil.which("vacask"):
+            return "VACASK"
+        if shutil.which("ngspice"):
+            return "Ngspice"
+        return "Built-in SPICE"
+
+    def buildCompleteNetlistText(self, coreBodyText: str | None = None,
+                                 paramOverrides: dict[str, float] | None = None) -> str:
+        """Assemble complete simulator deck with params, includes, IC, and analyses."""
+        self._syncStateFromUi()
+        flavor = self._selectedSimulatorFlavor()
+        tempVal = float(self.benchState.get("temperature", 27.0))
+        tempC = (
+            tempVal - 273.15
+            if self.benchState.get("tempUnit") == "K"
+            else tempVal
+        )
+
+        if coreBodyText is None:
+            coreBodyText = self._generateCoreNetlistBody(flavor)
+
+        if flavor == "VACASK":
+            return self._appendVacaskControlBlock(coreBodyText, tempC, paramOverrides)
+        return self._appendSpiceControlCards(coreBodyText, flavor, tempC, paramOverrides)
+
+    def _generateCoreNetlistBody(self, flavor: str) -> str:
+        sch = self._resolveSchematicEditor(openIfNeeded=True)
+        if sch is None:
+            return "* Standalone Revbench Netlist\n"
+        runDir = self._simulationRunDir()
+        ext = ".vacask" if flavor == "VACASK" else ".cir"
+        rawPath = runDir / f"{sch.cellName}_core{ext}"
+
+        desView = self.benchState.get("design", {}).get("view", "schematic")
+        useCfg = desView != "schematic"
+        netlisterCls = vacaskNetlist if flavor == "VACASK" else xyceNetlist
+        netObj = netlisterCls(sch, rawPath, useCfg, False)
+        netObj.writeNetlist()
+        return rawPath.read_text(encoding="utf-8", errors="replace")
+
+    def _appendSpiceControlCards(self, body: str, flavor: str, tempC: float,
+                                 paramOverrides: dict[str, float] | None = None) -> str:
+        lines = [ln for ln in body.splitlines() if ln.strip().upper() != ".END"]
+        headerCards: list[str] = [f".TEMP {tempC:.4g}"]
+
+        mergedVars: dict[str, Any] = {
+            v["name"]: v["value"] for v in self.benchState.get("variables", [])
+        }
+        for k, v in (paramOverrides or {}).items():
+            mergedVars[k] = v
+        for name, val in mergedVars.items():
+            headerCards.append(f".PARAM {name}={val}")
+
+        for mlib in self.benchState.get("modelLibraries", []):
+            headerCards.append(f'.INCLUDE "{mlib}"')
+        for inc in self.benchState.get("includePaths", []):
+            headerCards.append(f'.INCLUDE "{inc}"')
+
+        for nd, v in (self.benchState.get("icSet", {}) or {}).items():
+            headerCards.append(f".IC V({nd})={v}")
+        for nd, v in (self.benchState.get("nodeset", {}) or {}).items():
+            headerCards.append(f".NODESET V({nd})={v}")
+
+        analysisCards: list[str] = []
+        for an in self.benchState.get("analyses", []):
+            if not an.get("enabled", True):
+                continue
+            kind = an.get("type", "tran")
+            p = an.get("params", {}) or {}
+            if kind == "tran":
+                uicTok = " UIC" if p.get("uic") else ""
+                analysisCards.append(
+                    f".TRAN {p.get('tstep', '1n')} {p.get('tstop', '100n')} "
+                    f"{p.get('tstart', '0')}{uicTok}"
+                )
+                if flavor == "Xyce":
+                    analysisCards.append(".PRINT TRAN FORMAT=RAW V(*)")
+            elif kind == "ac":
+                analysisCards.append(
+                    f".AC {p.get('sweepType', 'DEC')} {p.get('points', '20')} "
+                    f"{p.get('fstart', '1k')} {p.get('fstop', '1G')}"
+                )
+                if flavor == "Xyce":
+                    analysisCards.append(".PRINT AC FORMAT=RAW V(*)")
+            elif kind == "dc":
+                analysisCards.append(
+                    f".DC {p.get('source', 'V1')} {p.get('start', '0')} "
+                    f"{p.get('stop', '1.8')} {p.get('step', '0.05')}"
+                )
+                if flavor == "Xyce":
+                    analysisCards.append(".PRINT DC FORMAT=RAW V(*)")
+            elif kind == "op":
+                analysisCards.append(".OP")
+            elif kind == "noise":
+                analysisCards.append(
+                    f".NOISE V({p.get('output', 'out')}) {p.get('source', 'V1')} "
+                    f"DEC 20 {p.get('fstart', '1k')} {p.get('fstop', '1G')}"
+                )
+            elif kind == "hb":
+                analysisCards.append(f".HB {p.get('fund', '1G')}")
+
+        for swp in self.benchState.get("sweeps", []):
+            if swp.get("enabled", True) and flavor == "Xyce":
+                pts = parseSweepSpec(swp["values"])
+                if len(pts) >= 2:
+                    stepVal = pts[1] - pts[0]
+                    analysisCards.append(
+                        f".STEP {swp['param']} {pts[0]} {pts[-1]} {stepVal}"
+                    )
+
+        titleLine = lines[0] if lines else "* RevoEDA Simulation Deck"
+        restLines = lines[1:] if len(lines) > 1 else []
+        outLines = [titleLine, *headerCards, *restLines, *analysisCards, ".END", ""]
+        return "\n".join(outLines)
+
+    def _appendVacaskControlBlock(self, body: str, tempC: float,
+                                  paramOverrides: dict[str, float] | None = None) -> str:
+        lines = [body.rstrip(), ""]
+        mergedVars = {
+            v["name"]: v["value"] for v in self.benchState.get("variables", [])
+        }
+        for k, v in (paramOverrides or {}).items():
+            mergedVars[k] = v
+        if mergedVars:
+            paramPairs = " ".join(f"{k}={v}" for k, v in mergedVars.items())
+            lines.append(f"parameters {paramPairs}")
+        lines.append("control")
+        lines.append(f"  options temp={tempC:.4g}")
+        for an in self.benchState.get("analyses", []):
+            if not an.get("enabled", True):
+                continue
+            kind = an.get("type", "tran")
+            p = an.get("params", {}) or {}
+            if kind == "tran":
+                lines.append(
+                    f"  analysis tran1 tran step={p.get('tstep', '1n')} stop={p.get('tstop', '100n')}"
+                )
+            elif kind == "ac":
+                lines.append(
+                    f"  analysis ac1 ac from={p.get('fstart', '1k')} to={p.get('fstop', '1G')} "
+                    f"mode={str(p.get('sweepType', 'dec')).lower()} points={p.get('points', '20')}"
+                )
+            elif kind == "dc":
+                lines.append(
+                    f"  analysis dc1 dc dev={p.get('source', 'V1')} "
+                    f"from={p.get('start', '0')} to={p.get('stop', '1.8')} step={p.get('step', '0.05')}"
+                )
+            elif kind == "op":
+                lines.append("  analysis op1 op")
+        lines.append("endc")
+        return "\n".join(lines) + "\n"
+
+    def generateNetlistFile(self, showEditor: bool = False) -> Path:
+        flavor = self._selectedSimulatorFlavor()
+        runDir = self._simulationRunDir()
+        des = self.benchState.get("design", {})
+        stem = des.get("cell") or "simulation"
+        ext = ".vacask" if flavor == "VACASK" else ".cir"
+        outPath = runDir / f"{stem}{ext}"
+        deck = self.buildCompleteNetlistText()
+        outPath.write_text(deck, encoding="utf-8")
+        self.lastNetlistPath = outPath
+        self.statusLine.setText(f"Wrote netlist: {outPath.name}")
+
+        if showEditor:
+            dlg = QDialog(self)
+            dlg.setWindowTitle(f"Generated Netlist — {outPath.name}")
+            dlg.resize(680, 520)
+            lay = QVBoxLayout(dlg)
+            viewer = QPlainTextEdit(deck)
+            viewer.setReadOnly(True)
+            lay.addWidget(viewer)
+            closeBtn = QPushButton("Close")
+            closeBtn.clicked.connect(dlg.accept)
+            lay.addWidget(closeBtn)
+            dlg.exec()
+        return outPath
+
+    # ------------------------------------------------------------------
+    # Simulation Execution (External Xyce/Ngspice/VACASK or Built-in MNA)
+    # ------------------------------------------------------------------
+
+    def netlistAndRun(self) -> None:
+        self.generateNetlistFile(showEditor=False)
+        self.runExistingNetlist()
+
+    def runExistingNetlist(self) -> None:
+        if self.lastNetlistPath is None or not self.lastNetlistPath.is_file():
+            self.generateNetlistFile(showEditor=False)
+        assert self.lastNetlistPath is not None
+
+        flavor = self._selectedSimulatorFlavor()
+        if flavor == "Built-in SPICE":
+            self._runWithBuiltinEngine(self.lastNetlistPath)
+            return
+
+        customBin = str(self.benchState.get("simulatorBin", "")).strip()
+        if flavor == "Xyce":
+            exe = customBin or shutil.which("Xyce") or shutil.which("xyce")
+            rawOut = self.lastNetlistPath.with_suffix(".raw")
+            args = ["-r", str(rawOut), str(self.lastNetlistPath)]
+        elif flavor == "VACASK":
+            exe = customBin or shutil.which("vacask")
+            rawOut = self.lastNetlistPath.with_suffix(".raw")
+            args = [str(self.lastNetlistPath)]
+        else:
+            exe = customBin or shutil.which("ngspice")
+            rawOut = self.lastNetlistPath.with_suffix(".raw")
+            args = ["-b", "-r", str(rawOut), str(self.lastNetlistPath)]
+
+        if not exe:
+            self._runWithBuiltinEngine(self.lastNetlistPath)
+            return
+
+        self.statusLine.setText(f"Running {Path(exe).name} on {self.lastNetlistPath.name}...")
+        proc = QProcess(self)
+        proc.setWorkingDirectory(str(self.lastNetlistPath.parent))
+        self.activeProcess = proc
+
+        def _onFinished(code: int, _status) -> None:
+            outBytes = bytes(proc.readAllStandardOutput()) + bytes(proc.readAllStandardError())
+            self.lastLogText = outBytes.decode("utf-8", errors="replace")
+            self.activeProcess = None
+            if code == 0 and rawOut.is_file():
+                ds = revplot.loadSimulationFile(rawOut)
+                self._onSimulationDatasetReady(ds)
+            else:
+                self.statusLine.setText(f"Simulator exited with code {code} (see Log)")
+
+        proc.finished.connect(_onFinished)
+        proc.start(exe, args)
+
+    def _runWithBuiltinEngine(self, netlistPath: Path) -> revplot.SimulationDataset:
+        self._syncStateFromUi()
+        deckText = netlistPath.read_text(encoding="utf-8")
+        tempVal = float(self.benchState.get("temperature", 27.0))
+        tempC = (
+            tempVal - 273.15
+            if self.benchState.get("tempUnit") == "K"
+            else tempVal
+        )
+        baseVars = {
+            v["name"]: parseSpiceValue(v["value"])
+            for v in self.benchState.get("variables", [])
+            if v.get("name")
+        }
+
+        enabledAnalyses = [
+            an for an in self.benchState.get("analyses", []) if an.get("enabled", True)
+        ]
+        primaryAn = enabledAnalyses[0] if enabledAnalyses else {
+            "type": "tran",
+            "params": {"tstep": "1n", "tstop": "100n", "uic": False},
+        }
+        kind = primaryAn.get("type", "tran")
+        p = primaryAn.get("params", {}) or {}
+
+        enabledSweeps = [
+            sw for sw in self.benchState.get("sweeps", []) if sw.get("enabled", True)
+        ]
+        sweepPoints: list[tuple[str, dict[str, float]]] = [("", {})]
+        if enabledSweeps:
+            sw0 = enabledSweeps[0]
+            vals = parseSweepSpec(sw0["values"], baseVars)
+            if vals:
+                sweepPoints = [
+                    (f"{sw0['param']}={v:.4g}", {sw0["param"]: v}) for v in vals
+                ]
+
+        combinedDs: revplot.SimulationDataset | None = None
+        for swLabel, swOverride in sweepPoints:
+            merged = dict(baseVars)
+            merged.update(swOverride)
+            eng = BuiltinSpiceEngine(deckText, extraParams=merged)
+            if kind == "ac":
+                ds = eng.runAc(
+                    str(p.get("sweepType", "DEC")),
+                    int(parseSpiceValue(p.get("points", 20), merged)),
+                    parseSpiceValue(p.get("fstart", "1k"), merged),
+                    parseSpiceValue(p.get("fstop", "1G"), merged),
+                    tempC=tempC,
+                )
+            elif kind == "dc":
+                ds = eng.runDcSweep(
+                    str(p.get("source", "V1")),
+                    parseSpiceValue(p.get("start", 0.0), merged),
+                    parseSpiceValue(p.get("stop", 1.8), merged),
+                    parseSpiceValue(p.get("step", 0.05), merged),
+                    tempC=tempC,
+                )
+            elif kind == "op":
+                nodes, vbranches, xOp = eng.solveDcPoint(t=0.0, tempC=tempC)
+                dcV = {nd: float(xOp[i]) for i, nd in enumerate(nodes)}
+                dcI = {
+                    f"I({br.name})": float(xOp[len(nodes) + idx])
+                    for idx, br in enumerate(vbranches)
+                }
+                vecs = {"op_step": np.array([0.0])}
+                for nd, val in dcV.items():
+                    vecs[f"V({nd})"] = np.array([val])
+                ds = revplot.SimulationDataset(
+                    title="DC Operating Point",
+                    plotName="Operating Point",
+                    runs=[revplot.SweepRun(indepName="op_step", indepUnit="", vectors=vecs)],
+                    dcOpVoltages=dcV,
+                    dcOpCurrents=dcI,
+                )
+            else:
+                ds = eng.runTransient(
+                    parseSpiceValue(p.get("tstep", "1n"), merged),
+                    parseSpiceValue(p.get("tstop", "100n"), merged),
+                    tempC=tempC,
+                    uic=bool(p.get("uic", False)),
+                )
+
+            if swLabel and ds.runs:
+                ds.runs[0].label = swLabel
+            if combinedDs is None:
+                combinedDs = ds
+            else:
+                combinedDs.runs.extend(ds.runs)
+
+        assert combinedDs is not None
+        self.lastLogText = (
+            f"Built-in SPICE MNA completed '{kind}' analysis "
+            f"({len(combinedDs.runs)} run(s), {len(combinedDs.dcOpVoltages)} nodes).\n"
+        )
+        self._onSimulationDatasetReady(combinedDs)
+        return combinedDs
+
+    def stopSimulation(self) -> None:
+        if self.activeProcess is not None:
+            self.activeProcess.kill()
+            self.activeProcess = None
+            self.statusLine.setText("Simulation terminated by user.")
+
+    def _onSimulationDatasetReady(self, ds: revplot.SimulationDataset) -> None:
+        self.lastDataset = ds
+        run = ds.primaryRun
+        plotExprs: list[str] = []
+
+        if run is not None:
+            calc = revplot.SignalCalculator(run)
+            for row in range(self.outputsTable.rowCount()):
+                eIt = self.outputsTable.item(row, 1)
+                pIt = self.outputsTable.item(row, 2)
+                expr = eIt.text().strip() if eIt else ""
+                if not expr:
+                    continue
+                try:
+                    res = calc.evaluate(expr)
+                    if np.ndim(res) == 0:
+                        self.outputsTable.setItem(
+                            row, 4, QTableWidgetItem(f"{float(res):.5g}")
+                        )
+                    else:
+                        arr = np.real(np.asarray(res))
+                        self.outputsTable.setItem(
+                            row, 4, QTableWidgetItem(f"[{arr[-1]:.4g}]")
+                        )
+                except Exception as exc:
+                    self.outputsTable.setItem(row, 4, QTableWidgetItem(f"err: {exc}"))
+
+                if pIt is None or pIt.checkState() == Qt.CheckState.Checked:
+                    plotExprs.append(expr)
+
+        self.statusLine.setText(
+            f"Simulation complete: {ds.plotName} ({len(ds.runs)} run(s))"
+        )
+        if plotExprs or ds.signalNames():
+            self.openWaveformPlotter(initialExpressions=plotExprs or None)
+
+    # ------------------------------------------------------------------
+    # Plotter, Calculator, Log & Back-Annotation Hooks
+    # ------------------------------------------------------------------
+
+    def openWaveformPlotter(self,
+                            initialExpressions: list[str] | None = None) -> revplot.WaveformPlotWindow | None:
+        if self.lastDataset is None:
+            return None
+        if self.plotWindow is None:
+            self.plotWindow = revplot.WaveformPlotWindow(parent=None)
+        self.plotWindow.setDataset(self.lastDataset, initialExpressions=initialExpressions)
+        host = getattr(self.appMainW, "registerWorkspaceWindow", None)
+        if callable(host):
+            host(self.plotWindow)
+        else:
+            self.plotWindow.show()
+            self.plotWindow.raise_()
+        return self.plotWindow
+
+    def backAnnotateToSchematic(self) -> int:
+        if self.lastDataset is None or not self.lastDataset.dcOpVoltages:
+            self.statusLine.setText("Run a simulation first to back-annotate DC voltages.")
+            return 0
+        sch = self._resolveSchematicEditor(openIfNeeded=True)
+        if sch is None:
+            self.statusLine.setText("No linked schematic cellview found to back-annotate.")
+            return 0
+        count = revplot.backAnnotateSchematic(sch, self.lastDataset.dcOpVoltages)
+        self.statusLine.setText(f"Back-annotated {count} DC node voltage(s) onto schematic.")
+        return count
+
+    def clearSchematicBackAnnotations(self) -> int:
+        sch = self._resolveSchematicEditor(openIfNeeded=False)
+        if sch is None:
+            return 0
+        count = revplot.clearSchematicAnnotations(sch)
+        self.statusLine.setText(f"Cleared {count} schematic DC annotation(s).")
+        return count
+
+    def openSignalCalculator(self) -> None:
+        ds = self.lastDataset or revplot.SimulationDataset()
+        dlg = revplot.SignalCalculatorDialog(ds, plotWindow=self.plotWindow, parent=self)
+        dlg.exec()
+
+    def showSimulationLog(self) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Simulation Log")
+        dlg.resize(640, 420)
+        lay = QVBoxLayout(dlg)
+        txt = QPlainTextEdit(self.lastLogText or "No simulation log recorded yet.")
+        txt.setReadOnly(True)
+        lay.addWidget(txt)
+        btn = QPushButton("Close")
+        btn.clicked.connect(dlg.accept)
+        lay.addWidget(btn)
+        dlg.exec()
+
+
+# ---------------------------------------------------------------------------
+# View Dispatch & Schematic Menu Entrypoints
+# ---------------------------------------------------------------------------
+
+
+def _registerOpenSimWindow(win: SimMainWindow) -> SimMainWindow:
+    app = QApplication.instance()
+    mainW = getattr(app, "appMainW", None)
+    if mainW is not None:
+        if not hasattr(mainW, "_simWindows"):
+            mainW._simWindows = []
+        mainW._simWindows.append(win)
+        host = getattr(mainW, "registerWorkspaceWindow", None)
+        if callable(host):
+            host(win)
+            return win
+    win.show()
+    win.raise_()
+    win.activateWindow()
+    return win
+
+
+def createCellView(viewItemT: ddef.viewItemTuple) -> SimMainWindow:
+    """Create a new ``revbench`` JSON file and open ``SimMainWindow``."""
+    path = viewItemT.viewItem.viewPath
+    path.parent.mkdir(parents=True, exist_ok=True)
+    libName = viewItemT.libraryItem.libraryName
+    cellName = viewItemT.cellItem.cellName
+    payload = defaultRevbenchData(libName, cellName, "schematic")
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    win = SimMainWindow(viewItemTuple=viewItemT)
+    return _registerOpenSimWindow(win)
+
+
+def openCellView(viewItemT: ddef.viewItemTuple) -> SimMainWindow:
+    """Open an existing ``revbench`` JSON file in ``SimMainWindow``."""
+    path = viewItemT.viewItem.viewPath
+    if not path.is_file():
+        return createCellView(viewItemT)
+    win = SimMainWindow(viewItemTuple=viewItemT)
+    return _registerOpenSimWindow(win)
+
+
+def startRevoedasim(schematicEditorWindow) -> SimMainWindow:
+    """Launch ``SimMainWindow`` bound to the active ``schematicEditor``."""
+    libDir = (getattr(schematicEditorWindow, "libraryDict", {}) or {}).get(
+        schematicEditorWindow.libName
+    )
+    vt = None
+    if libDir is not None:
+        cellDir = libDir / schematicEditorWindow.cellName
+        benchFile = cellDir / "revbench.json"
+        if not benchFile.is_file():
+            cellDir.mkdir(parents=True, exist_ok=True)
+            payload = defaultRevbenchData(
+                schematicEditorWindow.libName,
+                schematicEditorWindow.cellName,
+                schematicEditorWindow.viewItem.viewName,
+            )
+            benchFile.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        vt = ddef.viewItemTuple(
+            libb.libraryItem(libDir),
+            libb.cellItem(cellDir),
+            libb.viewItem(benchFile),
+        )
+
+    win = SimMainWindow(viewItemTuple=vt, schematicWindow=schematicEditorWindow)
+    return _registerOpenSimWindow(win)

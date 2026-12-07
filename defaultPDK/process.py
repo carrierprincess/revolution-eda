@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MPL-2.0
 #
-# Revolution EDA
+# RevoEDA — Independent fork of Revolution EDA
 # Copyright (c) 2024-2026 Revolution Semiconductor
 
 from quantiphy import Quantity
 
-import revedaEditor.backend.dataDefinitions as ddef
-from revedaEditor.backend.pdkLoader import lazyPDKModule
+import revoedaEditor.backend.dataDefinitions as ddef
+from revoedaEditor.backend.pdkLoader import lazyPDKModule
 
 fabproc = lazyPDKModule("process")
 
@@ -40,3 +40,15 @@ v1 = ddef.viaDefTuple(
 )
 processVias = [con, v1]
 processViaNames = [item.name for item in processVias]
+
+po_path = ddef.layoutPathDefTuple(
+    "po", laylyr.poLayer_drw, "", 0.13, 10.0, 0.0, 0.0, 0.1, 10.0
+)
+m1_path = ddef.layoutPathDefTuple(
+    "m1", laylyr.m1Layer_drw, "", 0.2, 10.0, 0.0, 0.0, 0.1, 10.0
+)
+m2_path = ddef.layoutPathDefTuple(
+    "m2", laylyr.m2Layer_drw, "", 0.2, 10.0, 0.0, 0.0, 0.1, 10.0
+)
+processPaths = [m1_path, m2_path, po_path]
+processPathNames = [item.name for item in processPaths]

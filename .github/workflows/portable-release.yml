@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 carrierprincess
+
+name: Build Portable Releases (Windows & Linux)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            label: linux-x86_64
+          - os: windows-latest
+            label: windows-x86_64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux system libraries for Qt6
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libdbus-1-3
+
+      - name: Set up uv & Python 3.13
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies & PyInstaller
+        run: |
+          uv venv .venv --python 3.13
+          uv pip install --python .venv -e . pytest pyinstaller
+
+      - name: Run headless test suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          uv run --python .venv pytest revoedaEditor/tests
+
+      - name: Build portable executables (onefile + portable archive)
+        run: |
+          uv run --python .venv python packaging/build_portable.py --mode both
+
+      - name: Smoke-test standalone portable executable
+        env:
+          QT_QPA_PLATFORM: offscreen
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/smoke_proj"
+          EXE=$(ls dist/revoeda-2.0.0-* | grep -v -E '\.(tar\.gz|zip)$' | head -n 1)
+          echo "Testing standalone binary: $EXE"
+          "$EXE" --version
+          "$EXE" --project "$RUNNER_TEMP/smoke_proj" --smoke-test
+
+      - name: Upload portable release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: revoeda-${{ matrix.label }}
+          path: |
+            dist/revoeda-*
+          if-no-files-found: error

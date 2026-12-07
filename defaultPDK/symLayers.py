@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 #
-# Revolution EDA
+# RevoEDA — Independent fork of Revolution EDA
 # Copyright (c) 2024-2026 Revolution Semiconductor
 
 from dataclasses import replace
@@ -8,7 +8,7 @@ from dataclasses import replace
 from PySide6.QtCore import (Qt)
 from PySide6.QtGui import (QColor, QPen, QBrush)
 
-import revedaEditor.backend.dataDefinitions as ddef
+import revoedaEditor.backend.dataDefinitions as ddef
 
 # These layers are builtin layers that are used to create schematic and symbols
 # layers are not real layers to draw on but a collection of attributes that a particular

@@ -1,20 +1,23 @@
 [tool.poetry]
-name = "revolution-eda"
-version = "1.1.0"
-description = "Custom IC Design Environment for Professionals"
-authors = ["Revolution Semiconductor <48187772+eskiyerli@users.noreply.github.com>"]
+name = "revoeda"
+version = "2.0.0"
+description = "RevoEDA — Independent Community Fork of Revolution EDA for Custom IC Design"
+authors = [
+    "carrierprincess <262944110+carrierprincess@users.noreply.github.com>",
+    "Revolution Semiconductor <48187772+eskiyerli@users.noreply.github.com>",
+]
 license = "Mozilla Public License v2"
 readme = "README.md"
 packages = [
-    { include = "revedaEditor" },
-    { include = "reveda.py" },
+    { include = "revoedaEditor" },
+    { include = "revoeda.py" },
     { include = "defaultPDK" },
     { include = ".env.example" }
 ]
 
-homepage = "https://github.com/eskiyerli/revolution-eda"
-repository = "https://github.com/eskiyerli/revolution-eda"
-documentation = "https://github.com/eskiyerli/revolution-eda/tree/master/docs"
+homepage = "https://github.com/carrierprincess/revolution-eda"
+repository = "https://github.com/carrierprincess/revolution-eda"
+documentation = "https://github.com/carrierprincess/revolution-eda/tree/main/docs"
 keywords = ["EDA", "IC Design", "Semiconductor", "Layout", "Schematic"]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -26,26 +29,27 @@ classifiers = [
 
 include = [
     { path = "pyqtgraph/**" },
-    { path = "revedaEditor/fileio/schemas/*.json" },
-    { path = "revedaEditor/resources/bindkeys.json" },
-    { path = "revedaEditor/LICENSE.txt" }
+    { path = "registry/plugins.json" },
+    { path = "revoedaEditor/fileio/schemas/*.json" },
+    { path = "revoedaEditor/resources/bindkeys.json" },
+    { path = "revoedaEditor/resources/revoedaLogo.png" },
+    { path = "revoedaEditor/resources/lucide/*" },
+    { path = "revoedaEditor/LICENSE.txt" }
 ]
 exclude = [
     "examples",
+    "packaging",
     "icons",
-    "revedaEditor/tests",
-    "revedaLicense",
+    "revoedaEditor/tests",
+    "revoedaLicense",
     "scripts",
     "*.pem",
     "*.key",
-    "*.ps1",
-    "*.sh",
-    "test_license.py",
     "defaultPDK/*.sh"
 ]
 
 [tool.poetry.urls]
-"Bug Tracker" = "https://github.com/eskiyerli/revolution-eda/issues"
+"Bug Tracker" = "https://github.com/carrierprincess/revolution-eda/issues"
 
 [tool.poetry.dependencies]
 python = ">=3.12,<3.15"
@@ -77,7 +81,7 @@ nuitka = "^4.0"
 hypothesis = "^6.155.1"
 
 [tool.poetry.scripts]
-reveda = "reveda:main"
+revoeda = "revoeda:main"
 
 [build-system]
 requires = ["poetry-core"]
@@ -92,7 +96,7 @@ line-length = 92
 ignore = ["N999"]
 
 [tool.pyrefly]
-# The package lives at the repo root (revedaEditor/, reveda.py); without this,
+# The package lives at the repo root (revoedaEditor/, revoeda.py); without this,
 # Pyrefly infers the import root from the parent directory and cannot resolve
-# revedaEditor.* modules.
+# revoedaEditor.* modules.
 search-path = ["."]
