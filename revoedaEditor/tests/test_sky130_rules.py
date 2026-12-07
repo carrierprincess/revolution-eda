@@ -201,3 +201,5 @@ def test_tap_distance_is_left_to_the_full_check(table):
     nearest tap may be outside it."""
     live = {check["rule"]: check.get("live", True) for check in table["checks"]}
     assert live["lu.2"] is False and live["lu.3"] is False
+    # a well's tap can equally lie outside what is looked at
+    assert live["nwell.4"] is False

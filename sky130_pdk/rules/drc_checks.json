@@ -2179,7 +2179,8 @@
    "rule": "nwell.4",
    "kind": "empty",
    "text": "Every nwell must contain a tap with a licon",
-   "layer": "nwell_untapped"
+   "layer": "nwell_untapped",
+   "live": false
   },
   {
    "rule": "lu.2",
