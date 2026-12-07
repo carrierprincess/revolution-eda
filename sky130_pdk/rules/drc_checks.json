@@ -41,7 +41,8 @@
   "met3_pin": "met3.pin",
   "met4_pin": "met4.pin",
   "met5_pin": "met5.pin",
-  "li1_res_id": "li1.res"
+  "li1_res_id": "li1.res",
+  "diff_hv_tag": "diff.hv"
  },
  "derived": [
   [
@@ -860,6 +861,150 @@
    "and",
    "li1",
    "li1_res_id"
+  ],
+  [
+   "difftap_c",
+   "not",
+   "difftap",
+   "poly"
+  ],
+  [
+   "via3_wire",
+   "not",
+   "via3",
+   "capm"
+  ],
+  [
+   "via4_wire",
+   "not",
+   "via4",
+   "cap2m"
+  ],
+  [
+   "antenna_short",
+   "not",
+   "ptap_all",
+   "poly"
+  ],
+  [
+   "antenna_diode",
+   "not",
+   "difftap_c",
+   "antenna_short"
+  ],
+  [
+   "hv_c",
+   "interacting",
+   "difftap_c",
+   "diff_hv_tag"
+  ],
+  [
+   "hv_sd",
+   "interacting",
+   "sd_diff",
+   "diff_hv_tag"
+  ],
+  [
+   "hv_sd_n",
+   "not",
+   "hv_sd",
+   "nwell"
+  ],
+  [
+   "diff_tagged",
+   "interacting",
+   "diff",
+   "diff_hv_tag"
+  ],
+  [
+   "diff_untagged",
+   "not_interacting",
+   "diff",
+   "diff_hv_tag"
+  ],
+  [
+   "poly_hv_net",
+   "connected",
+   "poly",
+   "hv_c"
+  ],
+  [
+   "gate_hv_abut",
+   "interacting",
+   "gate",
+   "hv_sd"
+  ],
+  [
+   "poly_hv_gate",
+   "interacting",
+   "poly",
+   "gate_hv_abut"
+  ],
+  [
+   "hvpoly",
+   "or",
+   "poly_hv_net",
+   "poly_hv_gate"
+  ],
+  [
+   "hvpoly_field",
+   "not",
+   "hvpoly",
+   "diff"
+  ],
+  [
+   "diff_off_hvpoly",
+   "not_interacting",
+   "diff",
+   "hvpoly"
+  ],
+  [
+   "hvpoly_field_out",
+   "not_interacting",
+   "hvpoly_field",
+   "nwell"
+  ],
+  [
+   "hvpoly_field_in",
+   "inside",
+   "hvpoly_field",
+   "nwell"
+  ],
+  [
+   "diff_hvgate",
+   "interacting",
+   "diff",
+   "poly_hv_gate"
+  ],
+  [
+   "nwell_hv_net",
+   "connected",
+   "nwell",
+   "hv_c"
+  ],
+  [
+   "ndiff_off_hv_well",
+   "not",
+   "n_active",
+   "nwell_hv_net"
+  ],
+  [
+   "poly_res_ends",
+   "not",
+   "poly",
+   "poly_res_id"
+  ],
+  [
+   "xres_body",
+   "and",
+   "poly_resistor",
+   "urpm"
+  ],
+  [
+   "lvtn_diff",
+   "interacting",
+   "diff",
+   "lvtn"
   ]
  ],
  "checks": [
@@ -1048,7 +1193,10 @@
    "kind": "area",
    "text": "Min. nsdm area (um2)",
    "value": 0.265,
-   "layer": "nsdm"
+   "layer": "nsdm",
+   "covers": [
+    "psd.10a"
+   ]
   },
   {
    "rule": "psd.1",
@@ -1071,7 +1219,10 @@
    "kind": "area",
    "text": "Min. psdm area (um2)",
    "value": 0.255,
-   "layer": "psdm"
+   "layer": "psdm",
+   "covers": [
+    "nsd.10b"
+   ]
   },
   {
    "rule": "nsd.9",
@@ -1124,7 +1275,10 @@
    "kind": "size",
    "text": "Licon size",
    "value": 0.17,
-   "layer": "licon_std"
+   "layer": "licon_std",
+   "covers": [
+    "licon.3"
+   ]
   },
   {
    "rule": "licon.2",
@@ -1270,7 +1424,10 @@
    "kind": "size",
    "text": "Mcon size",
    "value": 0.17,
-   "layer": "mcon"
+   "layer": "mcon",
+   "covers": [
+    "ct.3"
+   ]
   },
   {
    "rule": "ct.2",
@@ -1338,7 +1495,10 @@
    "kind": "size",
    "text": "Via size",
    "value": 0.15,
-   "layer": "via"
+   "layer": "via",
+   "covers": [
+    "via.3"
+   ]
   },
   {
    "rule": "via.2",
@@ -1417,7 +1577,10 @@
    "kind": "size",
    "text": "Via2 size",
    "value": 0.2,
-   "layer": "via2"
+   "layer": "via2",
+   "covers": [
+    "via2.3"
+   ]
   },
   {
    "rule": "via2.2",
@@ -1491,7 +1654,10 @@
    "kind": "size",
    "text": "Via3 size",
    "value": 0.2,
-   "layer": "via3"
+   "layer": "via3",
+   "covers": [
+    "via3.3"
+   ]
   },
   {
    "rule": "via3.2",
@@ -1565,7 +1731,10 @@
    "kind": "size",
    "text": "Via4 size",
    "value": 0.8,
-   "layer": "via4"
+   "layer": "via4",
+   "covers": [
+    "via4.3"
+   ]
   },
   {
    "rule": "via4.2",
@@ -2410,7 +2579,10 @@
    "kind": "grid",
    "text": "nwell must be on the 0.005 grid",
    "value": 0.005,
-   "layer": "nwell"
+   "layer": "nwell",
+   "covers": [
+    "x.1a"
+   ]
   },
   {
    "rule": "x.1b",
@@ -2769,7 +2941,451 @@
    "text": "Min. li1 resistor width",
    "value": 0.29,
    "layer": "li1_resistor"
+  },
+  {
+   "rule": "ar.poly.1",
+   "kind": "antenna",
+   "text": "Max. ratio of poly sidewall area to the gate area on its net",
+   "value": 50,
+   "layer": "poly",
+   "measure": "perimeter",
+   "thickness": 0.18
+  },
+  {
+   "rule": "ar.licon.1",
+   "kind": "antenna",
+   "text": "Max. ratio of licon area to the gate area on its net",
+   "value": 3,
+   "layer": "licon1",
+   "measure": "area"
+  },
+  {
+   "rule": "ar.li.1",
+   "kind": "antenna",
+   "text": "Max. ratio of li sidewall area to the gate area on its net",
+   "value": 75,
+   "layer": "li1",
+   "measure": "perimeter",
+   "thickness": 0.1,
+   "k": 450
+  },
+  {
+   "rule": "ar.mcon.1",
+   "kind": "antenna",
+   "text": "Max. ratio of mcon area to the gate area on its net",
+   "value": 3,
+   "layer": "mcon",
+   "measure": "area",
+   "k": 18
+  },
+  {
+   "rule": "ar.met1.1",
+   "kind": "antenna",
+   "text": "Max. ratio of met1 sidewall area to the gate area on its net",
+   "value": 400,
+   "layer": "met1",
+   "measure": "perimeter",
+   "thickness": 0.35,
+   "k": 400,
+   "bonus": 2200
+  },
+  {
+   "rule": "ar.via.1",
+   "kind": "antenna",
+   "text": "Max. ratio of via area to the gate area on its net",
+   "value": 6,
+   "layer": "via",
+   "measure": "area",
+   "k": 36
+  },
+  {
+   "rule": "ar.met2.1",
+   "kind": "antenna",
+   "text": "Max. ratio of met2 sidewall area to the gate area on its net",
+   "value": 400,
+   "layer": "met2",
+   "measure": "perimeter",
+   "thickness": 0.35,
+   "k": 400,
+   "bonus": 2200
+  },
+  {
+   "rule": "ar.via2.1",
+   "kind": "antenna",
+   "text": "Max. ratio of via2 area to the gate area on its net",
+   "value": 6,
+   "layer": "via2",
+   "measure": "area",
+   "k": 36
+  },
+  {
+   "rule": "ar.met3.1",
+   "kind": "antenna",
+   "text": "Max. ratio of met3 sidewall area to the gate area on its net",
+   "value": 400,
+   "layer": "met3",
+   "measure": "perimeter",
+   "thickness": 0.8,
+   "k": 400,
+   "bonus": 2200
+  },
+  {
+   "rule": "ar.via3.1",
+   "kind": "antenna",
+   "text": "Max. ratio of via3 area to the gate area on its net",
+   "value": 6,
+   "layer": "via3_wire",
+   "measure": "area",
+   "k": 36
+  },
+  {
+   "rule": "ar.met4.1",
+   "kind": "antenna",
+   "text": "Max. ratio of met4 sidewall area to the gate area on its net",
+   "value": 400,
+   "layer": "met4",
+   "measure": "perimeter",
+   "thickness": 0.8,
+   "k": 400,
+   "bonus": 2200
+  },
+  {
+   "rule": "ar.via4.1",
+   "kind": "antenna",
+   "text": "Max. ratio of via4 area to the gate area on its net",
+   "value": 6,
+   "layer": "via4_wire",
+   "measure": "area",
+   "k": 36
+  },
+  {
+   "rule": "ar.met5.1",
+   "kind": "antenna",
+   "text": "Max. ratio of met5 sidewall area to the gate area on its net",
+   "value": 400,
+   "layer": "met5",
+   "measure": "perimeter",
+   "thickness": 1.2,
+   "k": 400,
+   "bonus": 2200
+  },
+  {
+   "rule": "pd.fom",
+   "kind": "density",
+   "text": "fom must cover at least 0.33 of every 700 um window",
+   "layer": "difftap",
+   "window": 700,
+   "step": 70,
+   "min": 0.33
+  },
+  {
+   "rule": "pd.fom",
+   "kind": "density",
+   "text": "fom must cover at most 0.57 of every 700 um window",
+   "layer": "difftap",
+   "window": 700,
+   "step": 70,
+   "max": 0.57
+  },
+  {
+   "rule": "pd.li",
+   "kind": "density",
+   "text": "li must cover at least 0.35 of every 700 um window",
+   "layer": "li1",
+   "window": 700,
+   "step": 70,
+   "min": 0.35
+  },
+  {
+   "rule": "pd.li",
+   "kind": "density",
+   "text": "li must cover at most 0.60 of every 700 um window",
+   "layer": "li1",
+   "window": 700,
+   "step": 70,
+   "max": 0.6
+  },
+  {
+   "rule": "pd.met1",
+   "kind": "density",
+   "text": "met1 must cover at least 0.35 of every 700 um window",
+   "layer": "met1",
+   "window": 700,
+   "step": 70,
+   "min": 0.35
+  },
+  {
+   "rule": "pd.met1",
+   "kind": "density",
+   "text": "met1 must cover at most 0.60 of every 700 um window",
+   "layer": "met1",
+   "window": 700,
+   "step": 70,
+   "max": 0.6
+  },
+  {
+   "rule": "pd.met2",
+   "kind": "density",
+   "text": "met2 must cover at least 0.35 of every 700 um window",
+   "layer": "met2",
+   "window": 700,
+   "step": 70,
+   "min": 0.35
+  },
+  {
+   "rule": "pd.met2",
+   "kind": "density",
+   "text": "met2 must cover at most 0.60 of every 700 um window",
+   "layer": "met2",
+   "window": 700,
+   "step": 70,
+   "max": 0.6
+  },
+  {
+   "rule": "pd.met3",
+   "kind": "density",
+   "text": "met3 must cover at least 0.35 of every 700 um window",
+   "layer": "met3",
+   "window": 700,
+   "step": 70,
+   "min": 0.35
+  },
+  {
+   "rule": "pd.met3",
+   "kind": "density",
+   "text": "met3 must cover at most 0.60 of every 700 um window",
+   "layer": "met3",
+   "window": 700,
+   "step": 70,
+   "max": 0.6
+  },
+  {
+   "rule": "pd.met4",
+   "kind": "density",
+   "text": "met4 must cover at least 0.35 of every 700 um window",
+   "layer": "met4",
+   "window": 700,
+   "step": 70,
+   "min": 0.35
+  },
+  {
+   "rule": "pd.met4",
+   "kind": "density",
+   "text": "met4 must cover at most 0.60 of every 700 um window",
+   "layer": "met4",
+   "window": 700,
+   "step": 70,
+   "max": 0.6
+  },
+  {
+   "rule": "pd.met5",
+   "kind": "density",
+   "text": "met5 must cover at least 0.45 of every 700 um window",
+   "layer": "met5",
+   "window": 700,
+   "step": 70,
+   "min": 0.45
+  },
+  {
+   "rule": "pd.met5",
+   "kind": "density",
+   "text": "met5 must cover at most 0.76 of every 700 um window",
+   "layer": "met5",
+   "window": 700,
+   "step": 70,
+   "max": 0.76
+  },
+  {
+   "rule": "difftap.4",
+   "kind": "channel",
+   "text": "Min. tap length away from the one diffusion it abuts",
+   "value": 0.29,
+   "measure": "length",
+   "ends": 1,
+   "layer": "tap_lv",
+   "diff": "diff"
+  },
+  {
+   "rule": "difftap.5",
+   "kind": "channel",
+   "text": "Min. tap length between the two diffusions it abuts",
+   "value": 0.4,
+   "measure": "length",
+   "ends": 2,
+   "layer": "tap_lv",
+   "diff": "diff",
+   "periphery": true
+  },
+  {
+   "rule": "hvdifftap.16",
+   "kind": "channel",
+   "text": "Min. length of a tap abutting diff inside hvi",
+   "value": 0.7,
+   "measure": "length",
+   "layer": "tap_hv",
+   "diff": "diff"
+  },
+  {
+   "rule": "rpm.1b",
+   "kind": "channel",
+   "text": "A 2000 ohm/square precision resistor must be 0.35, 0.69, 1.41, 2.85 or 5.73 wide",
+   "value": 0.35,
+   "allowed": [
+    0.35,
+    0.69,
+    1.41,
+    2.85,
+    5.73
+   ],
+   "layer": "xres_body",
+   "diff": "poly_res_ends",
+   "covers": [
+    "rpm.1c",
+    "rpm.1d",
+    "rpm.1e",
+    "rpm.1f"
+   ]
+  },
+  {
+   "rule": "ncm.5",
+   "kind": "separation",
+   "text": "Min. ncm space to diff holding lvtn",
+   "value": 0.23,
+   "layer": "ncm",
+   "to": "lvtn_diff",
+   "periphery": true
+  },
+  {
+   "rule": "hv.diff.1a",
+   "kind": "separation",
+   "text": "Min. space of a high-voltage source or drain to other diff",
+   "value": 0.3,
+   "layer": "hv_sd",
+   "to": "diff_untagged"
+  },
+  {
+   "rule": "hv.diff.2",
+   "kind": "separation",
+   "text": "Min. space of nwell on a high-voltage net to n+ diff",
+   "value": 0.43,
+   "layer": "nwell_hv_net",
+   "to": "ndiff_off_hv_well"
+  },
+  {
+   "rule": "hv.diff.3a",
+   "kind": "separation",
+   "text": "Min. space of an n+ high-voltage source or drain to nwell",
+   "value": 0.55,
+   "layer": "hv_sd_n",
+   "to": "nwell"
+  },
+  {
+   "rule": "hv.poly.2",
+   "kind": "separation",
+   "text": "Min. space of high-voltage poly on field to diff",
+   "value": 0.3,
+   "layer": "hvpoly_field",
+   "to": "diff_off_hvpoly"
+  },
+  {
+   "rule": "hv.poly.3",
+   "kind": "separation",
+   "text": "Min. space of high-voltage poly on field to nwell",
+   "value": 0.55,
+   "layer": "hvpoly_field_out",
+   "to": "nwell"
+  },
+  {
+   "rule": "hv.poly.4",
+   "kind": "enclosure",
+   "text": "Min. nwell enclosure of high-voltage poly on field",
+   "value": 0.3,
+   "layer": "hvpoly_field_in",
+   "by": "nwell"
+  },
+  {
+   "rule": "hv.poly.6a",
+   "kind": "enclosure",
+   "text": "Min. poly extension beyond a high-voltage gate",
+   "value": 0.16,
+   "layer": "diff_hvgate",
+   "by": "poly",
+   "covers": [
+    "hv.poly.6b"
+   ]
   }
  ],
- "core": "core"
+ "core": "core",
+ "connect": [
+  [
+   "licon1",
+   "poly",
+   "li1"
+  ],
+  [
+   "licon1",
+   "difftap_c",
+   "li1"
+  ],
+  [
+   "mcon",
+   "li1",
+   "met1"
+  ],
+  [
+   "via",
+   "met1",
+   "met2"
+  ],
+  [
+   "via2",
+   "met2",
+   "met3"
+  ],
+  [
+   "via3_wire",
+   "met3",
+   "met4"
+  ],
+  [
+   "via4_wire",
+   "met4",
+   "met5"
+  ],
+  [
+   "ntap_all",
+   "difftap_c"
+  ],
+  [
+   "ntap_all",
+   "nwell"
+  ],
+  [
+   "hv_c",
+   "difftap_c"
+  ]
+ ],
+ "antenna": {
+  "gate": "gate",
+  "gate_on": "poly",
+  "diode": "antenna_diode",
+  "diode_on": "difftap_c",
+  "short": "antenna_short",
+  "order": [
+   "difftap_c",
+   "poly",
+   "licon1",
+   "li1",
+   "mcon",
+   "met1",
+   "via",
+   "met2",
+   "via2",
+   "met3",
+   "via3_wire",
+   "met4",
+   "via4_wire",
+   "met5"
+  ]
+ }
 }

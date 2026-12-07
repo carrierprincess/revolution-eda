@@ -11,7 +11,7 @@ RevoEDA's table format. It has not been run against the foundry decks.
 | Part | State |
 | --- | --- |
 | Layers | The drawn stack from wells to metal 5, implants, resistor and device markers, pins and labels. |
-| Design rules | 248 checks under 190 rule names: wells, diffusion and tap, poly, implants, contacts, local interconnect, metal 1 to 5 and their vias, 5 V and threshold layers. |
+| Design rules | 287 checks under 222 rule names: wells, diffusion and tap, poly, implants, contacts, local interconnect, metal 1 to 5 and their vias, 5 V and threshold layers. |
 | Devices | Nineteen cells, each with a symbol, a layout cell and extraction. Seven transistors with multi-finger cells: 1.8 V NMOS and PMOS, their low-threshold versions, the high-threshold PMOS, and the 5 V NMOS and PMOS. Ten precision poly resistors: 300 and 2000 ohm/square, each in five fixed widths. Two MIM capacitors. |
 | Models | Every device. The transistors come in five process corners (tt, ff, ss, sf, fs); resistors and capacitors are typical only. A testbench's first PVT corner picks the section. See `models/ngspice/NOTICE.md`. |
 | Example | An inverter and a five-stage ring oscillator made of five placed inverters, each with a layout, a schematic and a testbench. |
@@ -24,22 +24,36 @@ inside the `areaid.core` marker, and the published rules about that marker's bou
 checked. The rules that apply inside a memory core are not published, so nothing is checked
 there in their place.
 
+## Antenna, density and high-voltage rules
+
+- Antenna rules (`ar.*`) follow SkyWater's published ratios for the five-metal stack: the
+  sidewall area of each wiring layer, or the area of each cut layer, against the gate area
+  on the same net as it stands when that layer is etched. A diffusion on the net raises the
+  limit as published, and a net tied to a substrate tap is not checked.
+- Density (`pd.*`) is checked in 700 um windows stepped by 70 um, with the limits the open
+  PDK installer's density check uses. SkyWater's published sheet names an oxide density
+  without defining it, so its own figure is not used. A layout smaller than one window is
+  not checked, and fill shapes are not counted because the kit has no fill layers.
+- The high-voltage rules (`hv.*`) apply to sources and drains marked with `diff.hv`, to
+  poly and nwell on their nets, and to gates beside them.
+
 ## Rules that are not checked
 
 These need measurements the rule engine does not have yet, or apply only to special cells:
 
-- Metal slotting and pattern density.
-- Tap width where it abuts diffusion (difftap.4, difftap.5, difftap.7).
-- Spacing rules that depend on a net's voltage (the hv.* rules).
+- Metal slotting, and the spacing of an edge where tap abuts diffusion (difftap.7).
+- High-voltage rules that depend on a text tag or on a resistor or diode being on the net
+  (hv.nwell.1, hv.diff.1b, hv.diff.3b), and the 12 V marker rules.
 - MIM capacitor rules. SkyWater's published sheet gives no values for them; the capacitor
   cells use a 0.14 um bottom-plate and contact margin, which is not checked.
-- Contact count and exact width of precision resistors (rpm.1b to rpm.1k). The 2000
-  ohm/square implant has no published sheet; it is checked with the 300 ohm/square rules.
+- Contact count of precision resistors (rpm.1g to rpm.1k). The 2000 ohm/square implant has
+  no published sheet; it is checked with the 300 ohm/square rules.
 - Rules of the copper metal option and the current-density comparisons, which do not
   apply to the aluminum process this kit describes.
 - Rules of devices the kit does not have: extended-drain transistors, varactors, finger
-  capacitors, the photodiode and the redistribution layer.
-- Antenna, inductor, pad and seal ring rules.
+  capacitors, the photodiode, fuses and the redistribution layer.
+- Rules written for named foundry cells or for test modules.
+- Inductor, pad, passivation and seal ring rules.
 
 ## Wiring extraction
 

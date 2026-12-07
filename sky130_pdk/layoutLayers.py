@@ -90,6 +90,7 @@ _LAYERS = [
     ('text', 'label', 83, 44, (255, 255, 255), 't'),
     # memory core marker; periphery-only rules are not checked inside it
     ('areaid', 'core', 81, 2, (120, 120, 170), 'd'),
+    ('diff', 'hv', 65, 8, (200, 150, 90), 'd'),
 ]
 
 LAYERS = {}

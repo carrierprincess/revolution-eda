@@ -533,6 +533,12 @@ def loadRuleTable(path: Path) -> dict:
     names the region that marks a memory core; a check with ``"periphery":
     true`` is not reported inside it. ``covers`` on a check lists further
     published rule names the same check settles.
+
+    ``connect`` lists how conductors join (see ``Nets``); the ``connected`` and
+    ``not_connected`` operations and the ``antenna`` checks trace nets through
+    it. ``antenna`` names the regions and layer order those checks use (see
+    ``antennaViolations``). A ``density`` check scans windows (see
+    ``densityViolations``).
     """
     path = Path(path)
     table = json.loads(path.read_text(encoding="utf-8"))
@@ -575,6 +581,85 @@ _OPS = {
 }
 
 
+def _pairs(a: Region, b: Region) -> list:
+    """Index pairs of polygons of ``a`` and ``b`` that share area."""
+    if not a or not b:
+        return []
+    out = []
+    bb = b.boxes()
+    for i, (poly, box) in enumerate(zip(a.polys, a.boxes())):
+        hits = np.nonzero((bb[:, 0] < box[2]) & (bb[:, 2] > box[0])
+                          & (bb[:, 1] < box[3]) & (bb[:, 3] > box[1]))[0]
+        for j in hits:
+            if gdstk.boolean([poly], [b.polys[j]], "and", precision=_PRECISION):
+                out.append((i, int(j)))
+    return out
+
+
+class Nets:
+    """Which polygons of a table's conductors are joined, layer by layer.
+
+    The table's ``connect`` list holds ``[cut, lower, upper]`` (a cut joins the
+    two conductors it lands on) and ``[a, b]`` (two conductors join where they
+    overlap). ``groups(allowed)`` joins through only the named layers, which is
+    how a net looks partway through fabrication.
+    """
+
+    def __init__(self, table: dict, regions: dict):
+        self.regions = regions
+        self.links = []  # (layers needed, node, node)
+        self.cutNodes = {}  # cut name -> [(cut index, lower conductor node)]
+        for rule in table.get("connect", []):
+            if len(rule) == 3:
+                cut, low, high = rule
+                onLow = {}
+                for i, j in _pairs(regions[cut], regions[low]):
+                    onLow.setdefault(i, []).append(j)
+                    self.cutNodes.setdefault(cut, []).append((i, (low, j)))
+                for i, j in _pairs(regions[cut], regions[high]):
+                    for k in onLow.get(i, []):
+                        self.links.append(({cut, low, high}, (low, k), (high, j)))
+            else:
+                a, b = rule
+                for i, j in _pairs(regions[a], regions[b]):
+                    self.links.append(({a, b}, (a, i), (b, j)))
+        self._cache = {}
+
+    @classmethod
+    def of(cls, table: dict, regions: dict) -> "Nets":
+        """The nets of a set of regions, traced once and kept with them."""
+        if "_nets" not in regions:
+            regions["_nets"] = cls(table, regions)
+        return regions["_nets"]
+
+    def groups(self, allowed=None):
+        """A function giving a node's net, joined through only the ``allowed`` layers."""
+        key = None if allowed is None else frozenset(allowed)
+        if key not in self._cache:
+            parent = {}
+
+            def find(node):
+                root = node
+                while parent.setdefault(root, root) != root:
+                    root = parent[root]
+                while parent[node] != root:
+                    parent[node], node = root, parent[node]
+                return root
+
+            for needs, a, b in self.links:
+                if key is None or needs <= key:
+                    parent[find(a)] = find(b)
+            self._cache[key] = find
+        return self._cache[key]
+
+    def connected(self, a: str, b: str) -> Region:
+        """Polygons of conductor ``a`` on a net that holds a polygon of ``b``."""
+        find = self.groups()
+        marked = {find((b, j)) for j in range(len(self.regions[b]))}
+        return Region([p for i, p in enumerate(self.regions[a].polys)
+                       if find((a, i)) in marked], merged=True)
+
+
 def buildRegions(table: dict, shapes: dict) -> dict:
     """Named regions for a rule table from ``{"Layer.purpose": [polygons]}``."""
     regions = {}
@@ -583,9 +668,115 @@ def buildRegions(table: dict, shapes: dict) -> dict:
         polys = [p for s in sources for p in shapes.get(s, [])]
         regions[name] = Region(polys)
     for name, op, *operands in table.get("derived", []):
+        if op in ("connected", "not_connected"):
+            # polygons of the first conductor on (or off) the nets of the second;
+            # every conductor of the table's ``connect`` list must be defined above
+            on = Nets.of(table, regions).connected(*operands)
+            regions[name] = on if op == "connected" else regions[operands[0]] - on
+            continue
         regions[name] = _OPS[op](*[regions[o] if isinstance(o, str) else o
                                    for o in operands])
     return regions
+
+
+def _perimeter(poly) -> float:
+    pts = poly.points
+    return float(np.hypot(*(np.roll(pts, -1, axis=0) - pts).T).sum())
+
+
+def antennaViolations(table: dict, check: dict, regions: dict) -> list:
+    """Gates whose net collects too much charge while one layer is etched.
+
+    ``table["antenna"]`` names the gate region, the conductor it sits on, the
+    conductor diodes sit on, the diode and short regions, and the layers in the
+    order they are made. The check names one of those layers, how its exposed
+    area is measured (``perimeter`` times ``thickness``, or ``area``), the
+    largest allowed ratio to gate area, and the allowance ``k`` per square
+    micrometer of diode plus a flat ``bonus`` when the net has any diode.
+    Returns ``(gate polygon, ratio, limit)``.
+    """
+    spec = table["antenna"]
+    nets = Nets.of(table, regions)
+    order = spec["order"]
+    layer = check["layer"]
+    find = nets.groups(order[:order.index(layer) + 1])
+    gates, diodes, shorts = (regions[spec[k]] for k in ("gate", "diode", "short"))
+    gateArea, firstGate, diodeArea, shorted, exposed = {}, {}, {}, set(), {}
+    for i, j in _pairs(gates, regions[spec["gate_on"]]):
+        net = find((spec["gate_on"], j))
+        gateArea[net] = gateArea.get(net, 0.0) + abs(gates.polys[i].area())
+        firstGate.setdefault(net, gates.polys[i])
+    if not gateArea:
+        return []
+    for i, j in _pairs(diodes, regions[spec["diode_on"]]):
+        net = find((spec["diode_on"], j))
+        diodeArea[net] = diodeArea.get(net, 0.0) + abs(diodes.polys[i].area())
+    for i, j in _pairs(shorts, regions[spec["diode_on"]]):
+        shorted.add(find((spec["diode_on"], j)))
+    if check.get("measure", "perimeter") == "perimeter":
+        thickness = float(check["thickness"]) * 1000.0
+        for i, poly in enumerate(regions[layer].polys):
+            net = find((layer, i))
+            exposed[net] = exposed.get(net, 0.0) + _perimeter(poly) * thickness
+    else:
+        cuts, seen = regions[layer], set()
+        for i, node in nets.cutNodes.get(layer, []):
+            net = find(node)
+            if (i, net) not in seen:
+                seen.add((i, net))
+                exposed[net] = exposed.get(net, 0.0) + abs(cuts.polys[i].area())
+    limit, out = _value(table, check), []
+    for net, area in gateArea.items():
+        if net in shorted or area <= 0:
+            continue
+        ratio = exposed.get(net, 0.0) / area
+        diode = diodeArea.get(net, 0.0)
+        if diode > 0 and check.get("k") is not None:
+            ratio -= float(check["k"]) * diode / 1e6 + float(check.get("bonus", 0))
+        if ratio > limit + 1e-6:
+            out.append((firstGate[net], ratio, limit))
+    return out
+
+
+def densityViolations(table: dict, check: dict, regions: dict) -> list:
+    """Windows where a layer covers too little or too much of the area.
+
+    A square ``window`` (micrometers) moves over the layout's extent in ``step``
+    micrometers. A layout smaller than one window is not checked. Returns
+    ``(window box, density, limit)``.
+    """
+    window, step = float(check["window"]) * 1000.0, float(check["step"]) * 1000.0
+    boxes = [regions[n].boxes() for n in table.get("layers", {}) if regions[n]]
+    if not boxes:
+        return []
+    every = np.vstack(boxes)
+    x0, y0, x1, y1 = every[:, 0].min(), every[:, 1].min(), every[:, 2].max(), every[:, 3].max()
+    if x1 - x0 < window or y1 - y0 < window:
+        return []
+
+    def starts(low, high):
+        at = list(np.arange(low, high - window + 0.5, step))
+        if high - window - at[-1] > 0.5:
+            at.append(high - window)  # the last window ends on the far edge
+        return at
+
+    def within(polys, low, high, axis):
+        cut = gdstk.slice(polys, [low, high], "x" if axis == 0 else "y", precision=_PRECISION)
+        return cut[1] if len(cut) == 3 else []
+
+    out, lo, hi = [], check.get("min"), check.get("max")
+    polys = regions[check["layer"]].polys
+    for wx in starts(x0, x1):
+        column = within(polys, wx, wx + window, 0) if polys else []
+        for wy in starts(y0, y1):
+            area = sum(abs(p.area()) for p in within(column, wy, wy + window, 1)) if column else 0.0
+            density = area / (window * window)
+            box = [(wx, wy), (wx + window, wy), (wx + window, wy + window), (wx, wy + window)]
+            if lo is not None and density < float(lo) - 1e-9:
+                out.append((box, density, float(lo)))
+            elif hi is not None and density > float(hi) + 1e-9:
+                out.append((box, density, float(hi)))
+    return out
 
 
 def _boxOf(points) -> tuple:
@@ -667,13 +858,23 @@ def runCheck(table: dict, check: dict, regions: dict) -> list:
                 continue
             grown = gdstk.offset(near, 1, join="miter", tolerance=4, precision=_PRECISION)
             strips = gdstk.boolean(grown, [gate], "and", precision=_PRECISION)
-            if not strips:
+            if not strips or len(strips) != check.get("ends", len(strips)):
                 continue
             width = sum(abs(p.area()) for p in strips) / len(strips)
             measured = width if check.get("measure", "width") == "width" \
                 else abs(gate.area()) / width
-            if measured < limit * 1000.0 - 0.5:
+            if "allowed" in check:
+                # the size must be one of a list of exact values
+                if min(abs(measured - a * 1000.0) for a in check["allowed"]) > 0.5:
+                    add(gate.points, measured / 1000.0, limit)
+            elif measured < limit * 1000.0 - 0.5:
                 add(gate.points, measured / 1000.0, limit)
+    elif kind == "antenna":
+        for gate, ratio, limit in antennaViolations(table, check, regions):
+            add(gate.points, ratio, limit)
+    elif kind == "density":
+        for box, density, limit in densityViolations(table, check, regions):
+            add(box, density, limit)
     elif kind == "angles":
         # edges must run at multiples of ``value`` degrees: 90 or 45
         step = _value(table, check)

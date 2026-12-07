@@ -280,3 +280,108 @@ def test_wide_metal_spacing_reaches_what_extends_from_it_but_not_its_own_wire():
     assert drc.runTable(table, {"m.drawing": [plate, tail, clear]})[0] == []
     narrowPair = [rect(0, 0, 1000, 140), rect(0, 280, 1000, 420)]  # ordinary wires 0.14 apart
     assert drc.runTable(table, {"m.drawing": narrowPair})[0] == []
+
+
+def _antennaTable(**check):
+    return {"layers": {"diff": "d.drawing", "poly": "p.drawing", "con": "c.drawing",
+                       "m1": "m1.drawing", "tie": "t.drawing"},
+            "derived": [["gate", "and", "poly", "diff"], ["sd", "not", "diff", "poly"],
+                        ["short", "and", "sd", "tie"], ["diode", "not", "sd", "short"]],
+            "_values": {}, "connect": [["con", "poly", "m1"], ["con", "sd", "m1"]],
+            "antenna": {"gate": "gate", "gate_on": "poly", "diode": "diode", "diode_on": "sd",
+                        "short": "short", "order": ["sd", "poly", "con", "m1"]},
+            "checks": [{"rule": "ar", "kind": "antenna", "layer": "m1", "measure": "perimeter",
+                        "thickness": 0.35, "value": 400, **check}]}
+
+
+def _antennaShapes(wire: float) -> dict:
+    """A 1 x 1 um gate whose poly is contacted to a metal wire ``wire`` um long."""
+    return {"d.drawing": [rect(0, 0, 3000, 1000)], "p.drawing": [rect(1000, -500, 2000, 2000)],
+            "c.drawing": [rect(1400, 1600, 1600, 1800)],
+            "m1.drawing": [rect(1300, 1500, 1300 + wire * 1000, 1900)]}
+
+
+def test_antenna_ratio_is_wire_sidewall_over_gate_area():
+    table = _antennaTable()
+    # perimeter 2 * (1000 + 0.4) um * 0.35 um over 1 um2 of gate = 700: too much
+    found = drc.runTable(table, _antennaShapes(1000))[0]
+    assert [(v.rule, round(v.value, 1)) for v in found] == [("ar", 700.3)]
+    # 500 um of wire gives 350: allowed
+    assert drc.runTable(table, _antennaShapes(500))[0] == []
+
+
+def test_antenna_allows_more_with_a_diode_and_skips_a_tied_net():
+    table = _antennaTable(k=400, bonus=2200)
+    shapes = _antennaShapes(1000)
+    # the long wire also lands on a separate 1 um2 diffusion: a diode on the net
+    shapes["d.drawing"].append(rect(900000, 0, 901000, 1000))
+    shapes["c.drawing"].append(rect(900400, 1600, 900600, 1800))
+    shapes["d.drawing"][1] = rect(900000, 0, 901000, 2000)
+    assert drc.runTable(table, shapes)[0] == []
+    plain = _antennaTable()  # without the allowance the same layout fails
+    assert len(drc.runTable(plain, shapes)[0]) == 1
+    shapes["t.drawing"] = [rect(899000, -1000, 902000, 3000)]  # now it is a substrate tie
+    assert drc.runTable(plain, shapes)[0] == []
+
+
+def test_antenna_counts_only_what_exists_when_the_layer_is_etched():
+    table = _antennaTable()
+    table["checks"] = [{"rule": "poly", "kind": "antenna", "layer": "poly",
+                        "measure": "perimeter", "thickness": 0.18, "value": 50},
+                       {"rule": "cut", "kind": "antenna", "layer": "con", "measure": "area",
+                        "value": 0.03}]
+    found = drc.runTable(table, _antennaShapes(1000))[0]
+    # poly: 7 um of edge * 0.18 = 1.26, fine; the 0.04 um2 contact is over 0.03
+    assert [(v.rule, round(v.value, 2)) for v in found] == [("cut", 0.04)]
+
+
+def test_connected_selects_shapes_by_net():
+    table = {"layers": {"m1": "m1.drawing", "m2": "m2.drawing", "v": "v.drawing",
+                        "tag": "tag.drawing"},
+             "derived": [["tagged", "interacting", "m1", "tag"], ["hot", "connected", "m2", "tagged"],
+                         ["cold", "not_connected", "m2", "tagged"]],
+             "_values": {}, "connect": [["v", "m1", "m2"], ["tagged", "m1"]],
+             "checks": [{"rule": "hot", "kind": "empty", "layer": "hot"},
+                        {"rule": "cold", "kind": "empty", "layer": "cold"}]}
+    shapes = {"m1.drawing": [rect(0, 0, 1000, 200), rect(0, 1000, 1000, 1200)],
+              "tag.drawing": [rect(0, 0, 100, 100)],
+              "v.drawing": [rect(800, 50, 900, 150), rect(800, 1050, 900, 1150)],
+              "m2.drawing": [rect(700, 0, 3000, 200), rect(700, 1000, 3000, 1200)]}
+    found = drc.runTable(table, shapes)[0]
+    assert sorted((v.rule, v.box[1]) for v in found) == [("cold", 1000.0), ("hot", 0.0)]
+
+
+def test_density_scans_windows_and_leaves_small_layouts_alone():
+    table = {"layers": {"m": "m.drawing", "edge": "e.drawing"}, "derived": [], "_values": {},
+             "checks": [{"rule": "low", "kind": "density", "layer": "m", "window": 100,
+                         "step": 50, "min": 0.3},
+                        {"rule": "high", "kind": "density", "layer": "m", "window": 100,
+                         "step": 50, "max": 0.6}]}
+    um = 1000
+    frame = [rect(0, 0, 200 * um, 100 * um)]  # the layout's extent: 200 x 100 um
+    # left half full, right half empty: windows at x = 0, 50, 100 hold 1.0, 0.5, 0.0
+    shapes = {"e.drawing": frame, "m.drawing": [rect(0, 0, 100 * um, 100 * um)]}
+    found = drc.runTable(table, shapes)[0]
+    assert sorted((v.rule, v.box[0] / um, round(v.value, 2)) for v in found) == [
+        ("high", 0.0, 1.0), ("low", 100.0, 0.0)]
+    small = {"e.drawing": [rect(0, 0, 50 * um, 50 * um)], "m.drawing": [rect(0, 0, um, um)]}
+    assert drc.runTable(table, small)[0] == []
+
+
+def test_channel_can_ask_for_exact_sizes_and_a_number_of_neighbors():
+    table = {"layers": {"body": "b.drawing", "end": "e.drawing"}, "derived": [], "_values": {},
+             "checks": [{"rule": "exact", "kind": "channel", "value": 0.35, "allowed": [0.35, 0.69],
+                         "layer": "body", "diff": "end"},
+                        {"rule": "one", "kind": "channel", "value": 0.29, "measure": "length",
+                         "ends": 1, "layer": "body", "diff": "end"},
+                        {"rule": "two", "kind": "channel", "value": 0.4, "measure": "length",
+                         "ends": 2, "layer": "body", "diff": "end"}]}
+    def rules(width, length, both=True):
+        ends = [rect(-500, 0, 0, width)] + ([rect(length, 0, length + 500, width)] if both else [])
+        shapes = {"b.drawing": [rect(0, 0, length, width)], "e.drawing": ends}
+        return sorted(v.rule for v in drc.runTable(table, shapes)[0])
+    assert rules(690, 2000) == []
+    assert rules(500, 2000) == ["exact"]
+    assert rules(350, 300) == ["two"]  # 0.3 long between two neighbors: under 0.4
+    assert rules(350, 300, both=False) == []  # one neighbor: 0.29 is enough
+    assert rules(350, 250, both=False) == ["one"]
