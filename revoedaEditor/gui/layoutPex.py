@@ -212,8 +212,10 @@ class pexPanel(QDockWidget):
             self.tree.addTopLevelItem(row)
             for other, value in sorted(partners.items(), key=lambda item: -item[1]):
                 row.addChild(QTreeWidgetItem([f"to {other}", "", f"{value:.4f}"]))
+        self.tree.expandAll()  # size the first column for the indented partner rows too
         for column in range(4):
             self.tree.resizeColumnToContents(column)
+        self.tree.collapseAll()
         self.editor.logger.info(
             f"Parasitics of {result.cellName}: {result.total:.3f} fF, {result.path}")
 

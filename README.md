@@ -2,6 +2,14 @@
   <img src="docs/assets/revoeda-banner.png" alt="RevoEDA" width="100%" />
 
   <h3>Open Custom IC Schematic, Layout, SDL &amp; SPICE Design Suite</h3>
+
+  <p>
+    <img alt="License: MPL 2.0" src="https://img.shields.io/badge/license-MPL--2.0-38bdf8?style=flat-square" />
+    <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-f59e0b?style=flat-square" />
+    <img alt="PySide6" src="https://img.shields.io/badge/ui-PySide6-22c55e?style=flat-square" />
+    <img alt="Linux and Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-94a3b8?style=flat-square" />
+    <img alt="Status: work in progress" src="https://img.shields.io/badge/status-work%20in%20progress-ef4444?style=flat-square" />
+  </p>
 </div>
 
 ---
@@ -13,6 +21,39 @@
 RevoEDA is a desktop suite for custom integrated circuit design: schematic, symbol and layout
 editors, layout generated from the schematic, built-in checks and SPICE simulation, in one
 window. It is written in Python with PySide6.
+
+<p align="center">
+  <img src="docs/assets/screenshots/overview.png" alt="Layout and schematic of an inverter side by side" width="100%" />
+  <br /><em>The IHP SG13G2 inverter example: layout and schematic in one workspace.</em>
+</p>
+
+## One flow, one window
+
+<p align="center">
+  <img src="docs/assets/flow.svg" alt="Schematic, layout, check, extract, simulate" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/lvs.png" alt="Layout versus schematic panel with a net highlighted" />
+      <br /><strong>Check.</strong> Layout versus schematic lists devices and nets; picking a net
+      lights it up in the layout.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/parasitics.png" alt="Parasitics panel listing capacitance per net" />
+      <br /><strong>Extract.</strong> Wiring capacitance per net, to the substrate and to each
+      neighbor, with wiring resistance.
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <img src="docs/assets/screenshots/waveforms.png" alt="Waveform viewer showing the inverter switching" />
+      <br /><strong>Simulate.</strong> The testbench runs in ngspice and plots in the built-in
+      waveform viewer, before or after layout.
+    </td>
+  </tr>
+</table>
 
 ## Status (December 2026)
 
