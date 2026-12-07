@@ -8,7 +8,8 @@
 Provides a docked ``AITerminalDock`` inside ``schematicEditor``, ``symbolEditor``,
 ``layoutEditor``, and ``SimMainWindow`` (``Ctrl+T``) supporting:
 - Multi-provider LLM backends (OpenAI, Anthropic Claude, Google Gemini) with
-  Fernet-encrypted local API key storage under ``~/.revoeda/ai_keys.enc``.
+  API keys kept in the system keyring when one is available, otherwise in a
+  Fernet-encrypted local file under ``~/.revoeda/ai_keys.enc``.
 - Strictly schema-validated design edits (``ai:``, ``ops:``, ``plan:``,
   ``layplan:``, ``tb:``, ``tbnew:``, ``symnew:``, ``tbschematic:``) backed by
   ``revoedaEditor.fileio.schemaValidation`` and multi-step snapshot ``undo``.
@@ -86,37 +87,76 @@ FEATURE_CONFIG: dict = {
 MODEL_CATALOG: tuple[tuple[str, str, str], ...] = (
     ("OpenAI — gpt-4.1", "openai", "gpt-4.1"),
     ("OpenAI — o4-mini", "openai", "o4-mini"),
-    ("Anthropic — claude-sonnet-4-20250514", "anthropic", "claude-sonnet-4-20250514"),
+    ("Anthropic — Claude Opus 5.5", "anthropic", "claude-opus-5-5"),
+    ("Anthropic — Claude Sonnet 5.5", "anthropic", "claude-sonnet-5-5"),
+    ("Anthropic — Claude Haiku 5.5", "anthropic", "claude-haiku-5-5"),
     ("Google Gemini — gemini-2.5-pro", "gemini", "gemini-2.5-pro"),
     ("Google Gemini — gemini-2.5-flash", "gemini", "gemini-2.5-flash"),
 )
 
 
 # ---------------------------------------------------------------------------
-# Fernet-Encrypted Local Key Vault (~/.revoeda/ai_keys.enc)
+# API Key Store (system keyring, or ~/.revoeda/ai_keys.enc as the fallback)
 # ---------------------------------------------------------------------------
 
 
 class EncryptedKeyStore:
-    """Fernet-encrypted API key vault stored locally in ``~/.revoeda/``."""
+    """API key store.
 
-    def __init__(self, vaultDir: Path | None = None):
+    Keys go to the system keyring when the ``keyring`` package and a working
+    backend are present. Otherwise they are kept in a Fernet-encrypted file
+    in ``~/.revoeda/``; that file is tied to this machine and user, which
+    keeps keys out of plain sight but does not protect them from someone who
+    can already read this user's files.
+    """
+
+    KEYRING_SERVICE = "revoeda-ai"
+
+    def __init__(self, vaultDir: Path | None = None, useKeyring: bool | None = None):
         self.vaultDir = vaultDir or (Path.home() / ".revoeda")
         self.saltPath = self.vaultDir / "ai_vault.salt"
         self.vaultPath = self.vaultDir / "ai_keys.enc"
+        # an explicit vault directory means "use exactly this file"
+        self.useKeyring = (vaultDir is None) if useKeyring is None else useKeyring
+
+    def _keyring(self):
+        """The keyring module when a usable backend exists, else None."""
+        if not self.useKeyring:
+            return None
+        try:
+            import keyring
+            from keyring.backends import fail
+            if isinstance(keyring.get_keyring(), fail.Keyring):
+                return None
+            return keyring
+        except Exception:
+            return None
+
+    def storageDescription(self) -> str:
+        if self._keyring() is not None:
+            return "the system keyring"
+        return f"an encrypted file, {self.vaultPath}"
+
+    @staticmethod
+    def _writePrivate(path: Path, data: bytes) -> None:
+        """Write a file that is never readable by other users."""
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        if platform.system() != "Windows":
+            path.chmod(0o600)
 
     def _cipher(self) -> Fernet:
         self.vaultDir.mkdir(parents=True, exist_ok=True)
         if not self.saltPath.is_file():
-            self.saltPath.write_bytes(os.urandom(16))
-            if platform.system() != "Windows":
-                self.saltPath.chmod(0o600)
+            self._writePrivate(self.saltPath, os.urandom(16))
         salt = self.saltPath.read_bytes()
         rawSecret = f"revoeda-ce:{platform.node()}:{Path.home()}".encode("utf-8")
         dk = hashlib.pbkdf2_hmac("sha256", rawSecret, salt, 200_000, dklen=32)
         return Fernet(base64.urlsafe_b64encode(dk))
 
     def loadKeys(self) -> dict[str, str]:
+        """Keys held in the encrypted file (not the keyring)."""
         if not self.vaultPath.is_file():
             return {}
         try:
@@ -126,13 +166,28 @@ class EncryptedKeyStore:
         except Exception:
             return {}
 
-    def setKey(self, provider: str, apiKey: str) -> None:
-        keys = self.loadKeys()
-        keys[provider] = apiKey.strip()
+    def _writeFileKeys(self, keys: dict[str, str]) -> None:
+        if not keys:
+            self.vaultPath.unlink(missing_ok=True)
+            return
         token = self._cipher().encrypt(json.dumps(keys).encode("utf-8"))
-        self.vaultPath.write_bytes(token)
-        if platform.system() != "Windows":
-            self.vaultPath.chmod(0o600)
+        self._writePrivate(self.vaultPath, token)
+
+    def setKey(self, provider: str, apiKey: str) -> None:
+        apiKey = apiKey.strip()
+        keyring = self._keyring()
+        if keyring is not None:
+            try:
+                keyring.set_password(self.KEYRING_SERVICE, provider, apiKey)
+                fileKeys = self.loadKeys()
+                if fileKeys.pop(provider, None) is not None:
+                    self._writeFileKeys(fileKeys)
+                return
+            except Exception:
+                pass  # keyring refused; fall back to the file
+        keys = self.loadKeys()
+        keys[provider] = apiKey
+        self._writeFileKeys(keys)
 
     def getKey(self, provider: str) -> str:
         envMap = {
@@ -143,7 +198,19 @@ class EncryptedKeyStore:
         envVal = os.environ.get(envMap.get(provider, ""), "").strip()
         if envVal:
             return envVal
-        return self.loadKeys().get(provider, "")
+        keyring = self._keyring()
+        if keyring is not None:
+            try:
+                stored = keyring.get_password(self.KEYRING_SERVICE, provider)
+            except Exception:
+                stored = None
+            if stored:
+                return stored
+        fileKey = self.loadKeys().get(provider, "")
+        if fileKey and keyring is not None:
+            # move a key saved before the keyring was available
+            self.setKey(provider, fileKey)
+        return fileKey
 
 
 # ---------------------------------------------------------------------------
@@ -256,6 +323,67 @@ def generateSymbolRecordsFromSchematic(schData: list[dict]) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
+# Claude models that take the server-side refusal fallback.
+_ANTHROPIC_FALLBACK_MODELS = frozenset({"claude-opus-5-5", "claude-sonnet-5-5"})
+_ANTHROPIC_MAX_TOKENS = 64000
+_CUT_OFF_HINT = (
+    "The reply was cut off before it finished, so nothing was applied. "
+    "Ask for a smaller change, or use 'ops:' so only the edits are returned."
+)
+
+
+def _callAnthropic(model: str, apiKey: str, systemPrompt: str, userPrompt: str) -> str:
+    import anthropic
+
+    client = anthropic.Anthropic(api_key=apiKey)
+    request = {
+        "model": model,
+        "max_tokens": _ANTHROPIC_MAX_TOKENS,
+        "system": systemPrompt,
+        "messages": [{"role": "user", "content": userPrompt}],
+    }
+    try:
+        # streamed so a long reply does not hit the HTTP timeout
+        if model in _ANTHROPIC_FALLBACK_MODELS:
+            with client.beta.messages.stream(
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+                **request,
+            ) as stream:
+                msg = stream.get_final_message()
+        else:
+            with client.messages.stream(**request) as stream:
+                msg = stream.get_final_message()
+    except anthropic.AuthenticationError as exc:
+        raise RuntimeError(
+            "Anthropic rejected the API key. Run 'setkey' to replace it."
+        ) from exc
+    except anthropic.PermissionDeniedError as exc:
+        raise RuntimeError(
+            f"This API key is not allowed to use '{model}'."
+        ) from exc
+    except anthropic.NotFoundError as exc:
+        raise RuntimeError(f"Anthropic does not know the model '{model}'.") from exc
+    except anthropic.RateLimitError as exc:
+        raise RuntimeError(
+            "Anthropic rate limit reached. Wait a moment and try again."
+        ) from exc
+    except anthropic.APIStatusError as exc:
+        raise RuntimeError(
+            f"Anthropic returned an error ({exc.status_code}): {exc.message}"
+        ) from exc
+    except anthropic.APIConnectionError as exc:
+        raise RuntimeError(
+            "Could not reach Anthropic. Check the network connection."
+        ) from exc
+
+    if msg.stop_reason == "refusal":
+        raise RuntimeError("The model declined this request. Nothing was applied.")
+    if msg.stop_reason == "max_tokens":
+        raise RuntimeError(_CUT_OFF_HINT)
+    return "\n".join(blk.text for blk in msg.content if blk.type == "text")
+
+
 def callModelProvider(provider: str, model: str, apiKey: str,
                       systemPrompt: str, userPrompt: str) -> str:
     """Invoke the selected LLM SDK synchronously on a background worker thread."""
@@ -267,27 +395,21 @@ def callModelProvider(provider: str, model: str, apiKey: str,
     if provider == "openai":
         import openai
         client = openai.OpenAI(api_key=apiKey)
+        # no sampling settings: reasoning models reject them
         resp = client.chat.completions.create(
             model=model,
             messages=[
                 {"role": "system", "content": systemPrompt},
                 {"role": "user", "content": userPrompt},
             ],
-            temperature=0.1,
         )
-        return resp.choices[0].message.content or ""
+        choice = resp.choices[0]
+        if getattr(choice, "finish_reason", None) == "length":
+            raise RuntimeError(_CUT_OFF_HINT)
+        return choice.message.content or ""
 
     if provider == "anthropic":
-        import anthropic
-        client = anthropic.Anthropic(api_key=apiKey)
-        msg = client.messages.create(
-            model=model,
-            max_tokens=8192,
-            system=systemPrompt,
-            messages=[{"role": "user", "content": userPrompt}],
-        )
-        chunks = [blk.text for blk in msg.content if hasattr(blk, "text")]
-        return "\n".join(chunks)
+        return _callAnthropic(model, apiKey, systemPrompt, userPrompt)
 
     if provider == "gemini":
         from google import genai
@@ -487,6 +609,25 @@ class AITerminalDock(QDockWidget):
         self._reloadHostEditor()
         return True, f"Validated & applied {vtype} update ({len(candidate) - 2} records)."
 
+    def _hostIsReadOnly(self) -> bool:
+        action = getattr(self.hostWindow, "readOnlyCellAction", None)
+        return bool(action is not None and action.isChecked())
+
+    def _flushHostEdits(self) -> bool:
+        """Save what is on the canvas, so the request sees the current design
+        and applying the reply cannot discard unsaved edits."""
+        if self._hostViewType() == "revbench":
+            return True  # read from the window itself, not from disk
+        save = getattr(self.hostWindow, "saveCell", None)
+        if save is None:
+            return True
+        try:
+            save()
+            return True
+        except Exception as exc:
+            self.writeLine(f"Save failed: {exc}")
+            return False
+
     def _reloadHostEditor(self) -> None:
         scene = getattr(getattr(self.hostWindow, "centralW", None), "scene", None)
         if scene is not None:
@@ -523,12 +664,13 @@ class AITerminalDock(QDockWidget):
         key, ok = QInputDialog.getText(
             self,
             f"Configure {prov.upper()} API Key",
-            f"Enter API key for {prov} (stored encrypted in ~/.revoeda/ai_keys.enc):",
+            f"Enter API key for {prov} (stored in {self.keyStore.storageDescription()}):",
             QLineEdit.EchoMode.Password,
         )
         if ok and key.strip():
             self.keyStore.setKey(prov, key.strip())
-            self.writeLine(f"Stored encrypted API key for '{prov}'.")
+            self.writeLine(
+                f"Stored the API key for '{prov}' in {self.keyStore.storageDescription()}.")
 
     def _onSubmit(self) -> None:
         raw = self.cmdEdit.text().strip()
@@ -659,11 +801,24 @@ class AITerminalDock(QDockWidget):
         return ""
 
     def _dispatchAiRequest(self, mode: str, instruction: str) -> None:
+        if self._activeWorker is not None:
+            self.writeLine(
+                "Still working on the previous request. Wait for it to finish."
+            )
+            return
         prov, mod = self.selectedProviderAndModel()
         apiKey = self.keyStore.getKey(prov)
         if not apiKey:
             self.writeLine(
                 f"Missing API key for '{prov}'. Click 'Set API Key' or type 'setkey'."
+            )
+            return
+        if self._hostIsReadOnly():
+            self.writeLine("This view is read-only. Make it editable to use AI edits.")
+            return
+        if not self._flushHostEdits():
+            self.writeLine(
+                "Could not save the current edits, so the request was not sent."
             )
             return
 
