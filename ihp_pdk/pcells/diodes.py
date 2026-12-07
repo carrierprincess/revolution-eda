@@ -73,7 +73,7 @@ class dantenna(baseCell):
         Generate dantenna N-type ESD diode layout.
 
         Creates a simple N+/P-substrate junction with contacts
-        distributed in a grid pattern matching the original KLayout
+        distributed in a grid pattern matching the IHP reference
         DrawContArray behavior.
 
         Args:

@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://raw.githubusercontent.com/eskiyerli/revolution-eda/master/revedaEditor/fileio/schemas/schematic.schema.json",
+  "$id": "https://raw.githubusercontent.com/carrierprincess/revolution-eda/main/revoedaEditor/fileio/schemas/schematic.schema.json",
   "title": "RevoEDA Schematic File",
   "description": "Schema for schematic design files",
   "type": "array",

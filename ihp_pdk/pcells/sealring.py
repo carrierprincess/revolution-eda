@@ -134,7 +134,7 @@ class sealring(baseCell):
         lu = Quantity(l).real * 1e6 + edgeBox * 2
         wu = Quantity(w).real * 1e6 + edgeBox * 2
 
-        # Design parameters from KLayout source
+        # Design parameters from the IHP reference
         cont_size = tp["Cnt_a"]
         vn_size = tp["Vn_a"]
         TV1_size = tp["TV1_a"]

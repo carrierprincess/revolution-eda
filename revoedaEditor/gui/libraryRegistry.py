@@ -34,7 +34,9 @@ from revoedaEditor.backend.fileUtils import safeExtractZip
 
 
 class LibraryRegistryWindow(QMainWindow):
-    DEFAULT_REGISTRY = "https://raw.githubusercontent.com/eskiyerli/revolutionEDA_libraries/main/libraries.json"
+    DEFAULT_REGISTRY = (
+        "https://raw.githubusercontent.com/carrierprincess/revolution-eda/main/registry/libraries.json"
+    )
 
     def __init__(
         self,

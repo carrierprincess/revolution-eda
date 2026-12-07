@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QGraphicsRectItem
 logger = logging.getLogger("revoeda")
 
 
-# KLayout LVS DB status tokens (see dbLayoutVsSchematicFormatDefs.h):
+# LVS database status tokens (see dbLayoutVsSchematicFormatDefs.h):
 #   '0' = mismatch, '1' = match, 'X' = nomatch, 'W' = warning, 'S' = skipped.
 # Each token maps to a tier so the GUI can show the real category and so only
 # hard mismatches ('0' mismatch, 'X' nomatch) fail a cell. 'W'/'S' are
@@ -46,7 +46,7 @@ _HARD_MISMATCH_TIERS = frozenset({STATUS_MISMATCH, STATUS_NOMATCH})
 
 
 def classifyStatusToken(token: Any) -> str:
-    """Classify a KLayout LVS status token into a tier.
+    """Classify an LVS status token into a tier.
 
     Only the five documented single-character tokens ('0'/'1'/'X'/'W'/'S') are
     recognised. Anything else — including ``None`` or an empty string (status
@@ -92,7 +92,7 @@ class LVSErrorRect(QGraphicsRectItem):
 
 class LVSDBParser:
     """
-    Parses KLayout .lvsdb files into Python structures for RevoEDA.
+    Parses .lvsdb files into Python structures for RevoEDA.
     Handles the S-expression format and extracts Layers, Nets, Devices,
     Schematic views, and Cross-reference mappings.
 
@@ -148,7 +148,7 @@ class LVSDBParser:
             Individual tokens as strings (e.g., '(', ')', 'cell_name', '"quoted string"').
         """
         # Handle both single and double quotes, including empty strings and
-        # backslash-escaped quotes (KLayout escapes ' inside messages, e.g.
+        # backslash-escaped quotes (the tool escapes ' inside messages, e.g.
         # 'Port mismatch \'$I115\' vs. \'VDD\'').
         token_pattern = (
             r'\(|\)|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|[^\s()\'"]+'
@@ -191,7 +191,7 @@ class LVSDBParser:
         and builds the parse tree. After loading, processes layer mappings
         and cross-reference sections.
 
-        KLayout writes the .lvsdb as UTF-8, so the file is read with an explicit
+        The tool writes the .lvsdb as UTF-8, so the file is read with an explicit
         utf-8 encoding (never the platform default, which is cp1252 on Windows
         and would raise or corrupt on non-ASCII names/parameters such as µ/Ω).
         The tokenizer treats CR/LF/tab/space uniformly, so CRLF and LF inputs
@@ -218,7 +218,7 @@ class LVSDBParser:
             raise
 
         # Check and strip the LVSDB header, warn on unrecognized format
-        header_match = re.match(r'^#%lvsdb-klayout(?:-([\d.]+))?', content)
+        header_match = re.match(r'^#%lvsdb-[A-Za-z]+(?:-([\d.]+))?', content)
         if header_match:
             version = header_match.group(1)
             if version is not None:
@@ -251,7 +251,7 @@ class LVSDBParser:
         """
         Extract layout database unit scale from the J section.
 
-        KLayout LVSDB stores a scalar U(value) in the layout section. We keep
+        The LVS database stores a scalar U(value) in the layout section. We keep
         this metadata for consumers that need physical conversion, but parser
         geometry is kept in raw LVSDB coordinates to match editor scene units.
         """
@@ -324,7 +324,7 @@ class LVSDBParser:
                     mapping_items.extend([inner_tag, inner_content])
 
             mapping = self._parse_crossref_mapping(mapping_items)
-            # A circuit is equivalent only when KLayout recorded a match ('1').
+            # A circuit is equivalent only when the tool recorded a match ('1').
             # nomatch/warning/skipped/absent are all "not a confirmed match",
             # but the tier is stored so the GUI can distinguish them.
             self.crossrefs[cell_name] = {
@@ -425,7 +425,7 @@ class LVSDBParser:
         """
         Parse the optional L(...) diagnostics block from a cross-reference entry.
 
-        KLayout emits human-readable diagnostics here. For net mismatches, these
+        The tool emits human-readable diagnostics here. For net mismatches, these
         messages are a better source than raw N(...) fallout entries, which can
         also appear when the root cause is a device/property mismatch.
         """
@@ -528,7 +528,7 @@ class LVSDBParser:
         """
         Estimate device-property mismatch count from layout/schematic device inventories.
 
-        This is used only when KLayout emits generic device fallout (status 0) rather than
+        This is used only when the tool emits generic device fallout (status 0) rather than
         a direct property code like W. The heuristic is intentionally narrow: it only kicks
         in when both sides have the same device counts per normalized type and differ in
         core parameters such as W/L.
@@ -1014,7 +1014,7 @@ class LVSDBParser:
         """
         Determine if a mapping item represents a HARD mismatch.
 
-        KLayout LVS status tokens classify to tiers (see classifyStatusToken):
+        LVS status tokens classify to tiers (see classifyStatusToken):
         - match ('1')    — a confirmed correspondence; never a mismatch.
         - mismatch ('0') — a hard mismatch.
         - nomatch ('X')  — a hard mismatch (one side has no counterpart).
@@ -1065,7 +1065,7 @@ class LVSDBParser:
 
         Net mismatch counts come from explicit diagnostics in the optional L(...)
         block when available. This avoids counting raw N(...) fallout entries that
-        KLayout may emit for non-net issues such as property mismatches.
+        The tool may emit for non-net issues such as property mismatches.
 
         Returns:
             List of dictionaries with keys:
@@ -1090,7 +1090,7 @@ class LVSDBParser:
             devices = mapping.get('devices', [])
 
             pin_mismatches = sum(1 for p in pins if self._is_mismatch(p))
-            # Explicit = KLayout gave a specific non-'0' hard-mismatch verdict
+            # Explicit = the tool gave a specific non-'0' hard-mismatch verdict
             # (nomatch 'X'); generic = plain mismatch '0' or an absent-status
             # pair with a missing side. Warning/skipped tiers are never hard
             # mismatches (_is_mismatch already excludes them).
@@ -1135,7 +1135,7 @@ class LVSDBParser:
                     net_mismatches = len(net_messages)
             else:
                 # No L(...) diagnostics: raw N(...) pairs carrying a hard
-                # mismatch status are the only net verdict KLayout recorded.
+                # mismatch status are the only net verdict the tool recorded.
                 # Mirror the internal-net suppression so device/property
                 # fallout on anonymous '$' nets is not reported as a net
                 # mismatch when device mismatches exist.
@@ -1564,7 +1564,7 @@ class LVSDBParser:
         net_name = ""
         geometries = []
 
-        # KLayout LVSDB uses running reference (delta-encoded) coordinates.
+        # The LVS database uses running reference (delta-encoded) coordinates.
         # All R/Q/J shape coordinates are displacements from a running ref
         # that accumulates across all shapes in the net (reset to 0,0 per net).
         ref = [0.0, 0.0]

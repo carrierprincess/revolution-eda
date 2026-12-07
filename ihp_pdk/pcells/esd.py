@@ -46,7 +46,7 @@ class esd(baseCell):
 
     This is a fixed-geometry cell: the layout is entirely determined
     by the model parameter. Contact/via arrays use technology parameters
-    for sizing, but polygon shapes are hard-coded per KLayout original.
+    for sizing, but polygon shapes are hard-coded per the IHP reference.
 
     Parameters:
         model: ESD variant (default "diodevdd_2kv")

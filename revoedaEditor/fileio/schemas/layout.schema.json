@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://raw.githubusercontent.com/eskiyerli/revolution-eda/master/revedaEditor/fileio/schemas/layout.schema.json",
+  "$id": "https://raw.githubusercontent.com/carrierprincess/revolution-eda/main/revoedaEditor/fileio/schemas/layout.schema.json",
   "title": "RevoEDA Layout File",
   "description": "Schema for layout design files",
   "type": "array",

@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 
 class PDKRegistryWindow(QMainWindow):
     DEFAULT_REGISTRY = (
-        "https://raw.githubusercontent.com/eskiyerli/revolutionEDA_pdks/main/pdks.json"
+        "https://raw.githubusercontent.com/carrierprincess/revolution-eda/main/registry/pdks.json"
     )
 
     def __init__(

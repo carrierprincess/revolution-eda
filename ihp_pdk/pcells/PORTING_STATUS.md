@@ -1,12 +1,12 @@
-# IHP SG13G2 PCell Porting Status: KLayout to Revolution EDA
+# IHP SG13G2 PCell Porting Status: IHP reference to RevoEDA
 
-This document tracks the porting progress of IHP SG13G2 parametric cells from the KLayout reference implementation to Revolution EDA.
+This document tracks the porting progress of IHP SG13G2 parametric cells from the IHP reference implementation to Revolution EDA.
 
 ## Summary
 
 | Metric | Count |
 |--------|-------|
-| Total KLayout PCells | 28 |
+| Total Reference PCells | 28 |
 | Ported to Revolution EDA | 31 |
 | Not Yet Ported | 0 |
 | Porting Coverage | 100% |
@@ -15,21 +15,21 @@ This document tracks the porting progress of IHP SG13G2 parametric cells from th
 
 ### MOSFETs — Standard
 
-| KLayout Source | KLayout Class | RevEDA File | RevEDA Class | Status | Notes |
+| Reference Source | Reference Class | RevEDA File | RevEDA Class | Status | Notes |
 |----------------|---------------|-------------|--------------|--------|-------|
 | `nmos_code.py` | `nmos` | `mosfet.py` | `nmos` | Ported | Standard N-channel MOSFET |
 | `pmos_code.py` | `pmos` | `mosfet.py` | `pmos` | Ported | Standard P-channel MOSFET |
 
 ### MOSFETs — High Voltage
 
-| KLayout Source | KLayout Class | RevEDA File | RevEDA Class | Status | Notes |
+| Reference Source | Reference Class | RevEDA File | RevEDA Class | Status | Notes |
 |----------------|---------------|-------------|--------------|--------|-------|
 | `nmosHV_code.py` | `nmosHV` | `mosfet_hv.py` | `nmosHV` | Ported | HV N-channel with ThickGateOx |
 | `pmosHV_code.py` | `pmosHV` | `mosfet_hv.py` | `pmosHV` | Ported | HV P-channel with ThickGateOx |
 
 ### MOSFETs — RF
 
-| KLayout Source | KLayout Class | RevEDA File | RevEDA Class | Status | Notes |
+| Reference Source | Reference Class | RevEDA File | RevEDA Class | Status | Notes |
 |----------------|---------------|-------------|--------------|--------|-------|
 | `rfnmos_code.py` | `rfnmos` | `rf_mosfet.py` | `rfnmos` | Ported | RF NMOS with guard/gate ring options |
 | `rfpmos_code.py` | `rfpmos` | `rf_mosfet.py` | `rfpmos` | Ported | RF PMOS with guard/gate ring options |
@@ -39,7 +39,7 @@ This document tracks the porting progress of IHP SG13G2 parametric cells from th
 
 ### Bipolar Transistors (BJTs)
 
-| KLayout Source | KLayout Class | RevEDA File | RevEDA Class | Status | Notes |
+| Reference Source | Reference Class | RevEDA File | RevEDA Class | Status | Notes |
 |----------------|---------------|-------------|--------------|--------|-------|
 | `npn13G2_code.py` | `npn13G2` | `bjt.py` | `npn13G2` | Ported | Standard NPN, 1-10 emitter fingers |
 | `npn13G2V_code.py` | `npn13G2V` | `bjt.py` | `npn13G2V` | Ported | High-voltage NPN variant |
@@ -48,7 +48,7 @@ This document tracks the porting progress of IHP SG13G2 parametric cells from th
 
 ### Resistors
 
-| KLayout Source | KLayout Class | RevEDA File | RevEDA Class | Status | Notes |
+| Reference Source | Reference Class | RevEDA File | RevEDA Class | Status | Notes |
 |----------------|---------------|-------------|--------------|--------|-------|
 | `rsil_code.py` | `rsil` | `passive.py` | `rsil` | Ported | Silicide poly resistor with bends |
 | `rhigh_code.py` | `rhigh` | `passive_res_variants.py` | `rhigh` | Ported | High-ohmic resistor |
@@ -57,7 +57,7 @@ This document tracks the porting progress of IHP SG13G2 parametric cells from th
 
 ### Capacitors
 
-| KLayout Source | KLayout Class | RevEDA File | RevEDA Class | Status | Notes |
+| Reference Source | Reference Class | RevEDA File | RevEDA Class | Status | Notes |
 |----------------|---------------|-------------|--------------|--------|-------|
 | `cmim_code.py` | `cmim` | `passive.py` | `cmim` | Ported | Metal-insulator-metal capacitor |
 | `rfcmim_code.py` | `rfcmim` | `rfcmim.py` | `rfcmim` | Ported | RF MIM capacitor with ground ring and feed lines |
@@ -65,7 +65,7 @@ This document tracks the porting progress of IHP SG13G2 parametric cells from th
 
 ### Diodes and ESD
 
-| KLayout Source | KLayout Class | RevEDA File | RevEDA Class | Status | Notes |
+| Reference Source | Reference Class | RevEDA File | RevEDA Class | Status | Notes |
 |----------------|---------------|-------------|--------------|--------|-------|
 | `dantenna_code.py` | `dantenna` | `diodes.py` | `dantenna` | Ported | N-type ESD antenna diode |
 | `dpantenna_code.py` | `dpantenna` | `diodes.py` | `dpantenna` | Ported | P-type ESD antenna diode |
@@ -74,7 +74,7 @@ This document tracks the porting progress of IHP SG13G2 parametric cells from th
 
 ### Inductors
 
-| KLayout Source | KLayout Class | RevEDA File | RevEDA Class | Status | Notes |
+| Reference Source | Reference Class | RevEDA File | RevEDA Class | Status | Notes |
 |----------------|---------------|-------------|--------------|--------|-------|
 | `inductors_code.py` | `inductors` | `inductors.py` | `inductorBase` | Ported | Spiral inductor base class |
 | `inductor2_code.py` | `inductor2` | `inductors.py` | `inductor2` | Ported | Single-turn spiral (DMIN=15.48u, NR=1) |
@@ -82,14 +82,14 @@ This document tracks the porting progress of IHP SG13G2 parametric cells from th
 
 ### Tap Contacts
 
-| KLayout Source | KLayout Class | RevEDA File | RevEDA Class | Status | Notes |
+| Reference Source | Reference Class | RevEDA File | RevEDA Class | Status | Notes |
 |----------------|---------------|-------------|--------------|--------|-------|
 | `ntap1_code.py` | `ntap1` | `tap_contacts.py` | `ntap1` | Ported | N-well substrate tap |
 | `ptap1_code.py` | `ptap1` | `tap_contacts.py` | `ptap1` | Ported | P+ substrate tap |
 
 ### Utility / Miscellaneous
 
-| KLayout Source | KLayout Class | RevEDA File | RevEDA Class | Status | Notes |
+| Reference Source | Reference Class | RevEDA File | RevEDA Class | Status | Notes |
 |----------------|---------------|-------------|--------------|--------|-------|
 | `NoFillerStack_code.py` | `NoFillerStack` | `nofiller_stack.py` | `NoFillerStack` | Ported | DRC filler exclusion marker |
 | `via_stack_code.py` | `via_stack` | `via_stack.py` | `via_stack` | Ported | Configurable multi-layer via stack |
@@ -97,9 +97,9 @@ This document tracks the porting progress of IHP SG13G2 parametric cells from th
 | `sealring_code.py` | `sealring` | `sealring.py` | `sealring` | Ported | Chip seal ring (multi-metal/via corners) |
 | `isolbox_code.py` | `isolbox` | `isolbox.py` | `isolbox` | Ported | Deep-trench isolation box |
 
-### KLayout Infrastructure / Helpers (Not applicable for direct porting)
+### Reference Infrastructure / Helpers (Not applicable for direct porting)
 
-| KLayout Source | Purpose | RevEDA Equivalent | Notes |
+| Reference Source | Purpose | RevEDA Equivalent | Notes |
 |----------------|---------|-------------------|-------|
 | `geometry.py` | Helper functions (`dbCreateRect`, `contactArray`, etc.) | `base.py` (`baseCell`) | Geometry primitives are re-implemented in the base class |
 | `thermal.py` | Thermal layer utilities | `base.py` (`ihpAddThermalLayer`) | Integrated into base class |
@@ -114,7 +114,7 @@ This document tracks the porting progress of IHP SG13G2 parametric cells from th
 ## File Mapping Summary
 
 ```
-KLayout Source                          RevEDA Ported File
+Reference Source                          RevEDA Ported File
 ─────────────────────────────────────── ──────────────────────────────
 nmos_code.py                         -> mosfet.py
 pmos_code.py                         -> mosfet.py

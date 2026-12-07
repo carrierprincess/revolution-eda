@@ -360,10 +360,10 @@ def parse_extracted_netlist(
     netlist_path: str | pathlib.Path | None,
     top_cell_name: str | None = None,
 ) -> dict[str, Any] | None:
-    """Parse a KLayout extracted SPICE netlist into the format needed by generateSchematic.
+    """Parse an extracted SPICE netlist into the format needed by generateSchematic.
 
     Reads the extracted .cir file and returns a dict suitable for direct use
-    by klayoutSchematicGenerator.generateSchematic(). This uses the extracted
+    by extractedSchematicGenerator.generateSchematic(). This uses the extracted
     netlist as the single source of truth for what the layout extraction found.
 
     Args:

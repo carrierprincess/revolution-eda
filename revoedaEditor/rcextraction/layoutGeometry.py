@@ -8,7 +8,7 @@
 :mod:`revoedaEditor.connectivity.layout`, shared by the live
 ``layoutScene`` (net highlighting), RCX, and batch tooling.
 
-Why this path exists: the KLayout ``.lvsdb`` is a *connectivity* database
+Why this path exists: the ``.lvsdb`` is a *connectivity* database
 whose per-net shapes live on internal rule-deck layers with no GDS mapping;
 ``layout.json`` holds the real drawn interconnect. Net *names* are attached
 separately (see :mod:`rcxExport`) using label positions from the LVSDB.

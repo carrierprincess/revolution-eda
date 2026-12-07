@@ -5,7 +5,7 @@
 # Copyright (c) 2024-2026 Revolution Semiconductor
 
 """
-KLayout DRC XML report to dictionary converter using lxml.
+DRC XML report to dictionary converter using lxml.
 Handles nested categories, cells, and DRC violations with polygons.
 """
 

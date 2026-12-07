@@ -1130,16 +1130,16 @@ class libraryPathEditorDialog(QDialog):
         self.setLayout(self.mainLayout)
 
 
-class klayoutLaypImportDialogue(QDialog):
+class layerPropertiesImportDialogue(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
         self.parent = parent
         self.logger = self.parent.logger
 
-        self.setWindowTitle("KLayout Layout Layers File Importer")
+        self.setWindowTitle("Layer Properties File Importer")
         self.setMinimumSize(500, 250)
         mainLayout = QVBoxLayout()
-        fileBox = QGroupBox("Import KLayout Layer Properties File")
+        fileBox = QGroupBox("Import Layer Properties File (.lyp)")
         fileBoxLayout = QVBoxLayout()
         inputFileDialogLayout = QHBoxLayout()
         inputFileDialogLayout.addWidget(edf.boldLabel("Layer Properties File:"))
@@ -1193,16 +1193,16 @@ class klayoutLaypImportDialogue(QDialog):
             self.outputFileEdit.setText(dirDialog.selectedFiles()[0])
 
 
-class klayoutLaytImportDialogue(QDialog):
+class technologyFileImportDialogue(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
         self.parent = parent
         self.logger = self.parent.logger
 
-        self.setWindowTitle("KLayout Layout Technology File Importer")
+        self.setWindowTitle("Technology File Importer")
         self.setMinimumSize(500, 100)
         mainLayout = QVBoxLayout()
-        fileBox = QGroupBox("Import KLayout Technology File")
+        fileBox = QGroupBox("Import Technology File (.lyt)")
         fileDialogLayout = QHBoxLayout()
         fileDialogLayout.addWidget(edf.boldLabel("Technology Properties File:"))
         self.laytFileEdit = edf.longLineEdit()

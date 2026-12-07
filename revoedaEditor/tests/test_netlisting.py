@@ -343,10 +343,10 @@ def test_vacask_include_dedup_symlinked_cellpath(qapp, tmp_path):
 
 
 def test_extracted_schematic_sheet_pins_keep_device_endpoints(qapp):
-    from revoedaEditor.fileio.extractedSchematic import klayoutSchematicGenerator
+    from revoedaEditor.fileio.extractedSchematic import extractedSchematicGenerator
 
     scene = makeSchematicScene()
-    generator = object.__new__(klayoutSchematicGenerator)
+    generator = object.__new__(extractedSchematicGenerator)
     generator._getScene = lambda: scene
     netEndpoints = {}
     endpoint = QPoint(100, 0)

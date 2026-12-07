@@ -40,7 +40,7 @@ SYMBOL_STUB_LENGHT = 20
 LAYOUT_TO_SCHEMATIC_SCALE = 800  # schematic scene units per µm of layout position
 
 
-class klayoutSchematicGenerator:
+class extractedSchematicGenerator:
     """Generates a temporary schematic from LVS extracted data."""
 
     def __init__(
@@ -791,7 +791,7 @@ class klayoutSchematicGenerator:
                          netEndpoints: dict | None = None):
         """Add named extracted top-level pins to the generated schematic.
 
-        KLayout emits pin names as metadata and uses numeric net IDs in the
+        The tool emits pin names as metadata and uses numeric net IDs in the
         SPICE body.  The parser normalizes device terminals to those names;
         here each named pin is attached to the free end of its matching wire.
         """

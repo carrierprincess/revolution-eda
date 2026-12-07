@@ -1810,7 +1810,7 @@ class lvsResultsDialogue(QDialog):
                     lval_str = self._format_param_val(pkey, lval if lval is not None else lnum)
                     sval_str = self._format_param_val(pkey, sval if sval is not None else snum)
 
-                    # Parameters compared by KLayout LVS rule deck vs informational parameters
+                    # Parameters compared by the LVS rule deck vs informational parameters
                     mos_types = ('nmos', 'pmos', 'sg13_lv_nmos', 'sg13_hv_nmos', 'sg13_lv_pmos', 'sg13_hv_pmos', 'rfnmos', 'rfpmos')
                     is_mos = any(t in dev_type.lower() for t in mos_types) or 'mos' in dev_type.lower()
                     is_uncompared_mos_param = is_mos and kl in ('as', 'ad', 'ps', 'pd', 'ng')
@@ -2283,7 +2283,7 @@ class lvsResultsDialogue(QDialog):
         Call this method after the extracted schematic view is fully initialized and all
         instances/nets are added to the scene. For example:
         
-        - In klayoutLVS.py after generateSchematic() returns and before showing the dialog
+        - After generateSchematic() returns and before showing the dialog
         - OR in extractedSchematic.py in createTempSchematicEditor() after the view is loaded
         - OR in the schematic editor class when the scene is fully populated
         

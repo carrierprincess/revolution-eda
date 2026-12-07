@@ -7,7 +7,7 @@
 
 This bridges LVS and RC extraction (PEX). The parasitic geometry comes from
 the RevoEDA ``layout.json`` cellview (real drawn Paths/Rects/Vias on
-real PDK layers with real widths) -- NOT from the KLayout ``.lvsdb``, whose
+real PDK layers with real widths) -- NOT from the ``.lvsdb``, whose
 per-net shapes live on internal rule-deck layers with no physical dimensions
 and would yield degenerate, identical R/C values.
 
@@ -20,7 +20,7 @@ Pipeline:
        * otherwise adopt the LVS/schematic net name whose LVSDB label position
          falls inside one of the group's shapes;
        * unnamed groups get a synthetic ``DNET<n>`` name.
-  4. Emit devices from the KLayout-extracted netlist (real models, params,
+  4. Emit devices from the extracted netlist (real models, params,
      terminal-to-net connectivity).
 
 The schema comes from :mod:`rcx_schema`, shared with the extractor.
@@ -209,7 +209,7 @@ def _coerceParam(value: Any) -> Any:
 
 
 def _buildDevices(extractedNetlist: Optional[dict]) -> list[RcxDevice]:
-    """Devices from the KLayout-extracted netlist (models/params/net names)."""
+    """Devices from the extracted netlist (models/params/net names)."""
     devices: list[RcxDevice] = []
     if not extractedNetlist:
         return devices

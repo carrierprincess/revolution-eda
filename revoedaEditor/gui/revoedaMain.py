@@ -537,7 +537,7 @@ class MainWindow(QMainWindow):
             importVerilogaIcon, "Import VACASK file...", self
         )
         self.importLaypFileAction = QAction(
-            importVerilogaIcon, "Import KLayout Layer Prop. " "File...", self
+            importVerilogaIcon, "Import Layer Properties File (.lyp)...", self
         )
         self.importXschSymAction = QAction(
             importVerilogaIcon, "Import Xschem Symbols...", self
@@ -1548,7 +1548,7 @@ class MainWindow(QMainWindow):
         impvacask.importVacaskSubckt(ddef.viewNameTuple("", "", ""), "")
 
     def importLaypClick(self):
-        importDlg = fd.klayoutLaypImportDialogue(self)
+        importDlg = fd.layerPropertiesImportDialogue(self)
         if importDlg.exec() == QDialog.DialogCode.Accepted:
             lypFile = importDlg.laypFileEdit.text()
             outputFile = importDlg.outputFileEdit.text()

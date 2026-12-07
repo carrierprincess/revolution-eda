@@ -20,7 +20,7 @@
 BJT (Bipolar Junction Transistor) parametric cells for IHP SG13G2 PDK.
 
 Includes NPN variants (npn13G2, npn13G2V, npn13G2L) and PNP variant (pnpMPA).
-Faithful port of the original KLayout pcell geometry.
+Faithful port of the IHP reference pcell geometry.
 """
 
 import math
@@ -39,7 +39,7 @@ class npn13G2(baseCell):
     """
     Standard NPN BJT (npn13G2) for IHP SG13G2.
 
-    Faithful port of the original KLayout pcell geometry.
+    Faithful port of the IHP reference pcell geometry.
     Uses hard-coded coordinate offsets matching the original design.
 
     Parameters:
@@ -76,7 +76,7 @@ class npn13G2(baseCell):
 
     @lru_cache(maxsize=16)
     def __call__(self, Nx: str = "1", le: str = "0.9u", we: str = "0.07u"):
-        """Generate npn13G2 layout matching original KLayout geometry."""
+        """Generate npn13G2 layout matching the IHP reference geometry."""
         Nx_int = int(float(Nx))
         # Original swaps le and we
         le_um = Quantity(we).real * 1e6  # le = original we
@@ -698,7 +698,7 @@ class pnpMPA(baseCell):
     """
     Lateral PNP transistor (pnpMPA) for IHP SG13G2.
 
-    Faithful port of the original KLayout pcell geometry.
+    Faithful port of the IHP reference pcell geometry.
     Concentric ring structure with central anode, collector ring,
     and substrate guard ring. XOR operations from the original are
     replaced with explicit ring polygons.
@@ -726,7 +726,7 @@ class pnpMPA(baseCell):
     @lru_cache(maxsize=16)
     def __call__(self, width: str, length: str):
         """
-        Generate pnpMPA layout matching original KLayout geometry.
+        Generate pnpMPA layout matching the IHP reference geometry.
 
         The original uses XOR operations to create ring shapes.
         Here we draw them as explicit ring polygons (outer boundary

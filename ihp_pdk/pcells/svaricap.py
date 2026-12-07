@@ -97,7 +97,7 @@ class SVaricap(baseCell):
     def _metalCont(self, shapes, x1, y1, x2, y2, metW, contW, contS):
         """
         Draw a metal strip with contacts along its length.
-        Simplified version of the KLayout MetalCont helper.
+        Simplified version of the IHP reference MetalCont helper.
         """
         # Determine orientation (vertical vs horizontal)
         dx = abs(x2 - x1)
@@ -145,7 +145,7 @@ class SVaricap(baseCell):
         if NX > 10:
             NX = 10
 
-        # Design parameters from KLayout source
+        # Design parameters from the IHP reference
         contW = 0.16
         contS = 0.18
         metW = contW + 2 * 0.05

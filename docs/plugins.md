@@ -63,8 +63,9 @@ Most users only need three steps:
 ### Install from Plugin Registry UI
 
 1. Open Plugins Registry Dialogue: `Plugins -> Browse Plugins...`.
-2. The Plugin Registry window downloads plugin metadata from:
-   `https://plugins.reveda.eu/plugins.json`
+2. The Plugin Registry window reads the plugin list from `registry/plugins.json` in the
+   RevoEDA repository, and falls back to the copy shipped with the application when it
+   cannot be reached. The list is empty at present.
 
 2. Select a plugin and click `Download / Install`.
 3. After a successful installation, choose `Restart Now` to activate it immediately or `Later` to keep working.
@@ -278,21 +279,21 @@ Example:
 {
   "plugins": [
     {
-      "name": "aiTerminal",
+      "name": "myPlugin",
       "version": "0.1.0",
       "license": "Mozilla Public License 2.0",
       "type": "source",
-      "description": "AI assistant terminal plugin",
-      "url": "https://raw.githubusercontent.com/eskiyerli/revolutionEDA_plugins/main/aiTerminal/aiTerminal.zip"
+      "description": "Example source plugin",
+      "url": "https://example.org/plugins/myPlugin.zip"
     },
     {
-      "name": "revoedasim",
+      "name": "myBinaryPlugin",
       "version": "0.9.0",
       "license": "Proprietary",
       "type": "binary",
-      "description": "Simulation plugin",
+      "description": "Example binary plugin",
       "binary_urls": {
-        "linux-x86_64-py313": "https://raw.githubusercontent.com/eskiyerli/revolutionEDA_plugins/main/revedasim/linux-x86_64-py313.zip"
+        "linux-x86_64-py313": "https://example.org/plugins/myBinaryPlugin/linux-x86_64-py313.zip"
       }
     }
   ]
@@ -313,10 +314,9 @@ Where values come from Python runtime information used by the app.
 Current workflow is repository-based (not an in-app upload button):
 
 1. Package your plugin as a ZIP that extracts into a plugin folder (for example `myPlugin/`).
-2. Clone `revolutionEDA_plugins` repository. 
-   `https://github.com/eskiyerli/revolutionEDA_plugins`
-3. Add your zip file(s) to repo directory.
-4. Add or update an entry in that repository's `plugins.json`.
+2. Host the ZIP at a public URL.
+3. Fork the RevoEDA repository.
+4. Add or update an entry in its `registry/plugins.json`.
 5. For binary plugins, provide `binary_urls` entries for supported platform/Python combinations.
 6. Open a pull request.
 7. Include plugin name and version in the pull request description.

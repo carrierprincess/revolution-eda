@@ -23,12 +23,12 @@ from revoedaEditor.fileio.importlvsdb import (
 
 
 # A minimal but complete LVS DB: version (V), description (B), layout (J),
-# reference/schematic (H) and xref (Z) sections. Hand-authored from the KLayout
+# reference/schematic (H) and xref (Z) sections. Hand-authored from the
 # format reference (no sample fixture ships in the repo). Uses relative
 # coordinates for the rectangles and a µ (non-ASCII) cell name to exercise the
 # UTF-8 read path. Line endings are substituted per-test for the CRLF/LF cases.
 MINIMAL_LVSDB = "\n".join([
-    "#%lvsdb-klayout",
+    "#%lvsdb-test",
     "V(1.0)",
     "B('description')",
     "J(",
@@ -135,7 +135,7 @@ def test_warning_and_skipped_not_counted_as_mismatches_in_crossref():
     as device mismatches; 0/X are. Built via a crafted xref so the counting in
     get_all_crossrefs_formatted is exercised directly."""
     lvsdb = "\n".join([
-        "#%lvsdb-klayout",
+        "#%lvsdb-test",
         "J( U(1.0) X(top R((0 0) (10 10))) )",
         "H( X(top) )",
         "Z(",
@@ -167,7 +167,7 @@ def test_warning_and_skipped_not_counted_as_mismatches_in_crossref():
 def test_plain_mismatch_device_is_counted():
     """A plain '0' (mismatch) device pair is a hard mismatch and is counted."""
     lvsdb = "\n".join([
-        "#%lvsdb-klayout",
+        "#%lvsdb-test",
         "J( U(1.0) X(top R((0 0) (10 10))) )",
         "H( X(top) )",
         "Z( X(top top 0 Z(D(1 1 0))) )",
@@ -183,7 +183,7 @@ def test_net_mismatches_counted_without_diagnostics_block():
     fall back to raw N(...) pairs with a hard-mismatch status — otherwise a
     failing cell would report 'no mismatches'."""
     lvsdb = "\n".join([
-        "#%lvsdb-klayout",
+        "#%lvsdb-test",
         "J( U(1.0) X(top R((0 0) (10 10))",
         "   N(1 I('VDD')) N(2 I('VSS')) N(3 I('$5'))) )",
         "H( X(top N(1 I('VDD')) N(2 I('VSS')) N(3 I('VSS')) N(4 I('NET0'))) )",
@@ -208,7 +208,7 @@ def test_internal_net_fallout_suppressed_when_devices_mismatch():
     treated as device/property fallout — not net mismatches — when device
     mismatches exist. Named-net fallout is still counted."""
     lvsdb = "\n".join([
-        "#%lvsdb-klayout",
+        "#%lvsdb-test",
         "J( U(1.0) X(top R((0 0) (10 10))",
         "   N(1 I('VDD')) N(2 I('$7')) N(3 I('$8'))",
         "   D(1 nmos Y(0 0) E(W 1.0))",
@@ -236,7 +236,7 @@ def test_named_net_fallout_counted_when_devices_mismatch():
     mismatches: a mismatched pair on a labeled layout net is counted even
     when device mismatches exist."""
     lvsdb = "\n".join([
-        "#%lvsdb-klayout",
+        "#%lvsdb-test",
         "J( U(1.0) X(top R((0 0) (10 10))",
         "   N(1 I('VDD')) N(2 I('OUT'))",
         "   D(1 nmos Y(0 0) E(W 1.0))) )",
@@ -259,7 +259,7 @@ def test_circuit_status_absent_is_not_equivalent_but_distinguished():
     """When the circuit-pair [status] is omitted, equivalence is False (not a
     confirmed match) and the tier is recorded as absent, not mismatch."""
     lvsdb = "\n".join([
-        "#%lvsdb-klayout",
+        "#%lvsdb-test",
         "J( U(1.0) X(top R((0 0) (10 10))) )",
         "H( X(top) )",
         # No status token: item[2] is the inner Z(...) list, not a status.
@@ -358,7 +358,7 @@ def test_malformed_crossref_record_is_counted(caplog):
     """A structurally malformed circuit-pair is counted as a dropped record and
     logged, rather than silently yielding a clean, empty result."""
     lvsdb = "\n".join([
-        "#%lvsdb-klayout",
+        "#%lvsdb-test",
         "J( U(1.0) X(top R((0 0) (10 10))) )",
         "H( X(top) )",
         # Second X has only one element -> malformed (needs >= 2).
@@ -377,7 +377,7 @@ def test_bad_utf8_file_raises_and_logs(caplog):
     path = _writeLvsdb(MINIMAL_LVSDB, newline="\n", encoding="cp1252")
     # Overwrite with raw invalid-utf-8 bytes.
     with open(path, "wb") as handle:
-        handle.write(b"#%lvsdb-klayout\nJ( U(1.0) X(bad\xff\xfe) )\n")
+        handle.write(b"#%lvsdb-test\nJ( U(1.0) X(bad\xff\xfe) )\n")
     try:
         parser = LVSDBParser(path)
         with caplog.at_level("ERROR"):

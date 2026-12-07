@@ -100,7 +100,7 @@ class rhigh(rsil):
         # Add SalBlock, pSD and nSD implant layers.
         # SalBlock must cover only the resistor body (PolyRes) to block silicidation
         # there while leaving the contact polysilicon (GatPoly) unblocked.
-        # KLayout: Box(xpos1-salover, ypos1, xpos2+salover, ypos2) — x-only enclosure.
+        # Reference: Box(xpos1-salover, ypos1, xpos2+salover, ypos2) — x-only enclosure.
         # pSD/nSD must cover the full cell (body + both contacts) to ensure
         # correct doping throughout.
         enc = implant_enclosure * fabproc.dbu
@@ -221,7 +221,7 @@ class rppd(rsil):
         implant_enclosure = tp.get("Rppd_b", 0.18)  # pSD enclosure over PolyRes/GatPoly (Rppd_b)
 
         # Add pSD implant layer as a single bounding-box rectangle covering the
-        # full cell (body + both contacts), matching the KLayout reference approach.
+        # full cell (body + both contacts), matching the IHP reference approach.
         enc = implant_enclosure * fabproc.dbu
 
         bbox_min_x = bbox_min_y = float('inf')

@@ -160,7 +160,7 @@ class isolbox(baseCell):
         doDiode = diode_layer == '1'
         doContRing = cont_ring in ('O', 'U')
 
-        # Design rules from KLayout source
+        # Design rules from the IHP reference
         nbl_nw = 0.62
         nwOact = 0.24
         nwOact2 = 0.32 if wellwidth == '0.85u' else nwOact

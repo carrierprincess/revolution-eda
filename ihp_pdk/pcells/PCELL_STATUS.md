@@ -63,7 +63,7 @@ All pcells registered in the module's `__init__.py` are fully implemented with l
 - `rppd` extends `rsil` with SalBlock and pSD implant only
 
 ### BJT Implementations
-- All BJT pcells are faithful ports of the original KLayout geometry
+- All BJT pcells are faithful ports of the IHP reference geometry
 - Use hard-coded coordinate offsets matching the original design
 - NPN variants support multi-finger arrays (Nx parameter)
 - `pnpMPA` uses concentric ring polygons (replaces XOR operations from original)

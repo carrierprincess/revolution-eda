@@ -6,10 +6,10 @@
 from revoedaEditor.fileio.spiceNetlist import parse_extracted_netlist
 
 
-def test_parse_klayout_pin_comments_into_named_extracted_nets(tmp_path):
+def test_parse_pin_comments_into_named_extracted_nets(tmp_path):
     netlist_path = tmp_path / "comSourceAmp_extracted.cir"
     netlist_path.write_text(
-        """* Extracted by KLayout
+        """* Extracted netlist
 
 * cell comSourceAmp
 * pin DRAIN
@@ -43,14 +43,14 @@ M$1 2 1 4 3 sg13_lv_nmos L=0.13u W=6u
 
 
 def test_parse_use_net_names_true(tmp_path):
-    """When no_net_names=false (use_net_names=true), KLayout writes net names
+    """When no_net_names=false (use_net_names=true), the tool writes net names
     directly in the .SUBCKT and device lines and does NOT emit * net comments.
     The parser must use the net names from the .SUBCKT line, not fall back to
     the pin names from * pin comments.
     """
     netlist_path = tmp_path / "comSourceAmp_extracted.cir"
     netlist_path.write_text(
-        """* Extracted by KLayout
+        """* Extracted netlist
 
 * cell comSourceAmp
 * pin DRAIN
@@ -85,12 +85,12 @@ M$1 DRAIN GATE SOURCE 3 sg13_lv_nmos L=0.13u W=6u
 def test_parse_use_net_names_true_pin_name_differs_from_net_name(tmp_path):
     """When the pin name differs from the net name connected to it, the
     parser must use the net name (from .SUBCKT line), not the pin name
-    (from * pin comments).  This is the core bug: KLayout's .SUBCKT line
+    (from * pin comments).  This is the core bug: the extractor's .SUBCKT line
     uses net_to_string(net_for_pin), not the pin name itself.
     """
     netlist_path = tmp_path / "amp_extracted.cir"
     netlist_path.write_text(
-        """* Extracted by KLayout
+        """* Extracted netlist
 
 * cell amp
 * pin IN

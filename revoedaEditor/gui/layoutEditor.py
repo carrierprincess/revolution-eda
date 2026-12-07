@@ -854,7 +854,7 @@ class layoutEditor(edw.editorWindow):
                 pass
 
         # Add new polygons, applying instance transforms for sub-cell violations.
-        # KLayout reports DRC violations in the cell's local coordinate system.
+        # The tool reports DRC violations in the cell's local coordinate system.
         # For the top cell, coordinates are already in scene space. For sub-cells
         # (pcell instances, regular instances), we need to apply the instance's
         # scene transform so the error polygon lines up with the layout.

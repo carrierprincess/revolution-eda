@@ -6,7 +6,7 @@
 """Tests for LVS lvs_schematic <-> layout cross-probing (milestone D1+D2).
 
 D1 stamps the ``sdl`` correspondence field onto generated lvs_schematic
-symbols (extractedSchematic.klayoutSchematicGenerator); D1-persistence
+symbols (extractedSchematic.extractedSchematicGenerator); D1-persistence
 round-trips that stamp through the schematic symbol encoder/loader; D2 wires
 bidirectional editor-to-editor probing between the lvs_schematic and its
 layout, reusing the Phase-6 probe primitives. Style follows
@@ -79,7 +79,7 @@ def _makeGenerator(layoutDevices, crossref=None, layoutInstanceNames=None):
     layoutEditor = types.SimpleNamespace(
         libName=LAYOUT_LIB, cellName=LAYOUT_CELL,
         centralW=types.SimpleNamespace(scene=scene))
-    gen = extsch.klayoutSchematicGenerator(
+    gen = extsch.extractedSchematicGenerator(
         parser=_FakeParser(layoutDevices, crossref),
         layoutEditor=layoutEditor,
         revoedaMain=types.SimpleNamespace(),

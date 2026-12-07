@@ -11,8 +11,8 @@ This PDK provides complete design automation support for IHP's SG13G2 process no
 - **Instance parameter callbacks** for electrical parameter computation
 - **Schematic and symbol layer definitions** for front-end design
 - **Layout layer definitions** with GDS layer/datatype mappings
-- **Design Rule Checking (DRC)** and **Layout vs. Schematic (LVS)** integration via KLayout
-- **RC parasitic extraction (PEX)** with process-corner technology data
+- **Rule and extraction tables** for the built-in design rule check and layout vs. schematic
+- **Parasitic extraction** technology data
 - **Xyce and VACASK simulation models**, including compiled Verilog-A/OSDI modules
 
 **Technology Details:**
@@ -26,7 +26,7 @@ This PDK provides complete design automation support for IHP's SG13G2 process no
 
 ### 1. Parametric Cells (PCell Library)
 
-The PDK ports the complete IHP KLayout pcell set to Revolution EDA — **42 registered pcells** covering every device family (see `pcells/PCELL_STATUS.md` and `pcells/PORTING_STATUS.md` for details):
+The PDK implements the complete IHP reference pcell set — **42 registered pcells** covering every device family (see `pcells/PCELL_STATUS.md` and `pcells/PORTING_STATUS.md` for details):
 
 #### MOSFETs
 
@@ -75,7 +75,7 @@ The PDK ports the complete IHP KLayout pcell set to Revolution EDA — **42 regi
 - Automatic contact array placement with correct spacing and alignment
 - Multi-finger and multi-unit device configurations
 - RF variants include guard rings, gate rings, and shielding for low-noise applications
-- 100% coverage of the IHP KLayout pcell reference set
+- 100% coverage of the IHP reference pcell set
 
 ### 2. Device Symbol Library
 
@@ -154,37 +154,32 @@ Each layout layer is mapped to specific GDS layer/datatype pairs per IHP specifi
 
 ### 5. Design Rule Checking (DRC)
 
-**KLayout DRC Integration:**
-- Headless KLayout execution against the SG13G2 rule decks in `drc/rule_decks/`
-- Full deck suite: `sg13g2_maximal.drc` plus FEOL, BEOL, geometry, pin, density, antenna, and forbidden-layer rule tables
-- Menu integration: `Check → DRC with KLayout...` (Ctrl+Shift+D)
-- Flat or deep run modes, per-table selection, and optional density/antenna subsets
-- Rule categories: verified PreCheck set, full Main rule set, and an optional unverified Extra set
+RevoEDA's built-in rule checker reads `rules/drc_checks.json`:
 
-DRC violations are parsed and displayed as a table with:
-- Error classification (layer/rule pair)
-- Error location coordinates
-- Interactive error highlighting on layout
+- Menu: `Check → Design Rule Check`
+- Width, spacing, separation, enclosure, end cap, area and size rules on drawn and derived layers
+- Violations are listed in a docked panel and marked on the layout; clicking one zooms to it
+
+The table is a subset of the SG13G2 rules. It is not the foundry deck.
 
 ### 6. Layout vs. Schematic (LVS)
 
-**KLayout LVS Integration:**
-- Menu integration: `Check → LVS with KLayout...` (Ctrl+Shift+L)
-- Full extraction and comparison decks in `lvs/rule_decks/`: MOS, RF MOS, BJT, resistor, capacitor, diode, ESD, inductor, and tap extraction/derivation/connection decks, plus custom device extractors
-- Flat or deep hierarchical run modes
-- Series/parallel resistor combination and device merging controls
-- Netlist-only extraction and schematic-vs-schematic (SVS) comparison flows
-- Implicit-net support for bottom-up block-level verification
-- Results surface in Revolution EDA's LVS mismatch tables, with the extracted `.cir` netlist and `.lvsdb` database available for inspection
+RevoEDA's built-in comparison reads `rules/lvs_extract.json`:
 
-### 7. RC Parasitic Extraction (PEX)
+- Menu: `Check → Layout vs Schematic`
+- Extracts low- and high-voltage MOS transistors, `rsil`, `rppd` and `rhigh` resistors and the
+  `cap_cmim` capacitor, with connectivity from poly to TopMetal2
+- Compares devices, sizes and nets with the cell's schematic; problems are listed in a docked
+  panel and highlighted on the layout
+- Bipolar transistors, diodes and layout hierarchy are not handled
 
-**RC extraction integration:**
-- Menu integration: `Check → RC Extraction (PEX)...` (Ctrl+Shift+X)
-- Runs on a successful LVS "Export for PEX" pass
-- Uses the `pex/ihp_sg13g2.json` technology file derived from the IHP extract deck
-- Per-layer sheet resistance, via resistance per cut, and area/fringe/sidewall capacitance across process corners (nominal, minimum, maximum)
-- RC and C-only extraction modes for fast parasitic views
+### 7. Parasitic Extraction
+
+- Menu: `Check → Extract Parasitics`
+- Uses the `pex/ihp_sg13g2.json` technology file: sheet resistance, resistance per cut and
+  area/fringe capacitance per layer
+- Writes wiring capacitance, and optionally wiring resistance, into the cell as a post-layout
+  netlist that a testbench can simulate with its Post-layout switch
 
 ### 8. Layout Creation Tools
 
@@ -260,10 +255,10 @@ The `sg13_tech.py` and `process.py` modules define:
    - Create instance → Select from the 42 registered pcells (`nmos`, `pmos`, `rsil`, `cmim`, `rfnmos`, `npn13G2`, `inductor2`, ...)
    - Specify parameters (width, length, number of gates, etc.)
 3. **Layout is auto-generated** with all contacts, vias, and pins correctly placed
-4. **Run DRC:** `Check → DRC with KLayout...` (Ctrl+Shift+D)
-5. **Run LVS:** `Check → LVS with KLayout...` (Ctrl+Shift+L)
-6. **Run PEX:** `Check → RC Extraction (PEX)...` (Ctrl+Shift+X) after an LVS pass
-7. **Review violations** in error/mismatch tables; click to highlight on layout
+4. **Run DRC:** `Check → Design Rule Check`
+5. **Run LVS:** `Check → Layout vs Schematic`
+6. **Extract parasitics:** `Check → Extract Parasitics`
+7. **Review problems** in the docked panels; click one to highlight it on the layout
 
 ### Running Simulations
 
@@ -308,9 +303,6 @@ ihp_pdk/
 ├── schLayers.py                       # Schematic layer definitions
 ├── symLayers.py                       # Symbol layer definitions
 ├── layoutLayers.py                    # Layout layer/GDS mappings
-├── klayoutDRC.py                      # DRC integration with KLayout
-├── klayoutLVS.py                      # LVS integration with KLayout
-├── pexExtraction.py                   # RC parasitic extraction callback
 ├── guardRing.py                       # Guard-ring menu actions
 ├── tapLine.py                         # Tap-line menu actions
 ├── modelLibSettings.json              # Preconfigured simulator model decks
@@ -335,7 +327,7 @@ ihp_pdk/
 │   ├── bondpad.py / sealring.py / isolbox.py  # Pad, seal ring, isolation
 │   ├── nofiller_stack.py              # Filler exclusion marker
 │   ├── PCELL_STATUS.md                # Per-cell implementation status
-│   └── PORTING_STATUS.md              # KLayout→RevEDA porting coverage
+│   └── PORTING_STATUS.md              # Porting coverage
 │
 ├── sg13g2_pr/                         # Device symbol + pcell library (45 cells)
 │
@@ -343,16 +335,12 @@ ihp_pdk/
 │   ├── xyce/                          # Xyce .lib decks + compiled VA modules
 │   └── vacask/                        # VACASK decks, OSDI binaries, VA sources
 │
-├── drc/                               # KLayout DRC rule decks + runner
-│   ├── rule_decks/                    # maximal deck + category rule tables
-│   ├── run_drc.py                     # CLI runner
-│   └── README.md                      # Deck usage documentation
 │
-├── lvs/                               # KLayout LVS rule decks + runner
-│   ├── rule_decks/                    # extraction/derivation/connection decks
-│   ├── sg13g2.lvs                     # Main LVS runset
-│   ├── run_lvs.py                     # CLI runner
-│   └── README.md                      # Deck usage documentation
+├── rules/                             # Tables for the built-in checks
+│   ├── drc_checks.json                # Design rules
+│   └── lvs_extract.json               # Device and connectivity extraction
+│
+├── pex/                               # Parasitic extraction technology data
 │
 ├── pex/                               # RC extraction technology file
 │   └── ihp_sg13g2.json                # Resistance/capacitance per corner
@@ -388,9 +376,9 @@ ihp_pdk/
 
 ### Full Verification Flow
 
-- KLayout DRC with per-table and density/antenna subsets
-- KLayout LVS with device extractors for every PDK device family
-- RC/C-only parasitic extraction using foundry corner data
+- Built-in design rule check from the kit's rule table
+- Built-in layout vs. schematic for MOS transistors, resistors and the MIM capacitor
+- Wiring resistance and capacitance extraction into a post-layout netlist
 - Guard-ring and tap-line helpers to keep layouts LVS-clean
 
 ### Device Model Accuracy
@@ -427,11 +415,9 @@ ihp_pdk/
 ### Example 3: Run DRC and LVS
 
 1. Complete layout design
-2. Press **Ctrl+Shift+D** or `Check → DRC with KLayout...`
-3. KLayout runs the SG13G2 rule decks headless
-4. Violations appear in error table with layer pair and coordinates
-5. Click error to highlight on layout canvas
-6. Press **Ctrl+Shift+L** for LVS; mismatches appear in the LVS tables
+2. `Check → Design Rule Check`; violations appear in the docked panel and on the layout
+3. Click a violation to zoom to it
+4. `Check → Layout vs Schematic`; problems appear in the docked panel
 
 ---
 
@@ -454,9 +440,9 @@ ihp_pdk/
 
 ### Custom DRC Rules
 
-1. Extend the rule tables under `drc/rule_decks/` with new rules
-2. Use KLayout DRC rule syntax
-3. Test with `klayoutDRC.py` or `drc/run_drc.py`
+1. Add a rule to `rules/drc_checks.json` (kind, layers, value in micrometers)
+2. Derived layers are declared in the same file with boolean operations
+3. Reopen the layout and run `Check → Design Rule Check`
 
 ---
 
@@ -487,7 +473,6 @@ Revolution EDA integration requires:
 - **Python 3.12+** with PySide6 ≥6.10.0
 - **quantiphy** - Unit/quantity parsing
 - **gdstk** ≥0.9.60 - GDS II file I/O
-- **KLayout** (required for DRC/LVS) - `klayout` command-line tool
 - **Xyce or VACASK** (for simulation)
 
 ---
