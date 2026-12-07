@@ -102,6 +102,8 @@ def loadExtractTable(path: Path) -> dict:
     ``res``: the ``body`` region and the ``terminal`` conductor abutting its
     two ends. ``cap``: the ``body`` conductor (one plate) and the ``bottom``
     conductor under it. ``pins`` maps a pin layer to its conductor.
+    ``netlist_scale`` (optional) is the unit of the sizes in the schematic
+    netlist, in meters, for kits that write them as bare numbers.
     """
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -328,12 +330,14 @@ def spiceNumber(text: str) -> float:
     return value * _SUFFIX.get(suffix[:1], 1.0) if suffix else value
 
 
-def parseNetlist(text: str, models) -> Netlist:
+def parseNetlist(text: str, models, scale: float = 1.0) -> Netlist:
     """Read a SPICE netlist of device instances, expanding sub-circuits.
 
     ``models`` maps the device models that can be compared to their kind
     (see ``tableModels``); a plain set of names means MOS transistors. Lines
-    for anything else are listed in ``problems``.
+    for anything else are listed in ``problems``. ``scale`` multiplies every
+    width and length, for kits whose netlists give sizes as bare numbers in
+    some unit other than meters (an extraction table's ``netlist_scale``).
     """
     if not isinstance(models, dict):
         models = {name: "mos" for name in models}
@@ -408,8 +412,8 @@ def parseNetlist(text: str, models) -> Netlist:
                 netlist.problems.append(f"Not compared: {name} ({ref}).")
                 continue
             try:
-                width = spiceNumber(params.get("w", "0"))
-                length = spiceNumber(params.get("l", "0"))
+                width = spiceNumber(params.get("w", "0")) * scale
+                length = spiceNumber(params.get("l", "0")) * scale
                 multiple = spiceNumber(params.get("m", "1"))
             except ValueError:
                 netlist.problems.append(f"{name}: width or length is not a number.")

@@ -1,0 +1,181 @@
+{
+ "name": "SKY130 (stub) device extraction",
+ "netlist_scale": 1e-06,
+ "layers": {
+  "nwell": "nwell.drawing",
+  "diff": "diff.drawing",
+  "tap": "tap.drawing",
+  "poly": "poly.drawing",
+  "licon1": "licon1.drawing",
+  "li1": "li1.drawing",
+  "mcon": "mcon.drawing",
+  "met1": "met1.drawing",
+  "via": "via.drawing",
+  "met2": "met2.drawing",
+  "hvi": "hvi.drawing"
+ },
+ "derived": [
+  [
+   "gate",
+   "and",
+   "poly",
+   "diff"
+  ],
+  [
+   "sd",
+   "not",
+   "diff",
+   "poly"
+  ],
+  [
+   "ndiff",
+   "not",
+   "sd",
+   "nwell"
+  ],
+  [
+   "pdiff",
+   "and",
+   "sd",
+   "nwell"
+  ],
+  [
+   "ptap",
+   "not",
+   "tap",
+   "nwell"
+  ],
+  [
+   "ntap",
+   "and",
+   "tap",
+   "nwell"
+  ],
+  [
+   "ngate",
+   "not",
+   "gate",
+   "nwell"
+  ],
+  [
+   "pgate",
+   "and",
+   "gate",
+   "nwell"
+  ],
+  [
+   "ngate_lv",
+   "not",
+   "ngate",
+   "hvi"
+  ],
+  [
+   "ngate_hv",
+   "and",
+   "ngate",
+   "hvi"
+  ],
+  [
+   "pgate_lv",
+   "not",
+   "pgate",
+   "hvi"
+  ],
+  [
+   "pgate_hv",
+   "and",
+   "pgate",
+   "hvi"
+  ]
+ ],
+ "conductors": [
+  "poly",
+  "ndiff",
+  "pdiff",
+  "ntap",
+  "ptap",
+  "nwell",
+  "li1",
+  "met1",
+  "met2"
+ ],
+ "connect": [
+  [
+   "licon1",
+   "li1",
+   "poly"
+  ],
+  [
+   "licon1",
+   "li1",
+   "ndiff"
+  ],
+  [
+   "licon1",
+   "li1",
+   "pdiff"
+  ],
+  [
+   "licon1",
+   "li1",
+   "ntap"
+  ],
+  [
+   "licon1",
+   "li1",
+   "ptap"
+  ],
+  [
+   "mcon",
+   "li1",
+   "met1"
+  ],
+  [
+   "via",
+   "met1",
+   "met2"
+  ],
+  [
+   "ntap",
+   "nwell"
+  ]
+ ],
+ "substrate": [
+  "ptap"
+ ],
+ "devices": [
+  {
+   "model": "sky130_fd_pr__nfet_01v8",
+   "gate": "ngate_lv",
+   "poly": "poly",
+   "diffusion": "ndiff",
+   "bulk": "substrate"
+  },
+  {
+   "model": "sky130_fd_pr__nfet_g5v0d10v5",
+   "gate": "ngate_hv",
+   "poly": "poly",
+   "diffusion": "ndiff",
+   "bulk": "substrate"
+  },
+  {
+   "model": "sky130_fd_pr__pfet_01v8",
+   "gate": "pgate_lv",
+   "poly": "poly",
+   "diffusion": "pdiff",
+   "bulk": "nwell"
+  },
+  {
+   "model": "sky130_fd_pr__pfet_g5v0d10v5",
+   "gate": "pgate_hv",
+   "poly": "poly",
+   "diffusion": "pdiff",
+   "bulk": "nwell"
+  }
+ ],
+ "pins": {
+  "li1.pin": "li1",
+  "met1.pin": "met1",
+  "met2.pin": "met2"
+ }
+}

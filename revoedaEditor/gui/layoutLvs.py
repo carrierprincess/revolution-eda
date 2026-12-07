@@ -106,7 +106,8 @@ def compareEditor(editor) -> tuple[lvs.Comparison, float]:
         raise FileNotFoundError(
             f"Cell {editor.cellName} has no schematic view to compare with.")
     netlist = lvs.parseNetlist(schematicNetlistText(schematic),
-                               lvs.tableModels(table))
+                               lvs.tableModels(table),
+                               float(table.get("netlist_scale", 1.0)))
     return lvs.compare(layout, netlist), time.perf_counter() - started
 
 

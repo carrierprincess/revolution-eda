@@ -1,0 +1,8 @@
+{
+  "pdk_name": "SKY130 (stub)",
+  "pdk_version": "0.1.0",
+  "technology": "SkyWater 130 nm CMOS",
+  "description": "Stub kit: layers, a few design rules and transistor extraction. No device library or models.",
+  "copyright": "Mozilla Public License 2.0",
+  "menu_items": []
+}

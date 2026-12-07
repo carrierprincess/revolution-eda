@@ -1,0 +1,196 @@
+{
+ "name": "GF180MCU (stub) device extraction",
+ "layers": {
+  "nwell": "nwell.drawing",
+  "comp": "comp.drawing",
+  "nplus": "nplus.drawing",
+  "pplus": "pplus.drawing",
+  "dualgate": "dualgate.drawing",
+  "poly2": "poly2.drawing",
+  "contact": "contact.drawing",
+  "metal1": "metal1.drawing",
+  "via1": "via1.drawing",
+  "metal2": "metal2.drawing"
+ },
+ "derived": [
+  [
+   "gate",
+   "and",
+   "poly2",
+   "comp"
+  ],
+  [
+   "sd",
+   "not",
+   "comp",
+   "poly2"
+  ],
+  [
+   "n_sd",
+   "and",
+   "sd",
+   "nplus"
+  ],
+  [
+   "p_sd",
+   "and",
+   "sd",
+   "pplus"
+  ],
+  [
+   "ndiff",
+   "not",
+   "n_sd",
+   "nwell"
+  ],
+  [
+   "ntap",
+   "and",
+   "n_sd",
+   "nwell"
+  ],
+  [
+   "pdiff",
+   "and",
+   "p_sd",
+   "nwell"
+  ],
+  [
+   "ptap",
+   "not",
+   "p_sd",
+   "nwell"
+  ],
+  [
+   "ngate_any",
+   "and",
+   "gate",
+   "nplus"
+  ],
+  [
+   "ngate",
+   "not",
+   "ngate_any",
+   "nwell"
+  ],
+  [
+   "pgate_any",
+   "and",
+   "gate",
+   "pplus"
+  ],
+  [
+   "pgate",
+   "and",
+   "pgate_any",
+   "nwell"
+  ],
+  [
+   "ngate_lv",
+   "not",
+   "ngate",
+   "dualgate"
+  ],
+  [
+   "ngate_hv",
+   "and",
+   "ngate",
+   "dualgate"
+  ],
+  [
+   "pgate_lv",
+   "not",
+   "pgate",
+   "dualgate"
+  ],
+  [
+   "pgate_hv",
+   "and",
+   "pgate",
+   "dualgate"
+  ]
+ ],
+ "conductors": [
+  "poly2",
+  "ndiff",
+  "pdiff",
+  "ntap",
+  "ptap",
+  "nwell",
+  "metal1",
+  "metal2"
+ ],
+ "connect": [
+  [
+   "contact",
+   "metal1",
+   "poly2"
+  ],
+  [
+   "contact",
+   "metal1",
+   "ndiff"
+  ],
+  [
+   "contact",
+   "metal1",
+   "pdiff"
+  ],
+  [
+   "contact",
+   "metal1",
+   "ntap"
+  ],
+  [
+   "contact",
+   "metal1",
+   "ptap"
+  ],
+  [
+   "via1",
+   "metal1",
+   "metal2"
+  ],
+  [
+   "ntap",
+   "nwell"
+  ]
+ ],
+ "substrate": [
+  "ptap"
+ ],
+ "devices": [
+  {
+   "model": "nfet_03v3",
+   "gate": "ngate_lv",
+   "poly": "poly2",
+   "diffusion": "ndiff",
+   "bulk": "substrate"
+  },
+  {
+   "model": "nfet_06v0",
+   "gate": "ngate_hv",
+   "poly": "poly2",
+   "diffusion": "ndiff",
+   "bulk": "substrate"
+  },
+  {
+   "model": "pfet_03v3",
+   "gate": "pgate_lv",
+   "poly": "poly2",
+   "diffusion": "pdiff",
+   "bulk": "nwell"
+  },
+  {
+   "model": "pfet_06v0",
+   "gate": "pgate_hv",
+   "poly": "poly2",
+   "diffusion": "pdiff",
+   "bulk": "nwell"
+  }
+ ],
+ "pins": {
+  "metal1.label": "metal1",
+  "metal2.label": "metal2"
+ }
+}

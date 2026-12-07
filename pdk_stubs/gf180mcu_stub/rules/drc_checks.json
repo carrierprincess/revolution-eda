@@ -1,0 +1,161 @@
+{
+ "name": "GF180MCU (stub) design rules",
+ "layers": {
+  "nwell": "nwell.drawing",
+  "comp": "comp.drawing",
+  "nplus": "nplus.drawing",
+  "pplus": "pplus.drawing",
+  "poly2": "poly2.drawing",
+  "contact": "contact.drawing",
+  "metal1": "metal1.drawing",
+  "via1": "via1.drawing",
+  "metal2": "metal2.drawing"
+ },
+ "derived": [
+  [
+   "contact_comp",
+   "and",
+   "contact",
+   "comp"
+  ],
+  [
+   "comp_in_well",
+   "and",
+   "comp",
+   "nwell"
+  ],
+  [
+   "comp_out_well",
+   "not",
+   "comp",
+   "nwell"
+  ]
+ ],
+ "checks": [
+  {
+   "rule": "PL.1",
+   "kind": "width",
+   "text": "Min. poly2 width (3.3 V)",
+   "value": 0.28,
+   "layer": "poly2"
+  },
+  {
+   "rule": "PL.2",
+   "kind": "space",
+   "text": "Min. poly2 space",
+   "value": 0.24,
+   "layer": "poly2"
+  },
+  {
+   "rule": "PL.4",
+   "kind": "enclosure",
+   "text": "Min. comp extension beyond poly2",
+   "value": 0.24,
+   "layer": "poly2",
+   "by": "comp",
+   "projection": true
+  },
+  {
+   "rule": "PL.5a",
+   "kind": "enclosure",
+   "text": "Min. poly2 extension beyond comp (end cap)",
+   "value": 0.22,
+   "layer": "comp",
+   "by": "poly2"
+  },
+  {
+   "rule": "DF.1a",
+   "kind": "width",
+   "text": "Min. comp width",
+   "value": 0.22,
+   "layer": "comp"
+  },
+  {
+   "rule": "DF.3a",
+   "kind": "space",
+   "text": "Min. comp space",
+   "value": 0.28,
+   "layer": "comp"
+  },
+  {
+   "rule": "DF.4",
+   "kind": "enclosure",
+   "text": "Min. nwell enclosure of comp",
+   "value": 0.43,
+   "layer": "comp_in_well",
+   "by": "nwell"
+  },
+  {
+   "rule": "DF.5",
+   "kind": "separation",
+   "text": "Min. comp space to nwell",
+   "value": 0.43,
+   "layer": "comp_out_well",
+   "to": "nwell"
+  },
+  {
+   "rule": "CO.1",
+   "kind": "size",
+   "text": "Contact size",
+   "value": 0.22,
+   "layer": "contact"
+  },
+  {
+   "rule": "CO.2a",
+   "kind": "space",
+   "text": "Min. contact space",
+   "value": 0.25,
+   "layer": "contact"
+  },
+  {
+   "rule": "CO.7",
+   "kind": "separation",
+   "text": "Min. contact on comp space to poly2",
+   "value": 0.15,
+   "layer": "contact_comp",
+   "to": "poly2"
+  },
+  {
+   "rule": "M1.1",
+   "kind": "width",
+   "text": "Min. metal1 width",
+   "value": 0.23,
+   "layer": "metal1"
+  },
+  {
+   "rule": "M1.2a",
+   "kind": "space",
+   "text": "Min. metal1 space",
+   "value": 0.23,
+   "layer": "metal1"
+  },
+  {
+   "rule": "M2.1",
+   "kind": "width",
+   "text": "Min. metal2 width",
+   "value": 0.28,
+   "layer": "metal2"
+  },
+  {
+   "rule": "M2.2a",
+   "kind": "space",
+   "text": "Min. metal2 space",
+   "value": 0.28,
+   "layer": "metal2"
+  },
+  {
+   "rule": "NW.1a",
+   "kind": "width",
+   "text": "Min. nwell width",
+   "value": 0.86,
+   "layer": "nwell"
+  },
+  {
+   "rule": "NW.2a",
+   "kind": "space",
+   "text": "Min. nwell space",
+   "value": 0.6,
+   "layer": "nwell"
+  }
+ ]
+}
