@@ -18,9 +18,8 @@
 > **Work in progress.** RevoEDA is under heavy development and is not ready for real design work.
 > Do not rely on its results for a tapeout, and keep backups of any design you open with it.
 
-RevoEDA is a desktop suite for custom integrated circuit design: schematic, symbol and layout
-editors, layout generated from the schematic, built-in checks and SPICE simulation, in one
-window. It is written in Python with PySide6.
+RevoEDA is a desktop suite for custom integrated circuit design. Draw the schematic, lay it
+out, check it, extract it and simulate it in one window. It is written in Python with PySide6.
 
 <p align="center">
   <img src="docs/assets/screenshots/overview.png" alt="Schematic and layout of a ring oscillator side by side" width="100%" />
@@ -74,61 +73,62 @@ window. It is written in Python with PySide6.
   </tr>
 </table>
 
-## Status (December 2026)
+## What works (December 2026)
 
 | Area | State |
 | --- | --- |
-| Schematic and symbol editors | Working |
-| Layout editor, parametric cells, layout from schematic | Working |
-| Design rule check | Built in, read from a table in the kit. Width, spacing, enclosure, end cap, area, channel size, angles and grid; antenna ratios traced by net; density in windows; rules that apply only outside a memory core marker. |
-| Layout versus schematic | Built in. Transistors, resistors and capacitors; flat cells. Problems are listed and highlighted in the layout. |
-| Parasitic extraction | Built in. Wiring capacitance and wiring resistance, written as a post-layout netlist. Not compared with a reference extractor. |
-| Simulation | ngspice, from a testbench, with a Post-layout switch and a choice of process corner where the kit has them. Waveform viewer included. |
-| GDS import and export | Working. Shapes on layers the kit does not have are left out on import and listed. |
-| Tiny Tapeout | SKY130 analog tiles: start a layout from Tiny Tapeout's tile template, then write the project folder (layout, LEF, Verilog module, `info.yaml`, workflow). Names, layers, boundary, pins and analog pins are checked on the spot. A [ring oscillator tile](https://github.com/carrierprincess/tt-revoeda-ring5) written this way passes Tiny Tapeout's precheck. |
-| Windows and Linux portable builds | Scripts exist. The current build has not been tested on Windows. |
+| Schematic and symbol editors | Working. |
+| Layout editor | Working, with parametric cells and layout generated from the schematic. |
+| Design rule check | Built in; rules come from a table in the kit. |
+| Layout versus schematic | Built in, for transistors, resistors and capacitors. Mismatches are listed and highlighted. |
+| Parasitic extraction | Built in: wiring capacitance and resistance, written as a post-layout netlist. |
+| Simulation | ngspice from a testbench, before or after layout, per process corner. Waveform viewer included. |
+| GDS import and export | Working. Shapes on layers the kit lacks are skipped on import and listed. |
+| Tiny Tapeout | SKY130 analog tiles: start from the tile template, write the project folder. A [ring oscillator tile](https://github.com/carrierprincess/tt-revoeda-ring5) made this way passes Tiny Tapeout's precheck. |
+| Portable builds | Scripts exist for Linux and Windows. The current build is untested on Windows. |
 
-No external layout tool is needed for the checks above.
+The checks need no external layout tool.
 
 ## Process kits
 
 | Kit | Contents |
 | --- | --- |
-| IHP SG13G2 | Full device library, models, rule and extraction tables, capacitance data. The reference kit. |
-| SKY130 | Layer stack to metal 5 and nineteen devices (seven transistors, ten precision poly resistors, two MIM capacitors) with symbols, layout cells, extraction and models in five corners. 290 design rule checks under 224 rule names, taken from SkyWater's published rules: 213 of the 601 published periphery rules, the 13 antenna rules, and density. Wiring resistance and capacitance extraction. SkyWater's SRAM cell is included and passes the rules inside a tiled array. See `sky130_pdk/README.md` for what is and is not checked. |
-| GF180MCU (stub) | Two transistors with symbols, layout cells and typical-corner models; under twenty rules. |
+| IHP SG13G2 | The reference kit: full device library, models, rule and extraction tables. |
+| SKY130 | Nineteen devices in five corners, 290 design rule checks, extraction, and SkyWater's SRAM cell. Details and limits in [`sky130_pdk/README.md`](sky130_pdk/README.md). |
+| GF180MCU | A stub: two transistors and under twenty rules. |
 | Generic CMOS (`defaultPDK`) | Generic layers for trying the editors without a foundry kit. |
 
-The stub kits exist to show that nothing in RevoEDA depends on one process. They are not
-sign-off data.
+The stub and generic kits show that RevoEDA is not tied to one process. They are not sign-off
+data.
 
 ## Try it
 
     poetry install
     poetry run revoeda
 
-Then **File > Open Example** and pick a kit: each opens a finished inverter with schematic,
-layout and testbench. The IHP and SKY130 examples also hold `ring5`, a five-stage ring
-oscillator built from five placed copies of that inverter. **File > New Project** starts an empty project on any kit. Simulation
-needs `ngspice` on the path.
+1. **File > Open Example** and pick a kit. Each opens a finished inverter with schematic,
+   layout and testbench; IHP and SKY130 also include `ring5`, a five-stage ring oscillator.
+2. **File > New Project** starts an empty project on any kit.
+
+Simulation needs `ngspice` on the path.
 
 ## Known gaps
 
-- Checks have been run on small cells only (ten transistors, and a 4 x 4 SRAM array). The only
-  outside comparison is one ring oscillator tile, which passes both this table and the design rule
-  checks in Tiny Tapeout's precheck; a layout with known errors has not been run through both.
-- The SKY130 table leaves out the rules of devices the kit does not have, and the rules
-  for the inside of a memory core, which SkyWater does not publish. Density is checked
-  but fill is not generated.
-- Tiny Tapeout: one small tile has passed Tiny Tapeout's precheck; none has been entered in a shuttle
-  or fabricated. There is no top-level schematic or layout versus schematic for a whole tile. SKY130
-  analog tiles only.
-- Layout versus schematic compares placed cells flat, and does not handle bipolar transistors
-  or diodes.
-- Extraction treats diffusion as ideal and places coupling capacitance between whole nets.
-- No Monte Carlo. A testbench runs one process corner at a time.
+- **Scale.** Checks have run only on small cells: ten transistors and a 4 x 4 SRAM array.
+- **Outside comparison.** One ring oscillator tile passes both RevoEDA's rules and Tiny
+  Tapeout's precheck. No layout with known errors has been run through both.
+- **SKY130 rules.** 213 of the 601 published periphery rules are covered. Rules for devices the
+  kit lacks, and for the inside of a memory core, are not. Density is checked; fill is not
+  generated.
+- **Tiny Tapeout.** SKY130 analog tiles only. No tile has entered a shuttle or been fabricated,
+  and there is no layout versus schematic for a whole tile.
+- **Layout versus schematic.** Compares placed cells flat; no bipolar transistors or diodes.
+- **Extraction.** Diffusion is treated as ideal, coupling capacitance is placed between whole
+  nets, and results have not been compared with a reference extractor.
+- **Simulation.** One process corner per run; no Monte Carlo.
 
 ## License and origin
 
-Mozilla Public License 2.0. RevoEDA is an independent fork of
-[`eskiyerli/revolution-eda`](https://github.com/eskiyerli/revolution-eda); see `LICENSE.txt`. Bundled model files keep their own licenses (see each kit's `NOTICE.md`).
+Mozilla Public License 2.0; see `LICENSE.txt`. RevoEDA is an independent fork of
+[`eskiyerli/revolution-eda`](https://github.com/eskiyerli/revolution-eda). Bundled model files
+keep their own licenses, listed in each kit's `NOTICE.md`.
