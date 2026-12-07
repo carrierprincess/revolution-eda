@@ -3,10 +3,11 @@
 # RevoEDA
 # Copyright (c) 2026 carrierprincess
 
-"""The starter ring oscillator: a hierarchical cell through the whole flow.
+"""The example ring oscillators: a hierarchical cell through the whole flow.
 
-``ring5`` is five placed copies of the starter inverter with top-level wiring
-on two metal layers, against a schematic of five inverter symbols.
+``ring5`` is five placed copies of the example inverter with top-level wiring,
+against a schematic of five inverter symbols. The IHP starter project and the
+SKY130 example each ship one.
 """
 
 import json
@@ -23,18 +24,23 @@ import revoedaEditor.backend.starterProject as starter
 RUNNER = Path(__file__).resolve().parent / "ringAppRun.py"
 
 
-@pytest.fixture(scope="module")
-def run(tmp_path_factory):
+TRANSISTORS = {"": ("sg13_lv_nmos", "sg13_lv_pmos"),
+               "sky130_pdk": ("sky130_fd_pr__nfet_01v8", "sky130_fd_pr__pfet_01v8")}
+
+
+@pytest.fixture(scope="module", params=["", "sky130_pdk"], ids=["ihp", "sky130"])
+def run(request, tmp_path_factory):
     if shutil.which("ngspice") is None:
         pytest.skip("ngspice is not installed")
     home = tmp_path_factory.mktemp("ring_home")
     env = dict(os.environ, HOME=str(home), QT_QPA_PLATFORM="offscreen")
     env.pop("REVOEDA_PDK_PATH", None)
-    done = subprocess.run([sys.executable, str(RUNNER)], env=env, cwd=str(home),
-                          capture_output=True, text=True, timeout=400)
+    command = [sys.executable, str(RUNNER)] + ([request.param] if request.param else [])
+    done = subprocess.run(command, env=env, cwd=str(home), capture_output=True, text=True,
+                          timeout=400)
     lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
     assert lines, f"{done.stdout[-2000:]}\n{done.stderr[-4000:]}"
-    return json.loads(lines[-1][len("RESULT "):])
+    return dict(json.loads(lines[-1][len("RESULT "):]), transistors=TRANSISTORS[request.param])
 
 
 def test_placed_cells_pass_the_design_rules(run):
@@ -54,11 +60,11 @@ def test_extraction_covers_every_net_of_the_ring(run):
                for ground, coupled, resistors in rows.values())
     stages = [rows[name] for name in rows if name not in ("OUT", "VDD", "VSS")]
     assert max(s[0] for s in stages) - min(s[0] for s in stages) < 0.01  # identical stage links
-    assert rows["OUT"][0] > stages[0][0]  # the feedback net also carries the Metal2 return
+    assert rows["OUT"][0] > stages[0][0]  # the feedback net also carries the return wire
     lines = [ln for ln in run["file"].splitlines() if ln and not ln.startswith("*")]
     assert lines[0] == ".subckt ring5 OUT VDD VSS"
-    assert sum("sg13_lv_nmos" in ln for ln in lines) == 5
-    assert sum("sg13_lv_pmos" in ln for ln in lines) == 5
+    for model in run["transistors"]:
+        assert sum(f" {model} " in ln for ln in lines) == 5
 
 
 def test_the_ring_oscillates_rail_to_rail(run):

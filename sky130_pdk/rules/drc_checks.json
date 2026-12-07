@@ -1209,6 +1209,15 @@
    "layer": "hvntm"
   },
   {
+   "rule": "hvntm.3",
+   "kind": "enclosure",
+   "text": "Min. hvntm enclosure of n+ diff inside hvi",
+   "value": 0.185,
+   "layer": "ndiff_hv",
+   "by": "hvntm",
+   "outside_is_error": true
+  },
+  {
    "rule": "lvtn.1a",
    "kind": "width",
    "text": "Min. lvtn width",

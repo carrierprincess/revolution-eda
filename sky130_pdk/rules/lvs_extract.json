@@ -12,9 +12,70 @@
   "met1": "met1.drawing",
   "via": "via.drawing",
   "met2": "met2.drawing",
-  "hvi": "hvi.drawing"
+  "hvi": "hvi.drawing",
+  "lvtn": "lvtn.drawing",
+  "hvtp": "hvtp.drawing",
+  "via2": "via2.drawing",
+  "met3": "met3.drawing",
+  "via3": "via3.drawing",
+  "met4": "met4.drawing",
+  "via4": "via4.drawing",
+  "met5": "met5.drawing",
+  "rpm": "rpm.drawing",
+  "urpm": "urpm.drawing",
+  "capm": "capm.drawing",
+  "cap2m": "cap2m.drawing",
+  "poly_res_id": "poly.res"
  },
  "derived": [
+  [
+   "res_body",
+   "and",
+   "poly",
+   "poly_res_id"
+  ],
+  [
+   "poly_c",
+   "not",
+   "poly",
+   "poly_res_id"
+  ],
+  [
+   "res_high_body",
+   "and",
+   "res_body",
+   "rpm"
+  ],
+  [
+   "res_xhigh_body",
+   "and",
+   "res_body",
+   "urpm"
+  ],
+  [
+   "via3_cap",
+   "and",
+   "via3",
+   "capm"
+  ],
+  [
+   "via3_std",
+   "not",
+   "via3",
+   "capm"
+  ],
+  [
+   "via4_cap",
+   "and",
+   "via4",
+   "cap2m"
+  ],
+  [
+   "via4_std",
+   "not",
+   "via4",
+   "cap2m"
+  ],
   [
    "gate",
    "and",
@@ -86,10 +147,46 @@
    "and",
    "pgate",
    "hvi"
+  ],
+  [
+   "ngate_lvt",
+   "and",
+   "ngate_lv",
+   "lvtn"
+  ],
+  [
+   "ngate_std",
+   "not",
+   "ngate_lv",
+   "lvtn"
+  ],
+  [
+   "pgate_lvt",
+   "and",
+   "pgate_lv",
+   "lvtn"
+  ],
+  [
+   "pgate_not_lvt",
+   "not",
+   "pgate_lv",
+   "lvtn"
+  ],
+  [
+   "pgate_hvt",
+   "and",
+   "pgate_not_lvt",
+   "hvtp"
+  ],
+  [
+   "pgate_std",
+   "not",
+   "pgate_not_lvt",
+   "hvtp"
   ]
  ],
  "conductors": [
-  "poly",
+  "poly_c",
   "ndiff",
   "pdiff",
   "ntap",
@@ -97,13 +194,18 @@
   "nwell",
   "li1",
   "met1",
-  "met2"
+  "met2",
+  "met3",
+  "met4",
+  "met5",
+  "capm",
+  "cap2m"
  ],
  "connect": [
   [
    "licon1",
    "li1",
-   "poly"
+   "poly_c"
   ],
   [
    "licon1",
@@ -136,6 +238,31 @@
    "met2"
   ],
   [
+   "via2",
+   "met2",
+   "met3"
+  ],
+  [
+   "via3_std",
+   "met3",
+   "met4"
+  ],
+  [
+   "via4_std",
+   "met4",
+   "met5"
+  ],
+  [
+   "via3_cap",
+   "capm",
+   "met4"
+  ],
+  [
+   "via4_cap",
+   "cap2m",
+   "met5"
+  ],
+  [
    "ntap",
    "nwell"
   ]
@@ -146,36 +273,133 @@
  "devices": [
   {
    "model": "sky130_fd_pr__nfet_01v8",
-   "gate": "ngate_lv",
-   "poly": "poly",
+   "gate": "ngate_std",
+   "poly": "poly_c",
+   "diffusion": "ndiff",
+   "bulk": "substrate"
+  },
+  {
+   "model": "sky130_fd_pr__nfet_01v8_lvt",
+   "gate": "ngate_lvt",
+   "poly": "poly_c",
    "diffusion": "ndiff",
    "bulk": "substrate"
   },
   {
    "model": "sky130_fd_pr__nfet_g5v0d10v5",
    "gate": "ngate_hv",
-   "poly": "poly",
+   "poly": "poly_c",
    "diffusion": "ndiff",
    "bulk": "substrate"
   },
   {
    "model": "sky130_fd_pr__pfet_01v8",
-   "gate": "pgate_lv",
-   "poly": "poly",
+   "gate": "pgate_std",
+   "poly": "poly_c",
+   "diffusion": "pdiff",
+   "bulk": "nwell"
+  },
+  {
+   "model": "sky130_fd_pr__pfet_01v8_lvt",
+   "gate": "pgate_lvt",
+   "poly": "poly_c",
+   "diffusion": "pdiff",
+   "bulk": "nwell"
+  },
+  {
+   "model": "sky130_fd_pr__pfet_01v8_hvt",
+   "gate": "pgate_hvt",
+   "poly": "poly_c",
    "diffusion": "pdiff",
    "bulk": "nwell"
   },
   {
    "model": "sky130_fd_pr__pfet_g5v0d10v5",
    "gate": "pgate_hv",
-   "poly": "poly",
+   "poly": "poly_c",
    "diffusion": "pdiff",
    "bulk": "nwell"
+  },
+  {
+   "model": "sky130_fd_pr__res_high_po",
+   "type": "res",
+   "body": "res_high_body",
+   "terminal": "poly_c",
+   "models_by_width": {
+    "0.35": "sky130_fd_pr__res_high_po_0p35",
+    "0.69": "sky130_fd_pr__res_high_po_0p69",
+    "1.41": "sky130_fd_pr__res_high_po_1p41",
+    "2.85": "sky130_fd_pr__res_high_po_2p85",
+    "5.73": "sky130_fd_pr__res_high_po_5p73"
+   }
+  },
+  {
+   "model": "sky130_fd_pr__res_xhigh_po",
+   "type": "res",
+   "body": "res_xhigh_body",
+   "terminal": "poly_c",
+   "models_by_width": {
+    "0.35": "sky130_fd_pr__res_xhigh_po_0p35",
+    "0.69": "sky130_fd_pr__res_xhigh_po_0p69",
+    "1.41": "sky130_fd_pr__res_xhigh_po_1p41",
+    "2.85": "sky130_fd_pr__res_xhigh_po_2p85",
+    "5.73": "sky130_fd_pr__res_xhigh_po_5p73"
+   }
+  },
+  {
+   "model": "sky130_fd_pr__cap_mim_m3_1",
+   "type": "cap",
+   "body": "capm",
+   "bottom": "met3"
+  },
+  {
+   "model": "sky130_fd_pr__cap_mim_m3_2",
+   "type": "cap",
+   "body": "cap2m",
+   "bottom": "met4"
   }
  ],
  "pins": {
   "li1.pin": "li1",
   "met1.pin": "met1",
-  "met2.pin": "met2"
+  "met2.pin": "met2",
+  "met3.pin": "met3",
+  "met4.pin": "met4",
+  "met5.pin": "met5"
+ },
+ "parasitics": {
+  "tech": "pex/sky130.json",
+  "layers": {
+   "poly_c": {
+    "layer": "poly",
+    "exclude": "diff"
+   },
+   "li1": {
+    "layer": "li1"
+   },
+   "met1": {
+    "layer": "met1"
+   },
+   "met2": {
+    "layer": "met2"
+   },
+   "met3": {
+    "layer": "met3"
+   },
+   "met4": {
+    "layer": "met4"
+   },
+   "met5": {
+    "layer": "met5"
+   }
+  },
+  "vias": {
+   "licon1": "licon",
+   "mcon": "mcon",
+   "via": "via",
+   "via2": "via2",
+   "via3_std": "via3",
+   "via4_std": "via4"
+  }
  }
 }

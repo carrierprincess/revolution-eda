@@ -2,7 +2,7 @@
   "pdk_name": "SKY130",
   "pdk_version": "0.1.0",
   "technology": "SkyWater 130 nm CMOS",
-  "description": "SkyWater 130 nm CMOS: the full layer stack to metal 5, a design rule table read from SkyWater's published rules, transistor extraction, two transistors with symbols and parametric cells, and their typical-corner ngspice models. Work in progress.",
+  "description": "SkyWater 130 nm CMOS: the full layer stack to metal 5, a design rule table read from SkyWater's published rules, and nineteen devices (seven transistors, ten precision poly resistors, two MIM capacitors) with symbols, layout cells, extraction and ngspice models in five transistor corners. Work in progress.",
   "copyright": "Mozilla Public License 2.0",
   "menu_items": [],
   "example": {

@@ -291,13 +291,17 @@ def test_stub_symbols_netlist_as_models_the_extraction_knows(kit):
     libraries = [p for p in path.iterdir() if (p / "reveda.lib").exists()]
     assert len(libraries) == 1
     symbols = sorted(libraries[0].glob("*/symbol.json"))
-    assert len(symbols) == 2
+    assert len(symbols) >= 2
+    inExample = 0
     for symbol in symbols:
         attrs = {item["nam"]: item["def"] for item in json.loads(symbol.read_text())
                  if item.get("type") == "attr"}
         assert attrs["modelName"] in models
-        assert attrs["modelName"] in KITS[kit]["netlist"]
-        assert attrs["pinOrder"] == "D, G, S, B"
+        assert attrs["modelName"].endswith(symbol.parent.name)
+        inExample += f" {attrs['modelName']} " in KITS[kit]["netlist"]
+        if models[attrs["modelName"]] == "mos":
+            assert attrs["pinOrder"] == "D, G, S, B"
+    assert inExample == 2
 
 
 @pytest.mark.parametrize("kit", STUBS)
@@ -311,7 +315,9 @@ def test_stub_cells_are_wired_to_their_symbols(kit):
         assert f"class {reference}(" in source
         labels = {item["nam"] for item in json.loads((cell / "symbol.json").read_text())
                   if item.get("type") == "label"}
-        assert mapping[cell.name] == {"width": "@w", "length": "@l"}
+        assert mapping[cell.name]["length"] == "@l"
+        if "fet" in cell.name:
+            assert mapping[cell.name]["width"] == "@w"
         assert set(mapping[cell.name].values()) <= labels
 
 

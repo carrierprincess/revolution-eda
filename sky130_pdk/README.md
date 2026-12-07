@@ -11,10 +11,11 @@ RevoEDA's table format. It has not been run against the foundry decks.
 | Part | State |
 | --- | --- |
 | Layers | The drawn stack from wells to metal 5, implants, resistor and device markers, pins and labels. |
-| Design rules | 124 checks under 122 rule names: wells, diffusion and tap, poly, implants, contacts, local interconnect, metal 1 to 5 and their vias, 5 V and threshold layers. |
-| Devices | `nfet_01v8` and `pfet_01v8` with symbols and single-finger layout cells. Extraction also recognizes the 5 V transistors. |
-| Models | Typical corner only (see `models/ngspice/NOTICE.md`). |
-| Wiring extraction | Not yet. |
+| Design rules | 125 checks under 123 rule names: wells, diffusion and tap, poly, implants, contacts, local interconnect, metal 1 to 5 and their vias, 5 V and threshold layers. |
+| Devices | Nineteen cells, each with a symbol, a layout cell and extraction. Seven transistors with multi-finger cells: 1.8 V NMOS and PMOS, their low-threshold versions, the high-threshold PMOS, and the 5 V NMOS and PMOS. Ten precision poly resistors: 300 and 2000 ohm/square, each in five fixed widths. Two MIM capacitors. |
+| Models | Every device. The transistors come in five process corners (tt, ff, ss, sf, fs); resistors and capacitors are typical only. A testbench's first PVT corner picks the section. See `models/ngspice/NOTICE.md`. |
+| Example | An inverter and a five-stage ring oscillator made of five placed inverters, each with a layout, a schematic and a testbench. |
+| Wiring extraction | Resistance and capacitance of poly, local interconnect and metal 1 to 5, five corners. See the limits below. |
 
 ## Rules that are not checked
 
@@ -25,7 +26,23 @@ These need measurements the rule engine does not have yet, or apply only to spec
 - Tap width where it abuts diffusion (difftap.4, difftap.5, difftap.7).
 - Implant enclosure margins (nsd.5, psd.5, psd.7); cover and overlap are checked.
 - Deep nwell enclosure (nwell.5, nwell.6, nwell.7) and latch-up tap distance (nwell.4).
-- Antenna, capacitor, inductor, pad, seal ring and memory-cell rules.
+- MIM capacitor rules. SkyWater's published sheet gives no values for them; the capacitor
+  cells use a 0.14 um bottom-plate and contact margin, which is not checked.
+- Contact count and exact width of precision resistors (rpm.1b to rpm.1k) and the 2000
+  ohm/square implant, which has no published sheet; the resistor cells follow the 300
+  ohm/square rules for both.
+- Antenna, inductor, pad, seal ring and memory-cell rules.
+
+## Wiring extraction
+
+`pex/sky130.json` holds sheet and cut resistance and wire capacitance for poly, local
+interconnect and the five metals, in five process corners (see `pex/NOTICE.md` for the
+source). Limits:
+
+- Capacitance is counted to the substrate and to the layer directly below only.
+- Every contact to local interconnect uses the poly contact resistance; diffusion
+  contacts are not separated.
+- Diffusion and well resistance are not extracted.
 
 ## Layer order
 

@@ -89,11 +89,28 @@ def test_wired_cells_match_until_one_is_resized(run):
     assert any("W=2.000" in p for p in resized["problems"])
 
 
+def test_kits_with_wiring_data_extract_the_wired_inverter(run):
+    kit, result = run
+    offered = "parasitics" in cases.tables(kit)[1]
+    assert ("parasitics" in result) == offered
+    if not offered:
+        return
+    wiring = result["parasitics"]
+    assert wiring["matched"] and wiring["devices"] == 2
+    assert set(wiring["ground"]) == {"A", "Y", "VDD", "VSS"}
+    assert all(0.01 < value < 5 for value in wiring["ground"].values())  # femtofarads
+    assert wiring["coupling"] > 0
+    assert all(wiring["resistors"][net] > 0 for net in ("A", "Y", "VDD", "VSS"))
+    nmos, pmos = (line.split()[5] for line in wiring["text"].splitlines()
+                  if line.startswith("XM"))
+    assert (nmos, pmos) == tuple(d[0] for d in result["wired"]["devices"])
+
+
 SIM_RUNNER = Path(__file__).resolve().parent / "pdkSimRun.py"
 
 
 EXAMPLES = {
-    "sky130_pdk": {"supply": 1.8, "library": 'sky130_pdk/models/ngspice/sky130_tt.lib.spice" tt',
+    "sky130_pdk": {"supply": 1.8, "library": 'sky130_pdk/models/ngspice/sky130.lib.spice" tt',
                     "lines": ["sky130_fd_pr__nfet_01v8 w=0.68 l=0.15",
                               "sky130_fd_pr__pfet_01v8 w=1.36 l=0.15"],
                     "devices": [["sky130_fd_pr__nfet_01v8", 0.68, 0.15],

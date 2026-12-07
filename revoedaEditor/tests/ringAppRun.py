@@ -3,10 +3,11 @@
 # RevoEDA
 # Copyright (c) 2026 carrierprincess
 
-"""Take the starter ring oscillator through the whole flow, report as JSON.
+"""Take an example ring oscillator through the whole flow, report as JSON.
 
-Run as ``python ringAppRun.py`` with ``HOME`` pointing at an empty folder. Opens
-the starter project's ``ring5`` layout (five placed inverters), runs the design
+Run as ``python ringAppRun.py [kit folder]`` with ``HOME`` pointing at an empty
+folder. Without a kit it opens the starter project; with one, that kit's
+example project. Opens the ``ring5`` layout (five placed inverters), runs the design
 rule check, layout versus schematic and parasitic extraction, then simulates
 its testbench from the schematic, post-layout, and post-layout without wiring
 resistance.
@@ -21,11 +22,20 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SOURCE))
 os.chdir(os.environ["HOME"])
+KIT = sys.argv[1] if len(sys.argv) > 1 else ""
+LIBRARY = "work" if KIT else "ihp_demo"
 sys.argv = [str(SOURCE / "revoeda.py")]
+project = None
+if KIT:
+    import revoedaEditor.backend.kits as kits  # noqa: E402
+
+    kit = next(k for k in kits.availableKits(SOURCE) if k.path.name == KIT)
+    project = kits.exampleProject(Path(os.environ["HOME"]) / "projects", kit, SOURCE)
+    os.chdir(project)
 
 import revoeda  # noqa: E402
 
-app = revoeda.revoedaApp(sys.argv, showSplash=False)
+app = revoeda.revoedaApp(sys.argv, projectDir=project, showSplash=False)
 window = app.appMainW
 window.show()
 
@@ -100,7 +110,7 @@ def run(first=False):
 
 
 out = {}
-layout = openView("ihp_demo", "ring5", "layout")
+layout = openView(LIBRARY, "ring5", "layout")
 violations, checked, _seconds = ldrc.checkScene(layout.centralW.scene)
 out["rulesChecked"] = len(checked)
 out["violations"] = [f"{v.rule} {v.box}" for v in violations]

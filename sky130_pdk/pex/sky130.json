@@ -1,0 +1,562 @@
+{
+ "name": "SKY130",
+ "description": "Values from the open_pdks SKY130 extraction file (sky130-extract.tech), all process corners",
+ "dbu": 1000.0,
+ "units_note": "Resistance: Ohms/sq. Via resistance: Ohms/cut. Capacitance: fF/um^2 (area), fF/um (perimeter/fringe/sidewall)",
+ "corners": {
+  "nom": {
+   "description": "Nominal corner",
+   "resistance": {
+    "poly": 48.2,
+    "li1": 12.8,
+    "met1": 0.125,
+    "met2": 0.125,
+    "met3": 0.047,
+    "met4": 0.047,
+    "met5": 0.029
+   },
+   "via_resistance": {
+    "licon": 152.0,
+    "mcon": 9.3,
+    "via": 4.5,
+    "via2": 3.41,
+    "via3": 3.41,
+    "via4": 0.38
+   },
+   "capacitance": {
+    "poly": {
+     "sidewall_cap": 0.01071,
+     "area_cap": 0.10586,
+     "fringe_cap": 0.047175
+    },
+    "li1": {
+     "sidewall_cap": 0.018194,
+     "area_cap": 0.036888,
+     "fringe_cap": 0.035149
+    },
+    "met1": {
+     "sidewall_cap": 0.04556,
+     "area_cap": 0.026009,
+     "fringe_cap": 0.036253
+    },
+    "met2": {
+     "sidewall_cap": 0.05004,
+     "area_cap": 0.01843,
+     "fringe_cap": 0.032926
+    },
+    "met3": {
+     "sidewall_cap": 0.084,
+     "area_cap": 0.013292,
+     "fringe_cap": 0.03647
+    },
+    "met4": {
+     "sidewall_cap": 0.0943,
+     "area_cap": 0.009153,
+     "fringe_cap": 0.032609
+    },
+    "met5": {
+     "sidewall_cap": 0.11841,
+     "area_cap": 0.006785,
+     "fringe_cap": 0.036431
+    }
+   },
+   "coupling": {
+    "li1_poly": {
+     "area_cap": 0.092869,
+     "fringe_cap_upper": 0.045141,
+     "fringe_cap_lower": 0.024427
+    },
+    "met1_li1": {
+     "area_cap": 0.11695,
+     "fringe_cap_upper": 0.054599,
+     "fringe_cap_lower": 0.035009
+    },
+    "met2_met1": {
+     "area_cap": 0.14757,
+     "fringe_cap_upper": 0.057285,
+     "fringe_cap_lower": 0.04724
+    },
+    "met3_met2": {
+     "area_cap": 0.08854,
+     "fringe_cap_upper": 0.061869,
+     "fringe_cap_lower": 0.039946
+    },
+    "met4_met3": {
+     "area_cap": 0.093081,
+     "fringe_cap_upper": 0.062163,
+     "fringe_cap_lower": 0.051533
+    },
+    "met5_met4": {
+     "area_cap": 0.070131,
+     "fringe_cap_upper": 0.074635,
+     "fringe_cap_lower": 0.04787
+    }
+   }
+  },
+  "hrhc": {
+   "description": "High resistance, high capacitance corner",
+   "resistance": {
+    "poly": 55.8,
+    "li1": 17.0,
+    "met1": 0.145,
+    "met2": 0.145,
+    "met3": 0.056,
+    "met4": 0.056,
+    "met5": 0.036
+   },
+   "via_resistance": {
+    "licon": 252.0,
+    "mcon": 23.0,
+    "via": 15.0,
+    "via2": 8.0,
+    "via3": 8.0,
+    "via4": 0.891
+   },
+   "capacitance": {
+    "poly": {
+     "sidewall_cap": 0.009926,
+     "area_cap": 0.15478,
+     "fringe_cap": 0.054312
+    },
+    "li1": {
+     "sidewall_cap": 0.016636,
+     "area_cap": 0.049921,
+     "fringe_cap": 0.039634
+    },
+    "met1": {
+     "sidewall_cap": 0.04239,
+     "area_cap": 0.035406,
+     "fringe_cap": 0.040305
+    },
+    "met2": {
+     "sidewall_cap": 0.04672,
+     "area_cap": 0.024168,
+     "fringe_cap": 0.036296
+    },
+    "met3": {
+     "sidewall_cap": 0.0822,
+     "area_cap": 0.016997,
+     "fringe_cap": 0.040612
+    },
+    "met4": {
+     "sidewall_cap": 0.0974,
+     "area_cap": 0.011201,
+     "fringe_cap": 0.036727
+    },
+    "met5": {
+     "sidewall_cap": 0.125626,
+     "area_cap": 0.008136,
+     "fringe_cap": 0.041443
+    }
+   },
+   "coupling": {
+    "li1_poly": {
+     "area_cap": 0.17672,
+     "fringe_cap_upper": 0.058914,
+     "fringe_cap_lower": 0.031587
+    },
+    "met1_li1": {
+     "area_cap": 0.20484,
+     "fringe_cap_upper": 0.066966,
+     "fringe_cap_lower": 0.045779
+    },
+    "met2_met1": {
+     "area_cap": 0.34611,
+     "fringe_cap_upper": 0.077902,
+     "fringe_cap_lower": 0.065942
+    },
+    "met3_met2": {
+     "area_cap": 0.14347,
+     "fringe_cap_upper": 0.074579,
+     "fringe_cap_lower": 0.048912
+    },
+    "met4_met3": {
+     "area_cap": 0.20167,
+     "fringe_cap_upper": 0.083174,
+     "fringe_cap_lower": 0.068975
+    },
+    "met5_met4": {
+     "area_cap": 0.12264,
+     "fringe_cap_upper": 0.095663,
+     "fringe_cap_lower": 0.060569
+    }
+   }
+  },
+  "lrhc": {
+   "description": "Low resistance, high capacitance corner",
+   "resistance": {
+    "poly": 42.2,
+    "li1": 10.5,
+    "met1": 0.105,
+    "met2": 0.105,
+    "met3": 0.038,
+    "met4": 0.038,
+    "met5": 0.021
+   },
+   "via_resistance": {
+    "licon": 52.0,
+    "mcon": 1.6,
+    "via": 2.0,
+    "via2": 0.5,
+    "via3": 0.5,
+    "via4": 0.012
+   },
+   "capacitance": {
+    "poly": {
+     "sidewall_cap": 0.009926,
+     "area_cap": 0.15478,
+     "fringe_cap": 0.054312
+    },
+    "li1": {
+     "sidewall_cap": 0.016636,
+     "area_cap": 0.049921,
+     "fringe_cap": 0.039634
+    },
+    "met1": {
+     "sidewall_cap": 0.04239,
+     "area_cap": 0.035406,
+     "fringe_cap": 0.040305
+    },
+    "met2": {
+     "sidewall_cap": 0.04672,
+     "area_cap": 0.024168,
+     "fringe_cap": 0.036296
+    },
+    "met3": {
+     "sidewall_cap": 0.0822,
+     "area_cap": 0.016997,
+     "fringe_cap": 0.040612
+    },
+    "met4": {
+     "sidewall_cap": 0.0974,
+     "area_cap": 0.011201,
+     "fringe_cap": 0.036727
+    },
+    "met5": {
+     "sidewall_cap": 0.125626,
+     "area_cap": 0.008136,
+     "fringe_cap": 0.041443
+    }
+   },
+   "coupling": {
+    "li1_poly": {
+     "area_cap": 0.17672,
+     "fringe_cap_upper": 0.058914,
+     "fringe_cap_lower": 0.031587
+    },
+    "met1_li1": {
+     "area_cap": 0.20484,
+     "fringe_cap_upper": 0.066966,
+     "fringe_cap_lower": 0.045779
+    },
+    "met2_met1": {
+     "area_cap": 0.34611,
+     "fringe_cap_upper": 0.077902,
+     "fringe_cap_lower": 0.065942
+    },
+    "met3_met2": {
+     "area_cap": 0.14347,
+     "fringe_cap_upper": 0.074579,
+     "fringe_cap_lower": 0.048912
+    },
+    "met4_met3": {
+     "area_cap": 0.20167,
+     "fringe_cap_upper": 0.083174,
+     "fringe_cap_lower": 0.068975
+    },
+    "met5_met4": {
+     "area_cap": 0.12264,
+     "fringe_cap_upper": 0.095663,
+     "fringe_cap_lower": 0.060569
+    }
+   }
+  },
+  "hrlc": {
+   "description": "High resistance, low capacitance corner",
+   "resistance": {
+    "poly": 55.8,
+    "li1": 17.0,
+    "met1": 0.145,
+    "met2": 0.145,
+    "met3": 0.056,
+    "met4": 0.056,
+    "met5": 0.036
+   },
+   "via_resistance": {
+    "licon": 252.0,
+    "mcon": 23.0,
+    "via": 15.0,
+    "via2": 8.0,
+    "via3": 8.0,
+    "via4": 0.891
+   },
+   "capacitance": {
+    "poly": {
+     "sidewall_cap": 0.011459,
+     "area_cap": 0.080435,
+     "fringe_cap": 0.042469
+    },
+    "li1": {
+     "sidewall_cap": 0.018204,
+     "area_cap": 0.029338,
+     "fringe_cap": 0.031144
+    },
+    "met1": {
+     "sidewall_cap": 0.04783,
+     "area_cap": 0.020335,
+     "fringe_cap": 0.032323
+    },
+    "met2": {
+     "sidewall_cap": 0.05284,
+     "area_cap": 0.014652,
+     "fringe_cap": 0.029213
+    },
+    "met3": {
+     "sidewall_cap": 0.08496,
+     "area_cap": 0.010567,
+     "fringe_cap": 0.032929
+    },
+    "met4": {
+     "sidewall_cap": 0.09314,
+     "area_cap": 0.00754,
+     "fringe_cap": 0.03015
+    },
+    "met5": {
+     "sidewall_cap": 0.118727,
+     "area_cap": 0.005783,
+     "fringe_cap": 0.033265
+    }
+   },
+   "coupling": {
+    "li1_poly": {
+     "area_cap": 0.064353,
+     "fringe_cap_upper": 0.037685,
+     "fringe_cap_lower": 0.020766
+    },
+    "met1_li1": {
+     "area_cap": 0.07829,
+     "fringe_cap_upper": 0.045775,
+     "fringe_cap_lower": 0.028057
+    },
+    "met2_met1": {
+     "area_cap": 0.092658,
+     "fringe_cap_upper": 0.046064,
+     "fringe_cap_lower": 0.038074
+    },
+    "met3_met2": {
+     "area_cap": 0.059433,
+     "fringe_cap_upper": 0.05337,
+     "fringe_cap_lower": 0.032398
+    },
+    "met4_met3": {
+     "area_cap": 0.063127,
+     "fringe_cap_upper": 0.055076,
+     "fringe_cap_lower": 0.044371
+    },
+    "met5_met4": {
+     "area_cap": 0.053498,
+     "fringe_cap_upper": 0.062502,
+     "fringe_cap_lower": 0.044035
+    }
+   }
+  },
+  "lrlc": {
+   "description": "Low resistance, low capacitance corner",
+   "resistance": {
+    "poly": 42.2,
+    "li1": 10.5,
+    "met1": 0.105,
+    "met2": 0.105,
+    "met3": 0.038,
+    "met4": 0.038,
+    "met5": 0.021
+   },
+   "via_resistance": {
+    "licon": 52.0,
+    "mcon": 1.6,
+    "via": 2.0,
+    "via2": 0.5,
+    "via3": 0.5,
+    "via4": 0.012
+   },
+   "capacitance": {
+    "poly": {
+     "sidewall_cap": 0.011459,
+     "area_cap": 0.080435,
+     "fringe_cap": 0.042469
+    },
+    "li1": {
+     "sidewall_cap": 0.018204,
+     "area_cap": 0.029338,
+     "fringe_cap": 0.031144
+    },
+    "met1": {
+     "sidewall_cap": 0.04783,
+     "area_cap": 0.020335,
+     "fringe_cap": 0.032323
+    },
+    "met2": {
+     "sidewall_cap": 0.05284,
+     "area_cap": 0.014652,
+     "fringe_cap": 0.029213
+    },
+    "met3": {
+     "sidewall_cap": 0.08496,
+     "area_cap": 0.010567,
+     "fringe_cap": 0.032929
+    },
+    "met4": {
+     "sidewall_cap": 0.09314,
+     "area_cap": 0.00754,
+     "fringe_cap": 0.03015
+    },
+    "met5": {
+     "sidewall_cap": 0.118727,
+     "area_cap": 0.005783,
+     "fringe_cap": 0.033265
+    }
+   },
+   "coupling": {
+    "li1_poly": {
+     "area_cap": 0.064353,
+     "fringe_cap_upper": 0.037685,
+     "fringe_cap_lower": 0.020766
+    },
+    "met1_li1": {
+     "area_cap": 0.07829,
+     "fringe_cap_upper": 0.045775,
+     "fringe_cap_lower": 0.028057
+    },
+    "met2_met1": {
+     "area_cap": 0.092658,
+     "fringe_cap_upper": 0.046064,
+     "fringe_cap_lower": 0.038074
+    },
+    "met3_met2": {
+     "area_cap": 0.059433,
+     "fringe_cap_upper": 0.05337,
+     "fringe_cap_lower": 0.032398
+    },
+    "met4_met3": {
+     "area_cap": 0.063127,
+     "fringe_cap_upper": 0.055076,
+     "fringe_cap_lower": 0.044371
+    },
+    "met5_met4": {
+     "area_cap": 0.053498,
+     "fringe_cap_upper": 0.062502,
+     "fringe_cap_lower": 0.044035
+    }
+   }
+  }
+ },
+ "layers": [
+  {
+   "name": "poly",
+   "layer_number": 66,
+   "purpose": "gate",
+   "thickness": 0.18,
+   "height": 0.3262,
+   "min_width": 0.15,
+   "min_spacing": 0.21
+  },
+  {
+   "name": "li1",
+   "layer_number": 67,
+   "purpose": "routing",
+   "thickness": 0.1,
+   "height": 0.9361,
+   "min_width": 0.17,
+   "min_spacing": 0.17
+  },
+  {
+   "name": "met1",
+   "layer_number": 68,
+   "purpose": "routing",
+   "thickness": 0.36,
+   "height": 1.3761,
+   "min_width": 0.14,
+   "min_spacing": 0.14
+  },
+  {
+   "name": "met2",
+   "layer_number": 69,
+   "purpose": "routing",
+   "thickness": 0.36,
+   "height": 2.0061,
+   "min_width": 0.14,
+   "min_spacing": 0.14
+  },
+  {
+   "name": "met3",
+   "layer_number": 70,
+   "purpose": "routing",
+   "thickness": 0.845,
+   "height": 2.7861,
+   "min_width": 0.3,
+   "min_spacing": 0.3
+  },
+  {
+   "name": "met4",
+   "layer_number": 71,
+   "purpose": "routing",
+   "thickness": 0.845,
+   "height": 4.0211,
+   "min_width": 0.3,
+   "min_spacing": 0.3
+  },
+  {
+   "name": "met5",
+   "layer_number": 72,
+   "purpose": "routing",
+   "thickness": 1.26,
+   "height": 5.3711,
+   "min_width": 1.6,
+   "min_spacing": 1.6
+  }
+ ],
+ "vias": [
+  {
+   "name": "licon",
+   "lower_layer": "poly",
+   "upper_layer": "li1",
+   "width": 0.17,
+   "height": 0.17
+  },
+  {
+   "name": "mcon",
+   "lower_layer": "li1",
+   "upper_layer": "met1",
+   "width": 0.17,
+   "height": 0.17
+  },
+  {
+   "name": "via",
+   "lower_layer": "met1",
+   "upper_layer": "met2",
+   "width": 0.15,
+   "height": 0.15
+  },
+  {
+   "name": "via2",
+   "lower_layer": "met2",
+   "upper_layer": "met3",
+   "width": 0.2,
+   "height": 0.2
+  },
+  {
+   "name": "via3",
+   "lower_layer": "met3",
+   "upper_layer": "met4",
+   "width": 0.2,
+   "height": 0.2
+  },
+  {
+   "name": "via4",
+   "lower_layer": "met4",
+   "upper_layer": "met5",
+   "width": 0.8,
+   "height": 0.8
+  }
+ ]
+}

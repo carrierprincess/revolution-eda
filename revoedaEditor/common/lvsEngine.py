@@ -70,7 +70,11 @@ class Device:
 
 def tableModels(table: dict) -> dict:
     """``{model: kind}`` for the devices an extraction table describes."""
-    return {spec["model"]: spec.get("type", "mos") for spec in table.get("devices", [])}
+    models = {}
+    for spec in table.get("devices", []):
+        for model in [spec["model"], *spec.get("models_by_width", {}).values()]:
+            models[model] = spec.get("type", "mos")
+    return models
 
 
 @dataclass
@@ -249,8 +253,16 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
                 width = sum(_sharedLength(body, ends.polys[j]) for j in found) / 2.0
                 if width <= 0:
                     continue
+                model = spec["model"]
+                if "models_by_width" in spec:  # made only in these widths (micrometers)
+                    model = spec["models_by_width"].get(f"{width / 1000.0:.2f}")
+                    if model is None:
+                        netlist.problems.append(
+                            f"{spec['model']} body {where} is {width / 1000.0:.3f} wide, "
+                            f"which is not a width it is made in; it was not extracted.")
+                        continue
                 netlist.devices.append(Device(
-                    f"R{count}", spec["model"],
+                    f"R{count}", model,
                     (net((spec["terminal"], found[0])), net((spec["terminal"], found[1])),
                      net(substrate)), ROLES["res"],
                     width / 1000.0, abs(body.area()) / width / 1000.0, box,

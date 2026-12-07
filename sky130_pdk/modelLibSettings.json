@@ -5,8 +5,15 @@
       "modelLibraries": [
         {
           "select": true,
-          "modelPath": "${PDK_ROOT}/models/ngspice/sky130_tt.lib.spice",
-          "modelSection": "tt"
+          "modelPath": "${PDK_ROOT}/models/ngspice/sky130.lib.spice",
+          "modelSection": "tt",
+          "cornerSections": {
+            "TT": "tt",
+            "FF": "ff",
+            "SS": "ss",
+            "SF": "sf",
+            "FS": "fs"
+          }
         }
       ]
     }

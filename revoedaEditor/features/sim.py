@@ -2005,7 +2005,8 @@ class SimMainWindow(QMainWindow):
         if not benchLibraries:
             # nothing chosen on the bench: use what the PDK or project
             # declares for this simulator
-            settings = simulatorModelSettings(flavor, self._projectDir())
+            corners = (self.benchState.get("pvt") or {}).get("corners") or [""]
+            settings = simulatorModelSettings(flavor, self._projectDir(), str(corners[0]))
             for path, section in settings["libraries"]:
                 headerCards.append(
                     f'.LIB "{path}" {section}' if section else f'.INCLUDE "{path}"')
@@ -2524,7 +2525,8 @@ def withExtractedCells(netlist: str, libraryDirs: list) -> tuple[str, list[str]]
     return "\n".join(out) + "\n", used
 
 
-def simulatorModelSettings(flavor: str, projectDir: Path | None = None) -> dict:
+def simulatorModelSettings(flavor: str, projectDir: Path | None = None,
+                           corner: str = "") -> dict:
     """Model files a PDK or project declares for one simulator.
 
     Reads ``modelLibSettings.json`` from the active PDK folder and, when
@@ -2533,7 +2535,10 @@ def simulatorModelSettings(flavor: str, projectDir: Path | None = None) -> dict:
     ``{"libraries": [(path, section), ...], "osdi": [path, ...]}`` with
     ``${PDK_ROOT}``, ``${PROJECT}``, ``${OSDI_PLATFORM}`` (``linux`` or
     ``windows``), environment variables and ``~`` expanded.
-    Entries with ``"select": false`` are left out.
+    Entries with ``"select": false`` are left out. A library entry may list
+    ``"cornerSections": {"<corner>": "<section>"}``; when ``corner`` names one
+    of them (letter case ignored) that section is used in place of
+    ``modelSection``.
     """
     try:
         from revoedaEditor.backend.pdkLoader import _get_pdk_path
@@ -2566,8 +2571,11 @@ def simulatorModelSettings(flavor: str, projectDir: Path | None = None) -> dict:
 
     for entry in section.get("modelLibraries", []) or []:
         if isinstance(entry, dict) and entry.get("select", True) and entry.get("modelPath"):
+            sections = {str(name).lower(): str(value) for name, value in
+                        (entry.get("cornerSections") or {}).items()}
+            chosen = sections.get(corner.strip().lower()) if corner else None
             result["libraries"].append(
-                (expand(entry["modelPath"]), str(entry.get("modelSection", "") or "")))
+                (expand(entry["modelPath"]), chosen or str(entry.get("modelSection", "") or "")))
     for entry in section.get("osdi", []) or []:
         result["osdi"].append(expand(entry))
     return result

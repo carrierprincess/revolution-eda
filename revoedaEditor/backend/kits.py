@@ -171,6 +171,12 @@ def exampleProject(projectsDir: Path, kit: Kit, root: Path | None = None) -> Pat
         for name in ("schematic.json", "revbench.json"):
             _rewriteForKit(source / "tb_inv" / name, work / "tb_inv" / name, kit)
     drawn = kit.path / "example"  # views the kit ships ready-made, such as a layout
+    if (drawn / "ring5" / "layout.json").is_file():  # a drawn ring oscillator brings its cell
+        for name in ("schematic.json", "symbol.json"):
+            _rewriteForKit(source / "ring5" / name, work / "ring5" / name, kit)
+        if kit.hasModels:
+            for name in ("schematic.json", "revbench.json"):
+                _rewriteForKit(source / "tb_ring5" / name, work / "tb_ring5" / name, kit)
     if drawn.is_dir():
         shutil.copytree(drawn, work, dirs_exist_ok=True)
         if (work / "inv" / "layout.json").is_file():

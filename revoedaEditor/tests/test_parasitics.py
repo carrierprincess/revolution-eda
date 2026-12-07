@@ -118,10 +118,16 @@ def test_capacitance_only_extraction_keeps_devices_on_the_named_nets():
     assert nodes == {"A", "Y", "VDD", "VSS"}
 
 
-def test_stub_kits_do_not_offer_extraction():
-    for kit in cases.STUBS:
-        _rules, table = cases.tables(kit)
-        assert "parasitics" not in table
+def test_only_kits_with_wiring_data_offer_extraction():
+    offered = {kit for kit in cases.ALL if "parasitics" in cases.tables(kit)[1]}
+    assert offered == {"ihp", "sky130"}
+    for kit in offered:
+        section = cases.tables(kit)[1]["parasitics"]
+        tech = json.loads((cases.KITS[kit]["path"] / section["tech"]).read_text())
+        names = {layer["name"] for layer in tech["layers"]}
+        assert {spec["layer"] for spec in section["layers"].values()} <= names
+        assert set(section["vias"].values()) <= {via["name"] for via in tech["vias"]}
+        assert set(tech["corners"]) == {"nom", "hrhc", "lrhc", "hrlc", "lrlc"}
 
 
 def test_straight_wire_is_sheet_resistance_times_squares():

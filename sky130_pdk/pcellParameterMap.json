@@ -4,9 +4,74 @@
  "mappings": {
   "nfet_01v8": {
    "width": "@w",
-   "length": "@l"
+   "length": "@l",
+   "nf": "@nf"
+  },
+  "nfet_01v8_lvt": {
+   "width": "@w",
+   "length": "@l",
+   "nf": "@nf"
   },
   "pfet_01v8": {
+   "width": "@w",
+   "length": "@l",
+   "nf": "@nf"
+  },
+  "pfet_01v8_lvt": {
+   "width": "@w",
+   "length": "@l",
+   "nf": "@nf"
+  },
+  "pfet_01v8_hvt": {
+   "width": "@w",
+   "length": "@l",
+   "nf": "@nf"
+  },
+  "nfet_g5v0d10v5": {
+   "width": "@w",
+   "length": "@l",
+   "nf": "@nf"
+  },
+  "pfet_g5v0d10v5": {
+   "width": "@w",
+   "length": "@l",
+   "nf": "@nf"
+  },
+  "res_high_po_0p35": {
+   "length": "@l"
+  },
+  "res_high_po_0p69": {
+   "length": "@l"
+  },
+  "res_high_po_1p41": {
+   "length": "@l"
+  },
+  "res_high_po_2p85": {
+   "length": "@l"
+  },
+  "res_high_po_5p73": {
+   "length": "@l"
+  },
+  "res_xhigh_po_0p35": {
+   "length": "@l"
+  },
+  "res_xhigh_po_0p69": {
+   "length": "@l"
+  },
+  "res_xhigh_po_1p41": {
+   "length": "@l"
+  },
+  "res_xhigh_po_2p85": {
+   "length": "@l"
+  },
+  "res_xhigh_po_5p73": {
+   "length": "@l"
+  },
+  "cap_mim_m3_1": {
+   "width": "@w",
+   "length": "@l"
+  },
+  "cap_mim_m3_2": {
    "width": "@w",
    "length": "@l"
   }

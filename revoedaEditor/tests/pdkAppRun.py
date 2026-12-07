@@ -31,7 +31,8 @@ spec = cases.KITS[kit]
 kitPath = spec["path"]
 dims = spec["dims"]
 deviceLibrary = next(p for p in kitPath.iterdir() if (p / "reveda.lib").exists())
-nmos, pmos = sorted(c.name for c in deviceLibrary.iterdir() if c.is_dir())
+example = json.loads((kitPath / "config.json").read_text())["example"]
+nmos, pmos = example["nmos"], example["pmos"]
 unit = "u" if "u " in spec["netlist"] or "u\n" in spec["netlist"] else ""
 wn, wp, gate = (f"{v / 1000:g}{unit}" for v in (4 * dims["c"], 8 * dims["c"], dims["L"]))
 
@@ -77,6 +78,7 @@ import revoedaEditor.common.layoutShapes as lshp  # noqa: E402
 import revoedaEditor.features.sdl as sdl  # noqa: E402
 import revoedaEditor.gui.layoutDrc as ldrc  # noqa: E402
 import revoedaEditor.gui.layoutLvs as llvs  # noqa: E402
+import revoedaEditor.gui.layoutPex as lpex  # noqa: E402
 from revoedaEditor.backend.pdkLoader import _get_pdk_path, importPDKModule  # noqa: E402
 
 result: dict = {"kit": _get_pdk_path().name}
@@ -184,6 +186,13 @@ for item in cells:
     item.setPos(0, pTop if item.cellName == pmos else 0)
 draw(dropDeviceDiffusion=True)
 result["wired"] = compare()
+if lpex.techPath() is not None:
+    wiring = lpex.extractEditor(editor)
+    result["parasitics"] = {
+        "matched": wiring.matched, "devices": wiring.devices,
+        "ground": {net: round(value, 4) for net, value in wiring.ground.items()},
+        "coupling": round(sum(wiring.coupling.values()), 4),
+        "resistors": dict(wiring.resistors), "text": wiring.path.read_text()}
 pCell = next(item for item in cells if item.cellName == pmos)
 pCell(f"2.0{unit}", gate)
 result["resized"] = compare()

@@ -30,6 +30,19 @@ def test_project_section_lists_libraries_and_compiled_models(tmp_path):
     assert settings["osdi"] == [f"{tmp_path}/osdi/psp103.osdi"]
 
 
+def test_a_named_corner_picks_its_section_where_the_library_lists_one(tmp_path):
+    _write(tmp_path, {"Ngspice": {"modelLibraries": [
+        {"modelPath": "/abs/mos.lib", "modelSection": "tt",
+         "cornerSections": {"TT": "tt", "FF": "ff"}},
+        {"modelPath": "/abs/res.lib", "modelSection": "res_typ"}]}})
+    def sections(corner):
+        return [s for _p, s in sim.simulatorModelSettings("Ngspice", tmp_path, corner)["libraries"]]
+    assert sections("") == ["tt", "res_typ"]
+    assert sections("ff") == ["ff", "res_typ"]
+    assert sections("FF") == ["ff", "res_typ"]
+    assert sections("unknown") == ["tt", "res_typ"]
+
+
 def test_simulator_without_a_section_has_no_models(tmp_path):
     _write(tmp_path, {"Ngspice": {"modelLibraries": []}})
     assert sim.simulatorModelSettings("Xyce", tmp_path) == {"libraries": [], "osdi": []}
