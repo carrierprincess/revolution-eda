@@ -181,3 +181,16 @@ def fetWithContact(gap, standardCell):
 def test_contact_may_sit_closer_to_a_gate_in_a_standard_cell(table, gap, standardCell,
                                                               rule, count):
     assert len(found(table, fetWithContact(gap, standardCell), rule)) == count
+
+
+@pytest.mark.parametrize("gap, hits", [(14000, 0), (16000, 1)])
+def test_diffusion_far_from_a_tap_is_a_latch_up_hit(table, gap, hits):
+    """Diffusion must have a tap of its own well type within 15 um."""
+    shapes = {
+        "tap.drawing": [rect(0, 0, 500, 500), rect(0, 10000, 500, 10500)],
+        "nwell.drawing": [rect(-1000, 9000, 40000, 12000)],
+        "diff.drawing": [rect(500 + gap, 0, 1500 + gap, 500),
+                         rect(500 + gap, 10000, 1500 + gap, 10500)],
+    }
+    rules = sorted(v.rule for rule in ("lu.2", "lu.3") for v in found(table, shapes, rule))
+    assert rules == ["lu.2", "lu.3"][:2 * hits]

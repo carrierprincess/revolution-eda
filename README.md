@@ -95,7 +95,7 @@ The checks need no external layout tool.
 | Kit | Contents |
 | --- | --- |
 | IHP SG13G2 | The reference kit: full device library, models, rule and extraction tables. |
-| SKY130 | Nineteen devices in five corners, 291 design rule checks, extraction, and SkyWater's SRAM cell. Details and limits in [`sky130_pdk/README.md`](sky130_pdk/README.md). |
+| SKY130 | Nineteen devices in five corners, 293 design rule checks, extraction, and SkyWater's SRAM cell. Details and limits in [`sky130_pdk/README.md`](sky130_pdk/README.md). |
 | GF180MCU | A stub: two transistors and under twenty rules. |
 | Generic CMOS (`defaultPDK`) | Generic layers for trying the editors without a foundry kit. |
 

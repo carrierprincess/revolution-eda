@@ -62,8 +62,9 @@ def test_library_holds_every_device(run):
 
 
 def test_every_cell_passes_the_rules_at_every_size(run):
-    # a transistor cell brings no well tap, so a PMOS on its own breaks nwell.4 and nothing else
-    alone = {r["cell"]: ["nwell.4"] if r["cell"].startswith("pfet") else [] for r in run["runs"]}
+    # a transistor cell brings no tap, so on its own it breaks the tap rules and nothing else
+    tapRules = {"pfet": ["lu.3", "nwell.4"], "nfet": ["lu.2"]}
+    alone = {r["cell"]: tapRules.get(r["cell"][:4], []) for r in run["runs"]}
     dirty = [(r["cell"], r["width"], r["length"], r["violations"])
              for r in run["runs"] if r["violations"] != alone[r["cell"]]]
     assert dirty == []

@@ -73,10 +73,11 @@ def test_cells_come_from_the_schematic_with_its_sizes(run):
     wn, wp, gate = sizes(kit)
     assert result["loaded"]["added"] == 2
     assert len(result["cells"]) == 2
-    wellTapRule = any(c["rule"] == "nwell.4" for c in cases.tables(kit)[0]["checks"])
+    checked = {c["rule"] for c in cases.tables(kit)[0]["checks"]}
     for name, devices in result["alone"].items():
-        # where the kit checks for well taps, a PMOS cell on its own has none yet
-        expected = ["nwell.4"] if wellTapRule and "pfet" in name else []
+        # where the kit checks for taps, a transistor cell on its own has none yet
+        tapRules = ["lu.3", "nwell.4"] if "pfet" in name else ["lu.2"]
+        expected = [rule for rule in tapRules if rule in checked]
         assert devices["rules"]["violations"] == expected, name
         assert len(devices["devices"]) == 1
         _model, width, length = devices["devices"][0]

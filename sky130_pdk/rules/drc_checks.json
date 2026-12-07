@@ -870,6 +870,42 @@
    "ptap_hv"
   ],
   [
+   "pdiff_all",
+   "and",
+   "diff",
+   "nwell"
+  ],
+  [
+   "ndiff_all",
+   "not",
+   "diff",
+   "nwell"
+  ],
+  [
+   "ntap_reach",
+   "within",
+   "ntap_all",
+   15.0
+  ],
+  [
+   "ptap_reach",
+   "within",
+   "ptap_all",
+   15.0
+  ],
+  [
+   "ndiff_far_from_tap",
+   "not",
+   "ndiff_all",
+   "ptap_reach"
+  ],
+  [
+   "pdiff_far_from_tap",
+   "not",
+   "pdiff_all",
+   "ntap_reach"
+  ],
+  [
    "nsdm_or_p",
    "or",
    "nsdm",
@@ -2144,6 +2180,18 @@
    "kind": "empty",
    "text": "Every nwell must contain a tap with a licon",
    "layer": "nwell_untapped"
+  },
+  {
+   "rule": "lu.2",
+   "kind": "empty",
+   "text": "N-diffusion must be within 15 um of a P-tap (latch-up)",
+   "layer": "ndiff_far_from_tap"
+  },
+  {
+   "rule": "lu.3",
+   "kind": "empty",
+   "text": "P-diffusion must be within 15 um of an N-tap in its well (latch-up)",
+   "layer": "pdiff_far_from_tap"
   },
   {
    "rule": "dnwell.5",
