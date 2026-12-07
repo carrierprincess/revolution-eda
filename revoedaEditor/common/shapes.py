@@ -1568,6 +1568,8 @@ class schematicSymbol(symbolShape):
             if isinstance(item, symbolPin):
                 self._pins[item.pinName] = item
                 item.setInSchematicInstance(True)
+                # pins sit above the symbol's own lines as well as wires
+                item.setZValue(symlyr.symbolPinLayer.z + 5)
             elif isinstance(item, symbolLabel):
                 self._labels[item.labelName] = item
 
