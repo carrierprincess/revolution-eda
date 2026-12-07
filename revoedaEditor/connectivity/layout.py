@@ -534,14 +534,16 @@ class LayoutGeometryReader:
                 name = elem.get("pn", "")
                 tl = elem.get("tl")
                 if name and tl:
-                    anchors.append(
-                        (name, float(tl[0]) + dx, float(tl[1]) + dy))
+                    layer = self._layerByIndex(elem.get("ln", -1))
+                    point = (name, float(tl[0]) + dx, float(tl[1]) + dy)
+                    anchors.append(point + ((layer.name,) if layer is not None else ()))
             elif etype == "Label":
                 name = elem.get("lt", "")
                 st = elem.get("st")
                 if name and st:
-                    anchors.append(
-                        (name, float(st[0]) + dx, float(st[1]) + dy))
+                    layer = self._layerByIndex(elem.get("ln", -1))
+                    point = (name, float(st[0]) + dx, float(st[1]) + dy)
+                    anchors.append(point + ((layer.name,) if layer is not None else ()))
             elif etype == "Group":
                 loc = elem.get("loc") or (0.0, 0.0)
                 anchors.extend(self.readAnchors(
@@ -667,7 +669,11 @@ def assignNetNames(
     touchTolerance: float = 0.0,
     autoPrefix: str = "net",
 ) -> list[str]:
-    """Attach names to net groups from (name, x, y) anchors.
+    """Attach names to net groups from (name, x, y) or (name, x, y, layer) anchors.
+
+    An anchor that carries a layer name only names a group through a shape
+    on that layer, so a pin drawn over a well names its own wire and not
+    the well underneath.
 
     Anchors come from layout pins and text labels. The first anchor (in
     list order) whose point lands inside a member shape or via footprint
@@ -685,17 +691,29 @@ def assignNetNames(
     names: list[str] = [""] * len(groups)
     conflicts: list[str] = []
 
-    for name, x, y in anchors:
+    for anchor in anchors:
+        name, x, y = anchor[0], anchor[1], anchor[2]
+        layer = anchor[3] if len(anchor) > 3 else None
         if not name:
             continue
+        onLayer = bool(layer) and any(  # a pin or label names the net on its own layer;
+            _layersMatch(shape.layer_name, layer)  # one on a text-only layer names what is under it
+            and shape.footprint.contains_point(x, y, touchTolerance)
+            for group in groups for shape in group.shapes)
         for gi, group in enumerate(groups):
-            hit = any(
-                shape.footprint.contains_point(x, y, touchTolerance)
-                for shape in group.shapes
-            ) or any(
-                via.footprint.contains_point(x, y, touchTolerance)
-                for via in group.vias
-            )
+            if onLayer:
+                hit = any(
+                    _layersMatch(shape.layer_name, layer)
+                    and shape.footprint.contains_point(x, y, touchTolerance)
+                    for shape in group.shapes)
+            else:
+                hit = any(
+                    shape.footprint.contains_point(x, y, touchTolerance)
+                    for shape in group.shapes
+                ) or any(
+                    via.footprint.contains_point(x, y, touchTolerance)
+                    for via in group.vias
+                )
             if not hit:
                 continue
             if names[gi] and names[gi] != name:

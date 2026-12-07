@@ -450,3 +450,27 @@ def test_grid_prunes_far_shapes(monkeypatch):
     # Pairwise would be n*(n-1)/2 ~= 2e6 tests; the grid should need only a
     # few per shape (neighbour cells).
     assert calls[0] < 4 * n
+
+
+def test_a_pin_over_a_well_names_its_own_wire_and_not_the_well():
+    from revoedaEditor.connectivity.layout import LayRect, LayShape, NetGroup
+
+    def group(layer, box):
+        return NetGroup(shapes=[LayShape(kind="rect", layer_name=layer, gds_layer=0,
+                                         footprint=LayRect(*box))], vias=[])
+
+    well, out, supply = (group("nwell", (0, 0, 100, 100)), group("li1", (10, 10, 20, 20)),
+                         group("li1", (60, 60, 70, 70)))
+    anchors = [("OUT", 15.0, 15.0, "li1"), ("VDD", 65.0, 65.0, "li1")]
+    names, conflicts, _auto = conn.assignNetNames([well, out, supply], anchors)
+    assert conflicts == []
+    assert names[1:] == ["OUT", "VDD"] and names[0] not in ("OUT", "VDD")
+    # without a layer the first shape under the point is named, as before
+    names, conflicts, _auto = conn.assignNetNames(
+        [group("nwell", (0, 0, 100, 100)), group("li1", (10, 10, 20, 20))],
+        [("OUT", 15.0, 15.0)])
+    assert names[0] == "OUT"
+    # a label on a layer with nothing drawn under it still names what is there
+    names, _conflicts, _auto = conn.assignNetNames(
+        [group("li1", (10, 10, 20, 20))], [("OUT", 15.0, 15.0, "text")])
+    assert names == ["OUT"]

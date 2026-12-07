@@ -286,7 +286,8 @@ def fromLayoutItems(items: Iterable,
             return
         x, y = _pointTuple(point)
         anchorItemByIdx[len(anchors)] = item
-        anchors.append((name, x, y))
+        layerName = getattr(getattr(item, "layer", None), "name", None)
+        anchors.append((name, x, y, layerName) if layerName else (name, x, y))
 
     def process(item, internal: bool):
         clsName = type(item).__name__

@@ -293,7 +293,7 @@ def test_reader_shifts_grouped_anchors():
              "tl": (5, 5), "br": (6, 6)},
         ],
     }])
-    assert anchors == [("x", 15.0, 25.0)]
+    assert anchors == [("x", 15.0, 25.0, "m1")]
 
 
 def test_nested_groups_ungroup_one_level():
