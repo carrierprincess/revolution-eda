@@ -68,6 +68,27 @@ These need measurements the rule engine does not have yet, or apply only to spec
 - Rules written for named foundry cells or for test modules.
 - Inductor, pad, passivation and seal ring rules.
 
+## Tiny Tapeout
+
+`tinytapeout/` holds Tiny Tapeout's analog tile templates and the limits that go with them
+(see the notice there). With this kit active, the layout editor has a Tiny Tapeout menu under
+Utilities:
+
+- **New Tile** makes a layout cell holding the frame of a tile: the boundary, every pin on
+  metal 4 where the template puts it, the power stripes, and each unused digital output tied
+  to ground through metal 3. Place the design in that cell and wire it to the `ua` pins and
+  the stripes.
+- **Write Project Folder** writes the open layout as a Tiny Tapeout project: `gds/`, `lef/`,
+  `src/project.v`, `info.yaml`, `docs/info.md` and the workflow file. It then checks the top
+  cell name, cell names, the layers a project may not use, the boundary, every pin, the power
+  stripes, and that the analog pins wired are the analog pins asked for.
+
+Tiny Tapeout's own design rule check runs in its workflow when the folder is pushed to a
+GitHub repository made from its analog template. Nothing written here has been through that
+workflow yet. The metal 4 keep-out in the LEF file leaves the pins and stripes open and
+blocks the rest of the tile; compare it with a LEF file from an accepted project before a
+real submission.
+
 ## Wiring extraction
 
 `pex/sky130.json` holds sheet and cut resistance and wire capacitance for poly, local

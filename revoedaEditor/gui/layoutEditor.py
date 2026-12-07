@@ -41,6 +41,7 @@ import revoedaEditor.gui.layoutDialogues as ldlg
 import revoedaEditor.gui.layoutDrc as ldrc
 import revoedaEditor.gui.layoutLvs as llvs
 import revoedaEditor.gui.layoutPex as lpex
+import revoedaEditor.gui.layoutTinyTapeout as ltt
 import revoedaEditor.gui.layoutWorkbench as lwb
 import revoedaEditor.gui.lsw as lsw
 import revoedaEditor.common.layoutShapes as lshp
@@ -119,6 +120,10 @@ class layoutEditor(edw.editorWindow):
         self.layerOpsAction = QAction("Layer Operations...", self)
         self.layerOpsAction.setToolTip(
             "Boolean (or/and/xor/not) and size (grow/shrink) operations on selected shapes")
+        self.tinyTapeoutTileAction = QAction("New Tile...", self)
+        self.tinyTapeoutTileAction.setToolTip("Make a layout cell holding a Tiny Tapeout tile frame")
+        self.tinyTapeoutWriteAction = QAction("Write Project Folder...", self)
+        self.tinyTapeoutWriteAction.setToolTip("Write this layout as a Tiny Tapeout project")
         self.exportGDSAction = QAction("Export GDS", self)
         self.exportGDSAction.setToolTip("Export GDS from Layout")
         self.exportOASAction = QAction("Export OAS", self)
@@ -197,6 +202,13 @@ class layoutEditor(edw.editorWindow):
         self.menuUtilities.insertMenu(
             self.cellAccessMenu.menuAction(), self.exportUtilitiesMenu
         )
+        if ltt.tileRules() is not None:
+            self.tinyTapeoutMenu = QMenu("Tiny Tapeout", self.menuUtilities)
+            self.tinyTapeoutMenu.addAction(self.tinyTapeoutTileAction)
+            self.tinyTapeoutMenu.addAction(self.tinyTapeoutWriteAction)
+            self.menuUtilities.insertMenu(
+                self.cellAccessMenu.menuAction(), self.tinyTapeoutMenu
+            )
 
         pluginsObj = getattr(self._app, "pluginsObj", None)
         if not (pluginsObj and pluginsObj.provides("sdl")):
@@ -276,6 +288,8 @@ class layoutEditor(edw.editorWindow):
         self.createInstAction.triggered.connect(self.createInstClick)
         self.createRectAction.triggered.connect(self.createRectClick)
         self.exportGDSAction.triggered.connect(self.exportGDSClick)
+        self.tinyTapeoutTileAction.triggered.connect(lambda: ltt.newTile(self))
+        self.tinyTapeoutWriteAction.triggered.connect(lambda: ltt.writeSubmission(self))
         self.exportOASAction.triggered.connect(self.exportOASClick)
         self.cutAction.triggered.connect(self.cutClick)
         self.mergeAction.triggered.connect(self.mergeClick)

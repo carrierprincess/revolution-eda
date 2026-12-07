@@ -73,6 +73,7 @@ window. It is written in Python with PySide6.
 | Parasitic extraction | Built in. Wiring capacitance and wiring resistance, written as a post-layout netlist. Not compared with a reference extractor. |
 | Simulation | ngspice, from a testbench, with a Post-layout switch and a choice of process corner where the kit has them. Waveform viewer included. |
 | GDS import and export | Working. Shapes on layers the kit does not have are left out on import and listed. |
+| Tiny Tapeout | SKY130 analog tiles: start a layout from Tiny Tapeout's tile template, then write the project folder (layout, LEF, Verilog module, `info.yaml`, workflow). Names, layers, boundary, pins and analog pins are checked on the spot. No tile has been through Tiny Tapeout's own workflow yet. |
 | Windows and Linux portable builds | Scripts exist. The current build has not been tested on Windows. |
 
 No external layout tool is needed for the checks above.
@@ -106,6 +107,9 @@ needs `ngspice` on the path.
 - The SKY130 table leaves out the rules of devices the kit does not have, and the rules
   for the inside of a memory core, which SkyWater does not publish. Density is checked
   but fill is not generated.
+- Tiny Tapeout: the project folder is written and checked here, but it has not been pushed through Tiny
+  Tapeout's own checks, and there is no top-level schematic or layout versus schematic for a whole tile.
+  SKY130 analog tiles only.
 - Layout versus schematic compares placed cells flat, and does not handle bipolar transistors
   or diodes.
 - Extraction treats diffusion as ideal and places coupling capacitance between whole nets.

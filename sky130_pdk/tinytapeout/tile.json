@@ -1,0 +1,21 @@
+{
+  "tech": "sky130A",
+  "shuttle": "ttsky27a",
+  "boundary": [235, 4],
+  "pinLayer": {"name": "met4", "drawing": [71, 20], "pin": [71, 16], "label": [71, 5]},
+  "pinSpacing": 0.3,
+  "tie": {
+    "layer": "met3", "drawing": [70, 20], "width": 0.4,
+    "cut": [70, 44], "cutSize": 0.2, "pad": 0.4
+  },
+  "obstructed": ["li1", "met1", "met2", "met3", "met4"],
+  "forbidden": {"met5.drawing": [72, 20], "met5.pin": [72, 16], "met5.label": [72, 5]},
+  "power": {"minWidth": 1.2, "edgeReach": 10.0},
+  "analog": {"usable": 6, "near": 0.1, "far": 0.5, "cut": [70, 44]},
+  "templates": {
+    "1x2": "tt_analog_1x2.def",
+    "1x2_3v3": "tt_analog_1x2_3v3.def",
+    "2x2": "tt_analog_2x2.def",
+    "2x2_3v3": "tt_analog_2x2_3v3.def"
+  }
+}
