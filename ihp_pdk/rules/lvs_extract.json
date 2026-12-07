@@ -1,0 +1,229 @@
+{
+ "name": "IHP SG13G2 device extraction",
+ "layers": {
+  "activ": "Activ.drawing",
+  "gatpoly": "GatPoly.drawing",
+  "cont": "Cont.drawing",
+  "psd": "pSD.drawing",
+  "nwell": "NWell.drawing",
+  "tgo": "ThickGateOx.drawing",
+  "nsd_block": "nSD.block",
+  "metal1": "Metal1.drawing",
+  "via1": "Via1.drawing",
+  "metal2": "Metal2.drawing",
+  "via2": "Via2.drawing",
+  "metal3": "Metal3.drawing",
+  "via3": "Via3.drawing",
+  "metal4": "Metal4.drawing",
+  "via4": "Via4.drawing",
+  "metal5": "Metal5.drawing"
+ },
+ "derived": [
+  [
+   "gate",
+   "and",
+   "gatpoly",
+   "activ"
+  ],
+  [
+   "sd",
+   "not",
+   "activ",
+   "gatpoly"
+  ],
+  [
+   "not_n",
+   "or",
+   "psd",
+   "nsd_block"
+  ],
+  [
+   "n_sd",
+   "not",
+   "sd",
+   "not_n"
+  ],
+  [
+   "p_sd",
+   "and",
+   "sd",
+   "psd"
+  ],
+  [
+   "ndiff",
+   "not",
+   "n_sd",
+   "nwell"
+  ],
+  [
+   "ntap",
+   "and",
+   "n_sd",
+   "nwell"
+  ],
+  [
+   "pdiff",
+   "and",
+   "p_sd",
+   "nwell"
+  ],
+  [
+   "ptap",
+   "not",
+   "p_sd",
+   "nwell"
+  ],
+  [
+   "ngate_any",
+   "not",
+   "gate",
+   "psd"
+  ],
+  [
+   "ngate",
+   "not",
+   "ngate_any",
+   "nwell"
+  ],
+  [
+   "pgate_any",
+   "and",
+   "gate",
+   "psd"
+  ],
+  [
+   "pgate",
+   "and",
+   "pgate_any",
+   "nwell"
+  ],
+  [
+   "ngate_lv",
+   "not",
+   "ngate",
+   "tgo"
+  ],
+  [
+   "ngate_hv",
+   "and",
+   "ngate",
+   "tgo"
+  ],
+  [
+   "pgate_lv",
+   "not",
+   "pgate",
+   "tgo"
+  ],
+  [
+   "pgate_hv",
+   "and",
+   "pgate",
+   "tgo"
+  ]
+ ],
+ "conductors": [
+  "gatpoly",
+  "ndiff",
+  "pdiff",
+  "ntap",
+  "ptap",
+  "nwell",
+  "metal1",
+  "metal2",
+  "metal3",
+  "metal4",
+  "metal5"
+ ],
+ "connect": [
+  [
+   "cont",
+   "metal1",
+   "gatpoly"
+  ],
+  [
+   "cont",
+   "metal1",
+   "ndiff"
+  ],
+  [
+   "cont",
+   "metal1",
+   "pdiff"
+  ],
+  [
+   "cont",
+   "metal1",
+   "ntap"
+  ],
+  [
+   "cont",
+   "metal1",
+   "ptap"
+  ],
+  [
+   "ntap",
+   "nwell"
+  ],
+  [
+   "via1",
+   "metal1",
+   "metal2"
+  ],
+  [
+   "via2",
+   "metal2",
+   "metal3"
+  ],
+  [
+   "via3",
+   "metal3",
+   "metal4"
+  ],
+  [
+   "via4",
+   "metal4",
+   "metal5"
+  ]
+ ],
+ "substrate": [
+  "ptap"
+ ],
+ "devices": [
+  {
+   "model": "sg13_lv_nmos",
+   "gate": "ngate_lv",
+   "poly": "gatpoly",
+   "diffusion": "ndiff",
+   "bulk": "substrate"
+  },
+  {
+   "model": "sg13_hv_nmos",
+   "gate": "ngate_hv",
+   "poly": "gatpoly",
+   "diffusion": "ndiff",
+   "bulk": "substrate"
+  },
+  {
+   "model": "sg13_lv_pmos",
+   "gate": "pgate_lv",
+   "poly": "gatpoly",
+   "diffusion": "pdiff",
+   "bulk": "nwell"
+  },
+  {
+   "model": "sg13_hv_pmos",
+   "gate": "pgate_hv",
+   "poly": "gatpoly",
+   "diffusion": "pdiff",
+   "bulk": "nwell"
+  }
+ ],
+ "pins": {
+  "Metal1.pin": "metal1",
+  "Metal2.pin": "metal2",
+  "Metal3.pin": "metal3",
+  "Metal4.pin": "metal4",
+  "Metal5.pin": "metal5"
+ }
+}

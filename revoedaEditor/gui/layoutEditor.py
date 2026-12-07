@@ -39,6 +39,7 @@ import revoedaEditor.gui.editorWindow as edw
 import revoedaEditor.gui.fileDialogues as fd
 import revoedaEditor.gui.layoutDialogues as ldlg
 import revoedaEditor.gui.layoutDrc as ldrc
+import revoedaEditor.gui.layoutLvs as llvs
 import revoedaEditor.gui.layoutWorkbench as lwb
 import revoedaEditor.gui.lsw as lsw
 import revoedaEditor.common.layoutShapes as lshp
@@ -103,6 +104,9 @@ class layoutEditor(edw.editorWindow):
         self.designRuleCheckAction.setToolTip(
             "Check this cell against the PDK's design rules")
         self.clearRuleMarkersAction = QAction("Clear Rule Markers", self)
+        self.layoutVersusSchematicAction = QAction("Layout vs Schematic", self)
+        self.layoutVersusSchematicAction.setToolTip(
+            "Compare this layout with the schematic of the same cell")
         cutIcon = QIcon(":/icons/cutter.png")
         self.cutAction = QAction(cutIcon, "Cut Item", self)
         self.cutAction.setToolTip("Cut selected objects")
@@ -227,6 +231,8 @@ class layoutEditor(edw.editorWindow):
         if ldrc.ruleTablePath() is not None:
             self.menuCheck.addAction(self.designRuleCheckAction)
             self.menuCheck.addAction(self.clearRuleMarkersAction)
+        if llvs.extractTablePath() is not None:
+            self.menuCheck.addAction(self.layoutVersusSchematicAction)
 
     def _createToolBars(self):
         super()._createToolBars()
@@ -297,6 +303,8 @@ class layoutEditor(edw.editorWindow):
             lambda: ldrc.runDesignRuleCheck(self))
         self.clearRuleMarkersAction.triggered.connect(
             lambda: ldrc.clearDesignRuleMarkers(self))
+        self.layoutVersusSchematicAction.triggered.connect(
+            lambda: llvs.runLayoutVersusSchematic(self))
         self.sdlLoadAction.triggered.connect(self.sdlLoadClick)
         self.highlightNetAction.triggered.connect(self.highlightNetClick)
         self.clearNetHighlightsAction.triggered.connect(
