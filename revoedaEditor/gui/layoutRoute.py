@@ -116,12 +116,15 @@ def _box(footprint, grow: float = 0.0) -> tuple:
     return (footprint.x1 - grow, footprint.y1 - grow, footprint.x2 + grow, footprint.y2 + grow)
 
 
-def _groupAt(labeled: list, groups: list, order: dict, x: float, y: float):
-    """The net under a point and its highest wire layer there."""
+def _groupAt(labeled: list, groups: list, order: dict, x: float, y: float, only: str = ""):
+    """The net under a point and its highest wire layer there, or the net
+    with metal of the layer ``only`` there."""
     best = None
     for group in groups:
         for shape in group.shapes:
             index = order.get(shape.layer_name)
+            if only and shape.layer_name != only:
+                continue
             if index is not None and shape.footprint.contains_point(x, y, 1.0) \
                     and (best is None or index > best[0]):
                 best = (index, group)
@@ -131,8 +134,13 @@ def _groupAt(labeled: list, groups: list, order: dict, x: float, y: float):
     return best[1], best[0], label
 
 
-def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | None = None) -> Outcome:
-    """Draw a wire from the metal at ``first`` to the net at ``second``."""
+def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | None = None,
+                 firstLayer: str = "", secondLayer: str = "") -> Outcome:
+    """Draw a wire from the metal at ``first`` to the net at ``second``.
+
+    A layer name picks the metal of that layer at the point; without one the
+    highest wire layer there is taken.
+    """
     out = Outcome()
     layers, vias, paths, viaDefs = stack()
     if len(layers) < 1:
@@ -143,8 +151,10 @@ def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | Non
     tops = [item for item in scene.items() if item.parentItem() is None]
     groups = conn.analyzeLayoutItems(tops, touchTolerance=1.0)[0]
     labeled = lrc._labeled(scene, groups)
-    startGroup, startLayer, startLabel = _groupAt(labeled, groups, order, first.x(), first.y())
-    endGroup, _endLayer, endLabel = _groupAt(labeled, groups, order, second.x(), second.y())
+    startGroup, startLayer, startLabel = _groupAt(
+        labeled, groups, order, first.x(), first.y(), firstLayer)
+    endGroup, _endLayer, endLabel = _groupAt(
+        labeled, groups, order, second.x(), second.y(), secondLayer)
     if startGroup is None or endGroup is None:
         out.message = "Route: both points must be on metal of a wire layer"
         return out
@@ -231,3 +241,93 @@ def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | Non
         out.items = []
         out.message += " (taken back: rule mode is Enforce)"
     return out
+
+
+@dataclass
+class Summary:
+    routed: int = 0
+    failed: list = field(default_factory=list)   # (net name, why)
+    skipped: list = field(default_factory=list)  # supply nets, left for wide metal
+    done: list = field(default_factory=list)     # nets that needed nothing
+    message: str = ""
+
+
+def _anchor(pin) -> tuple[QPoint, str]:
+    """Where a pin item is, and the layer its metal is on."""
+    if isinstance(pin, lshp.layoutLabel):
+        point = pin.mapToScene(pin.start)
+    else:
+        point = pin.sceneBoundingRect().center()
+    return QPoint(round(point.x()), round(point.y())), getattr(pin.layer, "name", "")
+
+
+def supplyNets(scene) -> set:
+    """Names of the layout's power and ground pins."""
+    return {item.pinName for item in scene.items()
+            if item.parentItem() is None and isinstance(item, lshp.layoutPin)
+            and getattr(item, "pinType", "") in ("Power", "Ground")}
+
+
+def routeAll(scene, options: wr.Options | None = None) -> Summary:
+    """Route every net the schematic connects and the layout has not.
+
+    Each net's pins are found on the layout; while they lie on more than one
+    piece of metal, the nearest two pieces are joined with ``routeBetween``.
+    Shorter nets go first. A route that breaks a rule or does not join its
+    ends is taken back and the net reported. Supply nets are left alone: they
+    want wide metal, not a signal wire.
+    """
+    summary = Summary()
+    nets = scene.schematicNetPins()
+    if not nets:
+        summary.message = "Route All: no schematic found for this layout"
+        return summary
+    supplies = supplyNets(scene)
+    order = {layer.name for layer in stack()[0]}
+
+    def span(pins):
+        points = [_anchor(pin)[0] for pin in pins]
+        return (max(p.x() for p in points) - min(p.x() for p in points)
+                + max(p.y() for p in points) - min(p.y() for p in points))
+
+    for net, pins in sorted(nets.items(), key=lambda entry: span(entry[1])):
+        pins = [pin for pin in pins if _anchor(pin)[1] in order]
+        if net in supplies or net.endswith("!"):
+            summary.skipped.append(net)
+            continue
+        joined, failed = 0, False
+        for _attempt in range(len(pins)):
+            islands = {}
+            for pin in pins:
+                group = scene.groupOfPin(pin)
+                if group is not None:
+                    islands.setdefault(id(group), pin)
+            if len(islands) < 2:
+                break
+            first, *others = islands.values()
+            start, startLayer = _anchor(first)
+
+            def away(pin, start=start):
+                point = _anchor(pin)[0]
+                return abs(point.x() - start.x()) + abs(point.y() - start.y())
+
+            end, endLayer = _anchor(min(others, key=away))
+            outcome = routeBetween(scene, start, end, options, startLayer, endLayer)
+            if not outcome.ok:
+                if outcome.items:
+                    scene.undoStack.undo()
+                summary.failed.append((net, outcome.message))
+                failed = True
+                break
+            joined += 1
+        summary.routed += joined
+        if not joined and not failed:
+            summary.done.append(net)
+    parts = [f"Route All: {summary.routed} connection(s) routed"]
+    if summary.failed:
+        parts.append(f"{len(summary.failed)} net(s) not routed: "
+                     + ", ".join(name for name, _why in summary.failed))
+    if summary.skipped:
+        parts.append("supplies left for you: " + ", ".join(sorted(summary.skipped)))
+    summary.message = "; ".join(parts)
+    return summary

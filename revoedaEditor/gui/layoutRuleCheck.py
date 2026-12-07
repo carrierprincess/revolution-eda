@@ -265,14 +265,21 @@ def _labeled(scene, groups) -> list:
             for member in list(group.shapes) + list(group.vias):
                 if member.item is not None:
                     groupOf[member.item] = group
+        locate = getattr(scene, "groupOfPin", None)
+        found = {}  # pin -> its group; a label standing in for a pin is found by position
+        for pins in nets.values():
+            for pin in pins:
+                if id(pin) not in found:
+                    found[id(pin)] = (locate(pin, groups, groupOf) if locate is not None
+                                      else groupOf.get(pin))
         wanted = {}  # group -> the schematic nets whose pins it holds
         for net, pins in nets.items():
             for pin in pins:
-                group = groupOf.get(pin)
+                group = found[id(pin)]
                 if group is not None:
                     wanted.setdefault(id(group), set()).add(net)
         for net, pins in nets.items():
-            pieces = {id(groupOf[pin]) for pin in pins if pin in groupOf}
+            pieces = {id(found[id(pin)]) for pin in pins if found[id(pin)] is not None}
             given = {labels[piece] for piece in pieces if labels[piece]}
             name = next(iter(given)) if len(given) == 1 else ("" if given else net)
             for piece in pieces:

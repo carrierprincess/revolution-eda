@@ -134,6 +134,10 @@ class layoutEditor(edw.editorWindow):
         self.routeWireAction.setToolTip(
             "Click metal to start from, then the net to reach: the wire is routed "
             "around other nets")
+        self.routeAllAction = QAction("Route All From Schematic", self)
+        self.routeAllAction.setToolTip(
+            "Route every net the schematic connects and the layout has not; "
+            "supply nets are left alone")
         self.highlightNetAction = QAction("Highlight Net", self)
         self.highlightNetAction.setToolTip(
             "Click a shape, pin, or label to highlight its whole net")
@@ -187,6 +191,7 @@ class layoutEditor(edw.editorWindow):
         self.menuCreate.addAction(self.createRectAction)
         self.menuCreate.addAction(self.createPathAction)
         self.menuCreate.addAction(self.routeWireAction)
+        self.menuCreate.addAction(self.routeAllAction)
         self.menuCreate.addAction(self.createPinAction)
         self.menuCreate.addAction(self.createLabelAction)
         self.menuCreate.addAction(self.createViaAction)
@@ -335,6 +340,7 @@ class layoutEditor(edw.editorWindow):
         self.sdlLoadAction.triggered.connect(self.sdlLoadClick)
         self.highlightNetAction.triggered.connect(self.highlightNetClick)
         self.routeWireAction.triggered.connect(self.routeWireClick)
+        self.routeAllAction.triggered.connect(self.routeAllClick)
         self.clearNetHighlightsAction.triggered.connect(
             self.clearNetHighlightsClick)
 
@@ -361,6 +367,19 @@ class layoutEditor(edw.editorWindow):
         scene.routeFrom = None
         scene.editModes.setMode("routeWire")
         self.messageLine.setText(scene.messages["routeWire"])
+
+    def routeAllClick(self, s):
+        """Route what the schematic connects and report it on the message
+        line; the nets that could not be routed go to the log with the reason."""
+        from revoedaEditor.gui import layoutRoute
+        scene = self.centralW.scene
+        summary = layoutRoute.routeAll(scene)
+        for net, why in summary.failed:
+            self.logger.warning(f"Route All: net {net} was not routed. {why}")
+        self.messageLine.setText(summary.message)
+        if getattr(scene, "_flylines", None):
+            scene.rebuildFlylines()
+        return summary
 
     def highlightNetClick(self, s):
         self.centralW.scene.editModes.setMode("highlightNet")

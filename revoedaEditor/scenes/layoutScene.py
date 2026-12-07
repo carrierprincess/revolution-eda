@@ -1737,6 +1737,10 @@ class layoutScene(editorScene):
         for pin in self._childLayoutPins(inst):
             if pin.pinName == layPinName:
                 return pin
+        # a cell read from GDS marks its pins with labels only
+        for label in self._childLayoutPins(inst, lshp.layoutLabel):
+            if label.labelText == layPinName:
+                return label
         return None
 
     def _schematicPinName(self, inst, layPinName: str) -> str:
@@ -3010,8 +3014,10 @@ class layoutScene(editorScene):
         return None
 
     @staticmethod
-    def _childLayoutPins(container) -> list:
-        """All descendant layoutPin items (nested instances, arrays)."""
+    def _childLayoutPins(container, kind=None) -> list:
+        """All descendant layoutPin items (nested instances, arrays), or
+        descendants of another ``kind``."""
+        kind = kind or lshp.layoutPin
         pins, stack, seen = [], [], set()
         stack += list(getattr(container, "shapes", []) or [])
         stack += list(getattr(container, "arrayShapes", []) or [])
@@ -3020,11 +3026,34 @@ class layoutScene(editorScene):
             if id(child) in seen or not shiboken6.isValid(child):
                 continue
             seen.add(id(child))
-            if isinstance(child, lshp.layoutPin):
+            if isinstance(child, kind):
                 pins.append(child)
             stack += list(getattr(child, "shapes", []) or [])
             stack += list(getattr(child, "arrayShapes", []) or [])
         return pins
+
+    def groupOfPin(self, pin, groups=None, itemGroup=None):
+        """The net group a pin item is on, in the scene's connectivity or in
+        ``groups`` with their item map.
+
+        A pin is a shape of its group. A label standing in for a pin (see
+        ``_layoutPinInInstance``) is not: its group is the one with metal of
+        the label's layer under the label's anchor.
+        """
+        if groups is None:
+            groups = self.connectivity
+            itemGroup = self._connectivityItemGroup
+        group = (itemGroup or {}).get(pin)
+        if group is not None or not isinstance(pin, lshp.layoutLabel):
+            return group
+        anchor = pin.mapToScene(pin.start)
+        layerName = getattr(pin.layer, "name", "")
+        for candidate in groups:
+            if any(shape.layer_name == layerName
+                   and shape.footprint.contains_point(anchor.x(), anchor.y(), 1.0)
+                   for shape in candidate.shapes):
+                return candidate
+        return None
 
     def schematicNetPins(self, schematicTuple=None) -> dict:
         """``{net name: [layout pin items]}`` as the schematic connects them.
@@ -3123,7 +3152,11 @@ class layoutScene(editorScene):
         _ = self.connectivity  # ensure the item->group map is fresh
         islands, ungrouped = {}, []
         for pin in pins:
-            group = self._connectivityItemGroup.get(pin)
+            group = self.groupOfPin(pin)
+            if group is None and isinstance(pin, lshp.layoutLabel):
+                # a label on a layer the tracing does not follow (a well, say):
+                # nothing can be said about it, so no line is drawn for it
+                continue
             if group is None:
                 ungrouped.append(pin)
             else:
@@ -3423,7 +3456,7 @@ class layoutScene(editorScene):
             pin = self._layoutPinForEndpoint(instName, pinName)
             if pin is None:
                 continue
-            group = self._connectivityItemGroup.get(pin)
+            group = self.groupOfPin(pin)
             if group is None or id(group) in seen:
                 continue
             seen.add(id(group))

@@ -102,3 +102,20 @@ def test_a_narrow_target_off_the_grid_is_still_reached():
 def test_what_cannot_be_routed_says_why(start, targets, text):
     result = wr.route(LAYERS, VIAS, {}, {}, start, targets)
     assert not result.ok and text in result.message
+
+
+def test_a_via_on_the_nets_own_metal_needs_only_its_pad():
+    # a pin boxed in on its own layer: the only way out is straight up, and the
+    # landing an open-space via would need on m3 does not fit beside the wall
+    layers = [wr.Layer("m2", 140, 140), wr.Layer("m3", 300, 300, area=240000.0)]
+    vias = [wr.Via("v2", 200, 370, 330)]
+    pin = (-200, -200, 200, 200)
+    foreign = {"m2": [(-1000, 400, 1000, 600), (-1000, -600, 1000, -400),
+                      (400, -600, 600, 600), (-600, -600, -400, 600)],
+               "m3": [(-1000, 480, 1000, 800)]}
+    own = {"m2": [pin], "m3": [(-200, -200, 5000, 200)]}
+    target = {"m3": [(4000, -200, 5000, 200)]}
+    result = wr.route(layers, vias, foreign, own, (0, 0, "m2"), target)
+    assert result.ok and [name for name, _x, _y in result.vias] == ["v2"]
+    assert result.landings == []
+    assert not wr.route(layers, vias, foreign, {"m2": [pin]}, (0, 0, "m2"), target).ok

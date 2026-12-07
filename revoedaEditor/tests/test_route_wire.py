@@ -47,3 +47,13 @@ def test_a_route_between_two_named_nets_is_refused(run):
     short = run["short"]
     assert not short["ok"] and short["drawn"] == 0
     assert short["message"] == "Route: that would short net VDD to net VSS"
+
+
+def test_route_all_finds_the_open_net_from_the_schematic(run):
+    assert run["cutAgain"]
+    routed = run["all"]
+    assert routed["routed"] == 1 and routed["failed"] == []
+    assert routed["skipped"] == ["VDD", "VSS"]
+    assert run["afterAll"]["violations"] == []
+    assert run["afterAll"]["lvs"].startswith("Layout matches schematic: 14 device(s), 10 net(s)")
+    assert run["flylines"] == 0

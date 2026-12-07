@@ -140,21 +140,31 @@ def route(layers: list, vias: list, foreign: dict, own: dict, start: tuple,
     si, sj, sl = int(np.searchsorted(xs, round(sx / snap) * snap)), \
         int(np.searchsorted(ys, round(sy / snap) * snap)), names.index(startName)
 
-    def closed(index: int, size: float) -> np.ndarray:
+    def tooNear(index: int, size: float) -> np.ndarray:
         """Points where a square of metal of this size would break spacing."""
         layer = layers[index]
         grid = np.zeros((ny, nx), dtype=bool)
         for box in foreign.get(layer.name, ()):
             _mark(grid, xs, ys, box, size / 2 + layer.space, True, inclusive=False)
-        # metal wholly inside the net's own metal adds nothing new
-        for box in own.get(layer.name, ()):
-            _mark(grid, xs, ys, box, -size / 2, False, inclusive=True)
         return grid
 
-    wireClosed = [closed(i, layers[i].width) for i in range(nl)]
+    def covered(index: int, size: float) -> np.ndarray:
+        """Points where a square of this size lies wholly inside the net's own
+        metal: it adds nothing new there, and what it joins is large enough."""
+        grid = np.zeros((ny, nx), dtype=bool)
+        for box in own.get(layers[index].name, ()):
+            _mark(grid, xs, ys, box, -size / 2, True, inclusive=True)
+        return grid
+
+    wireClosed = [tooNear(i, layers[i].width) & ~covered(i, layers[i].width) for i in range(nl)]
     sides = [(landing(layers[i], vias[i].lowerPad, snap),
               landing(layers[i + 1], vias[i].upperPad, snap)) for i in range(nl - 1)]
-    viaClosed = [closed(i, sides[i][0]) | closed(i + 1, sides[i][1]) for i in range(nl - 1)]
+    # on the net's own metal a via needs only its pad; in the open it also
+    # needs enough metal around it to meet the layer's smallest area
+    onOwn = [(covered(i, vias[i].lowerPad), covered(i + 1, vias[i].upperPad))
+             for i in range(nl - 1)]
+    viaClosed = [(tooNear(i, sides[i][0]) & ~onOwn[i][0])
+                 | (tooNear(i + 1, sides[i][1]) & ~onOwn[i][1]) for i in range(nl - 1)]
     wireClosed[sl][sj, si] = False
 
     goal = np.zeros((nl, ny, nx), dtype=bool)
@@ -248,9 +258,11 @@ def route(layers: list, vias: list, foreign: dict, own: dict, start: tuple,
             _flush(result, layers, run)
             lower = min(layer, run[-1][0])
             result.vias.append((vias[lower].name, x, y))
-            for index, side in ((lower, sides[lower][0]), (lower + 1, sides[lower][1])):
+            column, row = int(np.searchsorted(xs, x)), int(np.searchsorted(ys, y))
+            for which, (index, side) in enumerate(((lower, sides[lower][0]),
+                                                   (lower + 1, sides[lower][1]))):
                 pad = vias[lower].lowerPad if index == lower else vias[lower].upperPad
-                if side > pad + 1e-9:
+                if side > pad + 1e-9 and not onOwn[lower][which][row, column]:
                     result.landings.append((layers[index].name, x - side / 2, y - side / 2,
                                             x + side / 2, y + side / 2))
             run = [point]

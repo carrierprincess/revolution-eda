@@ -63,7 +63,7 @@ class editorWindow(QMainWindow):
         "selectPinAction", "removeSelectFilterAction", "selectShapeAction",
         "selectLabelAction", "selectTextAction", "helpAction", "aboutAction",
         "exportGDSAction", "exportOASAction", "highlightNetAction",
-        "routeWireAction",
+        "routeWireAction", "routeAllAction",
         "clearNetHighlightsAction", "hilightNetAction", "probeNetAction",
         "removeProbeNetAction", "removeAllProbesAction", "showResolvedNamesAction",
         "simulateAction", "retryLockAction",

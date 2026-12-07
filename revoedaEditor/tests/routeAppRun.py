@@ -7,9 +7,9 @@
 
 Run as ``python routeAppRun.py`` with ``HOME`` pointing at an empty folder.
 Opens the SKY130 example's gated ring, takes out the loop's feedback wire and its contacts,
-puts it back with Create > Route Wire, and reports the design rule check and
-layout versus schematic before and after, then tries a route that would be a
-short.
+puts it back with Create > Route Wire and again with Route All From Schematic,
+and reports the design rule check and layout versus schematic at each step,
+then tries a route that would be a short.
 """
 
 import json
@@ -104,6 +104,18 @@ result["route"] = {
     "items": sorted(type(item).__name__ for item in outcome.items),
     "opened": outcome.route.opened if outcome.route else 0}
 result["after"] = state()
+
+# take that route back and let Route All find the open net from the schematic
+scene.undoStack.undo()
+pump(0.5)
+result["cutAgain"] = "does not match" in state()["lvs"]
+summary = editor.routeAllClick(False)
+pump(0.5)
+result["all"] = {"routed": summary.routed, "failed": summary.failed,
+                 "skipped": sorted(summary.skipped), "message": summary.message}
+result["afterAll"] = state()
+scene.rebuildFlylines()
+result["flylines"] = len(scene._flylines)
 
 # from the supply rail to the ground rail: refused, and nothing drawn
 import revoedaEditor.connectivity as conn  # noqa: E402
