@@ -12,6 +12,9 @@ for beside the application: ``ihp_pdk``, every folder in ``pdk_stubs`` and
     "example": {"nmos": "<cell>", "pmos": "<cell>", "wn": "...", "wp": "...",
                 "l": "...", "supply": "<volts>"}
 
+Views in the kit's ``example/<cell>/`` folder, such as a drawn layout, are
+copied into the example as they are.
+
 ``newProject`` writes an empty project that selects a kit; ``exampleProject``
 writes (once) and returns the kit's example project.
 """
@@ -19,6 +22,7 @@ writes (once) and returns the kit's example project.
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -165,6 +169,11 @@ def exampleProject(projectsDir: Path, kit: Kit, root: Path | None = None) -> Pat
     if kit.hasModels:  # a testbench is only useful where the kit can simulate
         for name in ("schematic.json", "revbench.json"):
             _rewriteForKit(source / "tb_inv" / name, work / "tb_inv" / name, kit)
+    drawn = kit.path / "example"  # views the kit ships ready-made, such as a layout
+    if drawn.is_dir():
+        shutil.copytree(drawn, work, dirs_exist_ok=True)
+        if (work / "inv" / "layout.json").is_file():
+            views.append({"library": "work", "cell": "inv", "view": "layout"})
     _writeProjectFiles(project, kit, {"work": "libraries/work"}, views)
     return project
 

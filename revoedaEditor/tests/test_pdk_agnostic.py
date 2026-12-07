@@ -303,3 +303,15 @@ def test_stub_cells_are_wired_to_their_symbols(kit):
                   if item.get("type") == "label"}
         assert mapping[cell.name] == {"width": "@w", "length": "@l"}
         assert set(mapping[cell.name].values()) <= labels
+
+
+def test_stub_cell_modules_register_their_cells_for_the_layout_loader():
+    for kit in STUBS:
+        path = KITS[kit]["path"]
+        spec = importlib.util.spec_from_file_location(f"_cells_{kit}", path / "pcells.py")
+        text = (path / "pcells.py").read_text()
+        mapped = json.loads((path / "pcellParameterMap.json").read_text())["mappings"]
+        registry = text[text.index("\npcells = {"):]
+        assert spec is not None
+        for cell in mapped:
+            assert f'"{cell}": {cell}' in registry

@@ -2,7 +2,7 @@
   "pdk_name": "SKY130 (stub)",
   "pdk_version": "0.1.0",
   "technology": "SkyWater 130 nm CMOS",
-  "description": "Stub kit: layers, a few design rules, transistor extraction and two transistors with symbols and parametric cells. No models.",
+  "description": "Stub kit: layers, a few design rules, transistor extraction, two transistors with symbols and parametric cells, and their typical-corner ngspice models.",
   "copyright": "Mozilla Public License 2.0",
   "menu_items": [],
   "example": {

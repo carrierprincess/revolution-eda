@@ -6,6 +6,7 @@
 """Shipped process kits, new projects and example projects."""
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -22,7 +23,8 @@ def test_every_shipped_kit_is_found_with_its_device_libraries():
     assert list(KITS["sky130_stub"].libraries) == ["sky130_fd_pr"]
     assert list(KITS["gf180mcu_stub"].libraries) == ["gf180mcu_fd_pr"]
     assert KITS["defaultPDK"].libraries == {}
-    assert KITS["sky130_stub"].hasModels and not KITS["gf180mcu_stub"].hasModels
+    assert KITS["sky130_stub"].hasModels and KITS["gf180mcu_stub"].hasModels
+    assert not KITS["defaultPDK"].hasModels
     assert all(kit.hasExample for kit in KITS.values())
 
 
@@ -68,9 +70,24 @@ def test_stub_example_is_an_inverter_of_the_kits_own_transistors(tmp_path, name)
     assert placed[(library, kit.example["pmos"])]["@w"][0] == kit.example["wp"]
     for cell in (kit.example["nmos"], kit.example["pmos"]):
         assert (kit.libraries[library] / cell / "symbol.json").is_file()
-    assert (project / "libraries/work/tb_inv/schematic.json").exists() == kit.hasModels
+    assert (project / "libraries/work/tb_inv/schematic.json").is_file()
+    assert (project / "libraries/work/tb_inv/revbench.json").is_file()
+    layout = json.loads((project / "libraries/work/inv/layout.json").read_text())
+    cells = {(i["lib"], i["cell"]) for i in layout if i.get("type") == "Pcell"}
+    assert cells == set(placed)
     opened = json.loads((project / "revoeda.conf").read_text())["openCellviews"]
-    assert opened == [{"library": "work", "cell": "inv", "view": "schematic"}]
+    assert opened == [{"library": "work", "cell": "inv", "view": "schematic"},
+                      {"library": "work", "cell": "inv", "view": "layout"}]
+
+
+def test_a_kit_without_models_gets_no_testbench(tmp_path):
+    bare = tmp_path / "bare_stub"
+    shutil.copytree(KITS["sky130_stub"].path, bare,
+                    ignore=shutil.ignore_patterns("models", "modelLibSettings.json", "example"))
+    project = kits.exampleProject(tmp_path / "projects", kits.readKit(bare), ROOT)
+    assert (project / "libraries/work/inv/schematic.json").is_file()
+    assert not (project / "libraries/work/tb_inv").exists()
+    assert not (project / "libraries/work/inv/layout.json").exists()
 
 
 def test_opening_an_example_again_keeps_what_is_there(tmp_path):

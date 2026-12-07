@@ -105,3 +105,7 @@ class pfet_03v3(_mosfet):
 
     def __call__(self, width: str, length: str):
         self._build(width, length)
+
+
+# the registry the layout editor looks cells up in
+pcells = {"nfet_03v3": nfet_03v3, "pfet_03v3": pfet_03v3}

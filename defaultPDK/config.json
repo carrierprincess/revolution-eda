@@ -1,8 +1,7 @@
 {
-  "pdk_name": "defaultPDK",
+  "pdk_name": "Generic CMOS",
   "pdk_version": "1.0.0",
   "technology": "130nm",
   "copyright": "Mozilla Public License 2.0",
-  "menu_items": [
-  ]
+  "menu_items": []
 }

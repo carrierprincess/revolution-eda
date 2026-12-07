@@ -92,26 +92,55 @@ def test_wired_cells_match_until_one_is_resized(run):
 SIM_RUNNER = Path(__file__).resolve().parent / "pdkSimRun.py"
 
 
-@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
-def test_run_sim_switches_an_inverter_on_the_sky130_models(tmp_path):
-    env = dict(os.environ, HOME=str(tmp_path), QT_QPA_PLATFORM="offscreen")
+EXAMPLES = {
+    "sky130_stub": {"supply": 1.8, "library": 'sky130_stub/models/ngspice/sky130_tt.lib.spice" tt',
+                    "lines": ["sky130_fd_pr__nfet_01v8 w=0.68 l=0.15",
+                              "sky130_fd_pr__pfet_01v8 w=1.36 l=0.15"],
+                    "devices": [["sky130_fd_pr__nfet_01v8", 0.68, 0.15],
+                                ["sky130_fd_pr__pfet_01v8", 1.36, 0.15]]},
+    "gf180mcu_stub": {"supply": 3.3,
+                      "library": 'gf180mcu_stub/models/ngspice/gf180mcu_typical.lib.ngspice" typical',
+                      "lines": ["nfet_03v3 W=0.88u L=0.28u", "pfet_03v3 W=1.76u L=0.28u"],
+                      "devices": [["nfet_03v3", 0.88, 0.28], ["pfet_03v3", 1.76, 0.28]]},
+}
+
+
+@pytest.fixture(scope="module", params=list(EXAMPLES))
+def example(request, tmp_path_factory):
+    home = tmp_path_factory.mktemp(f"example_{request.param}")
+    env = dict(os.environ, HOME=str(home), QT_QPA_PLATFORM="offscreen")
     env.pop("REVOEDA_PDK_PATH", None)
-    done = subprocess.run([sys.executable, str(SIM_RUNNER), "sky130_stub"], env=env,
-                          cwd=str(tmp_path), capture_output=True, text=True, timeout=240)
+    done = subprocess.run([sys.executable, str(SIM_RUNNER), request.param], env=env,
+                          cwd=str(home), capture_output=True, text=True, timeout=240)
     lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
     assert lines, f"{done.stdout[-2000:]}\n{done.stderr[-4000:]}"
-    result = json.loads(lines[-1][len("RESULT "):])
-    assert result["kit"] == "sky130_stub"
+    return request.param, json.loads(lines[-1][len("RESULT "):])
+
+
+def test_example_opens_with_a_clean_layout_that_matches_its_schematic(example):
+    kit, result = example
+    assert result["kit"] == kit
+    assert result["opened"] == ["layout", "schematic"]
+    layout = result["layout"]
+    assert layout["rules"] > 10 and layout["violations"] == []
+    assert layout["matched"], layout["summary"]
+    assert layout["devices"] == EXAMPLES[kit]["devices"]
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_example_testbench_switches_rail_to_rail_on_the_kits_models(example):
+    kit, result = example
+    expected = EXAMPLES[kit]
     assert result["bench"] == ["work", "tb_inv"]
     assert "complete" in result["status"].lower(), result["status"]
     netlist = "\n".join(result["netlist"])
-    assert "sky130_stub/models/ngspice/sky130_tt.lib.spice\" tt" in netlist
-    assert "sky130_fd_pr__nfet_01v8 w=0.68 l=0.15" in netlist
-    assert "sky130_fd_pr__pfet_01v8 w=1.36 l=0.15" in netlist
-    assert "pre_osdi" not in netlist  # this kit declares no compiled models
-    vout = result["vout"]
-    assert vout["before"] > 1.7 and vout["after"] > 1.7  # input low: output at the supply
-    assert abs(vout["during"]) < 0.05  # input high: output at ground
+    assert expected["library"] in netlist
+    for line in expected["lines"]:
+        assert line in netlist
+    assert "pre_osdi" not in netlist  # these kits declare no compiled models
+    vout, supply = result["vout"], expected["supply"]
+    assert vout["before"] > 0.95 * supply and vout["after"] > 0.95 * supply
+    assert abs(vout["during"]) < 0.05
 
 
 def test_file_menu_offers_a_new_project_and_an_example_per_kit(run):
@@ -120,4 +149,4 @@ def test_file_menu_offers_a_new_project_and_an_example_per_kit(run):
     assert menu.index("New Project...") < menu.index("Open Project...")
     assert "Open Example" in menu
     assert result["examples"] == ["Inverter on IHP SG13G2", "Inverter on GF180MCU (stub)",
-                                  "Inverter on SKY130 (stub)", "Inverter on defaultPDK"]
+                                  "Inverter on SKY130 (stub)", "Inverter on Generic CMOS"]

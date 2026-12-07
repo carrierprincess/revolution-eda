@@ -1,0 +1,6 @@
+* GF180MCU stub kit: typical corner of the 3.3 V transistors.
+* Written for this kit; it only selects sections of the unmodified files beside it.
+.lib typical
+.include 'design.ngspice'
+.lib 'sm141064.ngspice' typical
+.endl typical

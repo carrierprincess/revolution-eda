@@ -6,8 +6,9 @@
 """Simulate an inverter testbench in the application on one kit, report as JSON.
 
 Run as ``python pdkSimRun.py <kit folder name>`` with ``HOME`` pointing at an
-empty folder. Opens the kit's example project (File > Open Example), presses Run Sim and
-reports the netlist that was simulated and the output waveform.
+empty folder. Opens the kit's example project (File > Open Example), checks its layout
+against the rules and the schematic, presses Run Sim and reports the netlist that was
+simulated and the output waveform.
 """
 
 import json
@@ -57,6 +58,22 @@ for i in range(root.rowCount()):
                     "work", "inv", "schematic"):
                 browser.openView(cellItem.child(k))
 pump(1.5)
+result["opened"] = sorted(key.viewName for key in mainWindow.openViews)
+layouts = [w for key, w in mainWindow.openViews.items() if key.viewName == "layout"]
+if layouts:
+    editor = layouts[0]
+    editor.designRuleCheckAction.trigger()
+    pump(0.4)
+    violations, checked = editor._drcPanel.lastResult
+    editor.layoutVersusSchematicAction.trigger()
+    pump(0.5)
+    outcome = editor._lvsPanel.lastResult
+    result["layout"] = {
+        "rules": len(checked), "violations": sorted({v.rule for v in violations}),
+        "summary": editor._lvsPanel.summary.text(),
+        "matched": bool(outcome and outcome.matched),
+        "devices": sorted([a.model, round(a.width, 3), round(a.length, 3)]
+                          for a, _b in (outcome.devicePairs if outcome else []) if a is not None)}
 mainWindow.quickRunSimAction.trigger()
 bench = None
 for _ in range(240):
