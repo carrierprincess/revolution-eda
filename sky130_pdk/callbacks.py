@@ -3,7 +3,7 @@
 # RevoEDA
 # Copyright (c) 2026 carrierprincess
 
-"""Instance callbacks. The stub kit has no devices."""
+"""Instance callbacks. The kit's devices need none yet."""
 
 
 class baseInst:

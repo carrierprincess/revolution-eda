@@ -1,5 +1,5 @@
 {
- "name": "SKY130 (stub) device extraction",
+ "name": "SKY130 device extraction",
  "netlist_scale": 1e-06,
  "layers": {
   "nwell": "nwell.drawing",

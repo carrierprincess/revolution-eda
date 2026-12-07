@@ -93,7 +93,7 @@ SIM_RUNNER = Path(__file__).resolve().parent / "pdkSimRun.py"
 
 
 EXAMPLES = {
-    "sky130_stub": {"supply": 1.8, "library": 'sky130_stub/models/ngspice/sky130_tt.lib.spice" tt',
+    "sky130_pdk": {"supply": 1.8, "library": 'sky130_pdk/models/ngspice/sky130_tt.lib.spice" tt',
                     "lines": ["sky130_fd_pr__nfet_01v8 w=0.68 l=0.15",
                               "sky130_fd_pr__pfet_01v8 w=1.36 l=0.15"],
                     "devices": [["sky130_fd_pr__nfet_01v8", 0.68, 0.15],
@@ -148,5 +148,5 @@ def test_file_menu_offers_a_new_project_and_an_example_per_kit(run):
     menu = result["fileMenu"]
     assert menu.index("New Project...") < menu.index("Open Project...")
     assert "Open Example" in menu
-    assert result["examples"] == ["Inverter on IHP SG13G2", "Inverter on GF180MCU (stub)",
-                                  "Inverter on SKY130 (stub)", "Inverter on Generic CMOS"]
+    assert result["examples"] == ["Inverter on IHP SG13G2", "Inverter on SKY130",
+                                  "Inverter on GF180MCU (stub)", "Inverter on Generic CMOS"]

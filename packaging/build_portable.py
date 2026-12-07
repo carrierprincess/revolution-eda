@@ -43,6 +43,7 @@ def _common_pyinstaller_flags() -> list[str]:
         f"--paths={REPO_ROOT}",
         _data_arg("defaultPDK", "defaultPDK"),
         _data_arg("ihp_pdk", "ihp_pdk"),
+        _data_arg("sky130_pdk", "sky130_pdk"),
         _data_arg("pdk_stubs", "pdk_stubs"),
         _data_arg("docs", "docs"),
         _data_arg("registry", "registry"),

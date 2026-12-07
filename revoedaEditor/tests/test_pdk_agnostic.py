@@ -42,11 +42,15 @@ KITS = {
                 "XMP1 Y A VDD VDD sg13_lv_pmos w={wp}u l={l}u ng=1 m=1\n",
         polyWidthRule="Gat.a"),
     "sky130": dict(
-        path=REPO / "pdk_stubs" / "sky130_stub",
-        dims=dict(L=150, c=170, e=60, ew=0, g=60, s=270, ec=130, we=180, ie=125),
+        path=REPO / "sky130_pdk",
+        # SKY130 asks for more room around a contact on two opposite sides
+        # than on the others: on tap (te), on poly (pe) and in the wire (end)
+        dims=dict(L=150, c=170, e=60, ew=0, g=60, s=270, ec=130, we=180, ie=125,
+                  te=120, pe=80, end=80, polycut=100),
         layers=dict(active="diff.drawing", tap="tap.drawing", poly="poly.drawing",
                     cut="licon1.drawing", wire="li1.drawing", well="nwell.drawing",
-                    nimplant="nsdm.drawing", pimplant="psdm.drawing", pin="li1.pin"),
+                    nimplant="nsdm.drawing", pimplant="psdm.drawing", pin="li1.pin",
+                    polycut="npc.drawing"),
         netlist="XM1 Y A VSS VSS sky130_fd_pr__nfet_01v8 w={wn} l={l}\n"
                 "XM2 Y A VDD VDD sky130_fd_pr__pfet_01v8 w={wp} l={l}\n",
         polyWidthRule="poly.1a"),
@@ -69,7 +73,7 @@ def inverter(kit, polyWidth=None, bridge=False, gateContact=True):
     shapes: dict = {}
 
     def add(kind, *box):
-        if layers[kind] is not None:
+        if layers.get(kind) is not None:
             shapes.setdefault(layers[kind], []).append(rect(*box))
 
     a = g + c + e                       # diffusion on each side of the gate
@@ -78,44 +82,50 @@ def inverter(kit, polyWidth=None, bridge=False, gateContact=True):
     wn, wp = 4 * c, 8 * c
     yp = wn + 4 * s + 2 * we            # bottom of the PMOS
     top = yp + wp
-    pad = c + 2 * e                     # a landing pad for one cut
+    te, pe = d.get("te", e), d.get("pe", e)   # enclosure of a cut by tap, by poly
+    end = max(ew, d.get("end", 0))            # wire past the last cut, along the wire
+    tapPad, pad = c + 2 * te, c + 2 * pe      # landing pads for one cut
     reach = ec + 3 * s                  # device to tap
-    tapLow, tapHigh = -reach - pad, top + reach
+    tapLow, tapHigh = -reach - tapPad, top + reach
 
     add("active", 0, 0, right, wn)
     add("active", 0, yp, right, top)
-    add("tap", 0, tapLow, right, tapLow + pad)
-    add("tap", 0, tapHigh, right, tapHigh + pad)
-    add("well", -we, yp - we, right + we, tapHigh + pad + we)
+    add("tap", 0, tapLow, right, tapLow + tapPad)
+    add("tap", 0, tapHigh, right, tapHigh + tapPad)
+    add("well", -we, yp - we, right + we, tapHigh + tapPad + we)
     add("nimplant", -ie, -ie, right + ie, wn + ie)
     add("pimplant", -ie, yp - ie, right + ie, top + ie)
-    add("pimplant", -ie, tapLow - ie, right + ie, tapLow + pad + ie)
-    add("nimplant", -ie, tapHigh - ie, right + ie, tapHigh + pad + ie)
+    add("pimplant", -ie, tapLow - ie, right + ie, tapLow + tapPad + ie)
+    add("nimplant", -ie, tapHigh - ie, right + ie, tapHigh + tapPad + ie)
 
     add("poly", a, -ec, a + gateWidth, top + ec)
     mid = (wn + yp) // 2
     padLeft = -(pad + s)
     add("poly", padLeft, mid - pad // 2, a, mid - pad // 2 + pad)
+    gateCut = (padLeft + pe, mid - c // 2, padLeft + pe + c, mid - c // 2 + c)
     if gateContact:
-        add("cut", padLeft + e, mid - c // 2, padLeft + e + c, mid - c // 2 + c)
-    add("wire", padLeft + e - ew, mid - c // 2 - ew, padLeft + e + c + ew, mid - c // 2 + c + ew)
+        add("cut", *gateCut)
+        if "polycut" in d:
+            m = d["polycut"]
+            add("polycut", gateCut[0] - m, gateCut[1] - m, gateCut[2] + m, gateCut[3] + m)
+    add("wire", gateCut[0] - end, gateCut[1] - ew, gateCut[2] + end, gateCut[3] + ew)
 
     source, drain = e, a + gateWidth + g
-    for y in (e, yp + e, tapLow + e, tapHigh + e):
+    for y in (e, yp + e, tapLow + te, tapHigh + te):
         add("cut", source, y, source + c, y + c)
     for y in (e, yp + e):
         add("cut", drain, y, drain + c, y + c)
-    add("wire", source - ew, tapLow + e - ew, source + c + ew, e + c + ew)             # VSS
-    add("wire", source - ew, yp + e - ew, source + c + ew, tapHigh + e + c + ew)       # VDD
-    add("wire", drain - ew, e - ew, drain + c + ew, yp + e + c + ew)                   # output
+    add("wire", source - ew, tapLow + te - end, source + c + ew, e + c + end)           # VSS
+    add("wire", source - ew, yp + e - end, source + c + ew, tapHigh + te + c + end)     # VDD
+    add("wire", drain - ew, e - end, drain + c + ew, yp + e + c + end)                  # output
     if bridge:                                                                         # output to VSS
         add("wire", source, e - ew, drain + c, e + c + ew)
 
     half = c // 2
-    pins = [("A", layers["pin"], padLeft + e + half, mid),
+    pins = [("A", layers["pin"], gateCut[0] + half, mid),
             ("Y", layers["pin"], drain + half, mid),
-            ("VSS", layers["pin"], source + half, tapLow + e + half),
-            ("VDD", layers["pin"], source + half, tapHigh + e + half)]
+            ("VSS", layers["pin"], source + half, tapLow + te + half),
+            ("VDD", layers["pin"], source + half, tapHigh + te + half)]
     return shapes, pins, wn, wp
 
 
@@ -249,7 +259,7 @@ def test_stub_kits_say_what_they_are_and_carry_only_licensed_models():
     for kit in STUBS:
         path = KITS[kit]["path"]
         config = json.loads((path / "config.json").read_text())
-        assert "stub" in config["pdk_name"].lower()
+        assert ("stub" in config["pdk_name"].lower()) == ("pdk_stubs" in path.parts)
         models = path / "models"
         assert models.exists() == (path / "modelLibSettings.json").exists()
         if models.exists():

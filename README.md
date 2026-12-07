@@ -75,7 +75,7 @@ No external layout tool is needed for the checks above.
 | Kit | Contents |
 | --- | --- |
 | IHP SG13G2 | Full device library, models, rule and extraction tables, capacitance data. The reference kit. |
-| SKY130 (stub) | Two transistors with symbols, layout cells and typical-corner models; under twenty rules. |
+| SKY130 | Being built out: full layer stack to metal 5 and 124 design rule checks from SkyWater's published rules; so far two transistors with symbols, layout cells and typical-corner models. |
 | GF180MCU (stub) | Two transistors with symbols, layout cells and typical-corner models; under twenty rules. |
 | Generic CMOS (`defaultPDK`) | Generic layers for trying the editors without a foundry kit. |
 

@@ -6,8 +6,8 @@
 """The process kits shipped with the application, and projects made from them.
 
 A kit is a folder with ``config.json`` and ``layoutLayers.py``. Kits are looked
-for beside the application: ``ihp_pdk``, every folder in ``pdk_stubs`` and
-``defaultPDK``. A kit's ``config.json`` may describe an example inverter:
+for beside the application: ``ihp_pdk``, any other ``*_pdk`` folder, every
+folder in ``pdk_stubs`` and ``defaultPDK``. A kit's ``config.json`` may describe an example inverter:
 
     "example": {"nmos": "<cell>", "pmos": "<cell>", "wn": "...", "wp": "...",
                 "l": "...", "supply": "<volts>"}
@@ -49,7 +49,7 @@ class Kit:
             return starter.IHP_STARTER_PROJECT_NAME
         if self.name == "defaultPDK":
             return starter.STARTER_PROJECT_NAME
-        return f"{self.name}_demo"
+        return f"{self.name.removesuffix('_pdk')}_demo"
 
     @property
     def hasExample(self) -> bool:
@@ -80,6 +80,7 @@ def availableKits(root: Path | None = None) -> list[Kit]:
     """Kits shipped beside the application, the full kits first."""
     root = Path(root) if root is not None else applicationRoot()
     folders = [root / starter.IHP_KIT_DIR]
+    folders += sorted(p for p in root.glob("*_pdk") if p.is_dir() and p not in folders)
     if (root / "pdk_stubs").is_dir():
         folders += sorted(p for p in (root / "pdk_stubs").iterdir() if p.is_dir())
     folders.append(root / "defaultPDK")

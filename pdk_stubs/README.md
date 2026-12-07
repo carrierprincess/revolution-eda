@@ -1,12 +1,11 @@
 # Stub kits
 
-Minimal kits for two other open processes. They exist to prove that RevoEDA does not
+A minimal kit for another open process (SKY130 started here and is now `sky130_pdk`). It exists to prove that RevoEDA does not
 depend on any one PDK: each has its own layer names, layer stack and netlist conventions,
 and the same checks and tests run on all of them.
 
 | Kit | Process | What differs from the bundled IHP kit |
 | --- | --- | --- |
-| `sky130_stub` | SkyWater 130 nm | separate tap layer, local interconnect between contact and metal 1, netlist sizes written as bare micrometers |
 | `gf180mcu_stub` | GlobalFoundries 180 nm | both implants drawn, pins on a label datatype, 3.3 V gate length |
 
 Each kit holds layout layers, process settings, a short design rule table, a transistor

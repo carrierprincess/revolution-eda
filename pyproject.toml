@@ -13,6 +13,7 @@ packages = [
     { include = "revoeda.py" },
     { include = "defaultPDK" },
     { include = "ihp_pdk" },
+    { include = "sky130_pdk" },
     { include = "pdk_stubs" },
     { include = ".env.example" }
 ]

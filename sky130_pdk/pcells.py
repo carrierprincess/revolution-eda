@@ -3,7 +3,7 @@
 # RevoEDA
 # Copyright (c) 2026 carrierprincess
 
-"""Parametric cells of the SKY130 (stub) kit: one single-finger transistor of each polarity."""
+"""Parametric cells of the SKY130 kit: one single-finger transistor of each polarity."""
 
 from PySide6.QtCore import QPoint
 from quantiphy import Quantity
@@ -18,6 +18,7 @@ _GRID = 5  # nanometers
 _CUT, _CUT_SPACE = 170, 170  # contact size and spacing
 _ENCLOSURE = 60  # diffusion around a contact
 _WIRE = 0  # wire around a contact
+_WIRE_END = 80  # wire past the last contact of a column (li.5)
 _TO_GATE = 60  # contact to gate
 _END_CAP = 130  # gate past the diffusion
 _WELL, _IMPLANT = 180, 125  # well and implant around the diffusion
@@ -71,7 +72,7 @@ class _mosfet(lshp.layoutPcell):
             for i in range(count):
                 y = first + i * (_CUT + _CUT_SPACE)
                 shapes.append(_rect(x, y, x + _CUT, y + _CUT, _layer(_CUT_LAYER)))
-            box = (x - _WIRE, first - _WIRE, x + _CUT + _WIRE, first + span + _WIRE)
+            box = (x - _WIRE, first - _WIRE_END, x + _CUT + _WIRE, first + span + _WIRE_END)
             shapes.append(_rect(*box, _layer(_WIRE_LAYER)))
             shapes.append(lshp.layoutPin(
                 QPoint(box[0], box[1]), QPoint(box[2], box[3]), name,
