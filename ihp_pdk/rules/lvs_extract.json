@@ -320,5 +320,44 @@
   "Metal5.pin": "metal5",
   "TopMetal1.pin": "topmetal1",
   "TopMetal2.pin": "topmetal2"
+ },
+ "parasitics": {
+  "tech": "pex/ihp_sg13g2.json",
+  "layers": {
+   "poly_c": {
+    "layer": "GatPoly",
+    "exclude": "activ"
+   },
+   "metal1": {
+    "layer": "Metal1"
+   },
+   "metal2": {
+    "layer": "Metal2"
+   },
+   "metal3": {
+    "layer": "Metal3"
+   },
+   "metal4": {
+    "layer": "Metal4"
+   },
+   "metal5": {
+    "layer": "Metal5"
+   },
+   "topmetal1": {
+    "layer": "TopMetal1"
+   },
+   "topmetal2": {
+    "layer": "TopMetal2"
+   }
+  },
+  "vias": {
+   "cont": "Cont",
+   "via1": "via1",
+   "via2": "via2",
+   "via3": "via3",
+   "via4": "via4",
+   "topvia1": "TopVia1",
+   "topvia2": "TopVia2"
+  }
  }
 }

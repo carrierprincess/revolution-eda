@@ -1348,6 +1348,13 @@ class SimMainWindow(QMainWindow):
         settingsTb.addWidget(self.tempUnitCombo)
 
         settingsTb.addSeparator()
+        self.postLayoutCheck = QCheckBox("Post-layout")
+        self.postLayoutCheck.setToolTip(
+            "Simulate cells that have an extracted view (Check ▸ Extract Parasitics in\n"
+            "the layout editor) with their extracted netlist instead of the schematic")
+        settingsTb.addWidget(self.postLayoutCheck)
+
+        settingsTb.addSeparator()
         self.statusLine = QLabel("RevoEDA SAE: Ready")
         self.statusLine.setStyleSheet("padding-left: 8px; font-weight: bold;")
         settingsTb.addWidget(self.statusLine)
@@ -1475,6 +1482,7 @@ class SimMainWindow(QMainWindow):
             self.benchState["temperature"] = 27.0
         self.benchState["tempUnit"] = self.tempUnitCombo.currentText()
         self.benchState["simulator"] = self.simCombo.currentText()
+        self.benchState["postLayout"] = self.postLayoutCheck.isChecked()
 
         varsOut: list[dict] = []
         for r in range(self.varsTable.rowCount()):
@@ -1530,6 +1538,7 @@ class SimMainWindow(QMainWindow):
         self.simCombo.setCurrentText(str(st.get("simulator", "Auto")))
         self.tempEdit.setText(str(st.get("temperature", 27.0)))
         self.tempUnitCombo.setCurrentText(str(st.get("tempUnit", "C")))
+        self.postLayoutCheck.setChecked(bool(st.get("postLayout", False)))
 
         # Analyses
         analyses = st.get("analyses", [])
@@ -1962,7 +1971,12 @@ class SimMainWindow(QMainWindow):
         netlisterCls = vacaskNetlist if flavor == "VACASK" else xyceNetlist
         netObj = netlisterCls(sch, rawPath, useCfg, False)
         netObj.writeNetlist()
-        return rawPath.read_text(encoding="utf-8", errors="replace")
+        text = rawPath.read_text(encoding="utf-8", errors="replace")
+        self.postLayoutCells = []
+        if self.postLayoutCheck.isChecked() and flavor != "VACASK":
+            libraries = list(getattr(self.appMainW, "libraryDict", {}).values())
+            text, self.postLayoutCells = withExtractedCells(text, libraries)
+        return text
 
     def _appendSpiceControlCards(self, body: str, flavor: str, tempC: float,
                                  paramOverrides: dict[str, float] | None = None) -> str:
@@ -2333,6 +2347,10 @@ class SimMainWindow(QMainWindow):
                     plotExprs.append(expr)
 
         status = f"Simulation complete: {ds.plotName} ({len(ds.runs)} run(s))"
+        if self.postLayoutCheck.isChecked():
+            used = getattr(self, "postLayoutCells", [])
+            status += (f", post-layout: {', '.join(used)}" if used
+                       else ", post-layout: no extracted cell found")
         try:
             if self.lastNetlistPath is not None and not deckHasSources(
                     self.lastNetlistPath.read_text(encoding="utf-8")):
@@ -2453,6 +2471,57 @@ def openCellView(viewItemT: ddef.viewItemTuple) -> SimMainWindow:
         return createCellView(viewItemT)
     win = SimMainWindow(viewItemTuple=viewItemT)
     return _registerOpenSimWindow(win)
+
+
+EXTRACTED_SUFFIX = ".pex.spice"
+
+
+def withExtractedCells(netlist: str, libraryDirs: list) -> tuple[str, list[str]]:
+    """Swap sub-circuits for their extracted netlists.
+
+    Every ``.SUBCKT <cell>`` in ``netlist`` whose cell folder (in any of
+    ``libraryDirs``) holds ``<cell>.pex.spice`` with the same pin names gets
+    that file's contents, under the netlist's own pin order. Returns the new
+    netlist and the names of the cells that were replaced.
+    """
+    lines = netlist.splitlines()
+    out: list[str] = []
+    used: list[str] = []
+    i = 0
+    while i < len(lines):
+        tokens = lines[i].split()
+        if tokens and tokens[0].lower() == ".subckt" and len(tokens) > 1:
+            name = tokens[1]
+            pins = [t for t in tokens[2:] if "=" not in t]
+            end = i + 1
+            while end < len(lines) and not lines[end].strip().lower().startswith(".ends"):
+                end += 1
+            extracted = None
+            for folder in libraryDirs:
+                candidate = Path(folder) / name / f"{name}{EXTRACTED_SUFFIX}"
+                if candidate.is_file():
+                    extracted = candidate
+                    break
+            if extracted is not None and end < len(lines):
+                body = [ln for ln in extracted.read_text(encoding="utf-8",
+                                                         errors="replace").splitlines()
+                        if ln.strip() and not ln.lstrip().startswith("*")]
+                head = body[0].split() if body else []
+                theirs = [t.lower() for t in head[2:] if "=" not in t]
+                if (len(head) > 1 and head[0].lower() == ".subckt"
+                        and head[1].lower() == name.lower()
+                        and sorted(theirs) == sorted(pin.lower() for pin in pins)):
+                    # keep this netlist's own pin order: instances were written against it
+                    out.append(f"* {name}: extracted from layout ({extracted.name})")
+                    out.append(lines[i])
+                    out.extend(ln for ln in body[1:] if not ln.strip().lower().startswith(".ends"))
+                    out.append(lines[end])
+                    used.append(name)
+                    i = end + 1
+                    continue
+        out.append(lines[i])
+        i += 1
+    return "\n".join(out) + "\n", used
 
 
 def simulatorModelSettings(flavor: str, projectDir: Path | None = None) -> dict:

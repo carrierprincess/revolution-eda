@@ -79,6 +79,8 @@ class Netlist:
     problems: list = field(default_factory=list)
     netBoxes: dict = field(default_factory=dict)  # net id -> representative box (nm)
     netShapes: dict = field(default_factory=dict)  # net id -> [polygon points] (nm)
+    netGeometry: dict = field(default_factory=dict)  # net id -> [(conductor, points)]
+    netCuts: dict = field(default_factory=dict)  # net id -> [(cut region, box)]
 
     def name(self, net: int) -> str:
         return self.netNames.get(net, f"net{net}")
@@ -166,15 +168,18 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
     for name in conductors:
         for i in range(len(regions[name])):
             union.find((name, i))
+    cuts: list = []
     for rule in table.get("connect", []):
         if len(rule) == 3:
             cut, a, b = rule
             onA = dict()
             for i, j in _overlapPairs(regions[cut], regions[a]):
                 onA.setdefault(i, []).append(j)
+            boxes = regions[cut].boxes() if regions[cut] else []
             for i, j in _overlapPairs(regions[cut], regions[b]):
                 for k in onA.get(i, []):
                     union.join((a, k), (b, j))
+                    cuts.append((cut, tuple(boxes[i]), (a, k)))
         else:
             a, b = rule
             for i, j in _overlapPairs(regions[a], regions[b]):
@@ -309,6 +314,13 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
             n = ids.get(union.find((name, i)))
             if n is not None:
                 netlist.netShapes.setdefault(n, []).append(poly.points)
+                netlist.netGeometry.setdefault(n, []).append((name, poly.points))
+    seen = set()
+    for cut, box, node in cuts:
+        n = ids.get(union.find(node))
+        if n is not None and (cut, box) not in seen:
+            seen.add((cut, box))
+            netlist.netCuts.setdefault(n, []).append((cut, box))
     return netlist
 
 

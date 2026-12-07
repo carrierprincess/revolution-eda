@@ -8,18 +8,6 @@
   "menu_items": [
     {
       "location": "menuBar",
-      "menu": "Check",
-      "action": "RCExtraction",
-      "text": "RC Extraction (PEX)...",
-      "module": "pexExtraction",
-      "callback": "pexExtractionClick",
-      "shortcut": "Ctrl+Shift+X",
-      "apply": [
-        "layoutEditor"
-      ]
-    },
-    {
-      "location": "menuBar",
       "menu": "Create/Guard Ring",
       "action": "SubstrateTapRing",
       "text": "Substrate Tap (p+)...",
