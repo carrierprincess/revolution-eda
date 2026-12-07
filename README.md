@@ -84,6 +84,7 @@ out, check it, extract it and simulate it in one window. It is written in Python
 | Parasitic extraction | Built in: wiring capacitance and resistance, written as a post-layout netlist. |
 | Simulation | ngspice from a testbench, before or after layout, per process corner. Waveform viewer included. |
 | GDS import and export | Working. Shapes on layers the kit lacks are skipped on import and listed. |
+| Standard cells | SKY130: **File > Add Standard Cells** fetches foundry cells by name, each with its layout, netlist and a symbol, ready to place, simulate and compare. |
 | Tiny Tapeout | SKY130 analog tiles: start from the tile template or import a published project from GitHub, then write the project folder. A [ring oscillator tile](https://github.com/carrierprincess/tt-revoeda-ring5) made this way passes Tiny Tapeout's precheck. |
 | Portable builds | Scripts exist for Linux and Windows. The current build is untested on Windows. |
 
@@ -94,7 +95,7 @@ The checks need no external layout tool.
 | Kit | Contents |
 | --- | --- |
 | IHP SG13G2 | The reference kit: full device library, models, rule and extraction tables. |
-| SKY130 | Nineteen devices in five corners, 290 design rule checks, extraction, and SkyWater's SRAM cell. Details and limits in [`sky130_pdk/README.md`](sky130_pdk/README.md). |
+| SKY130 | Nineteen devices in five corners, 291 design rule checks, extraction, and SkyWater's SRAM cell. Details and limits in [`sky130_pdk/README.md`](sky130_pdk/README.md). |
 | GF180MCU | A stub: two transistors and under twenty rules. |
 | Generic CMOS (`defaultPDK`) | Generic layers for trying the editors without a foundry kit. |
 

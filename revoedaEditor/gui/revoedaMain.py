@@ -62,6 +62,7 @@ import revoedaEditor.backend.bindkeys as bkeys
 import revoedaEditor.backend.kits as kits
 import revoedaEditor.backend.tinyTapeoutFetch as ttf
 import revoedaEditor.gui.tinyTapeoutImport as tti
+import revoedaEditor.gui.standardCellsDialog as scd
 import revoedaEditor.backend.dataDefinitions as ddef
 import revoedaEditor.backend.editFunctions as edf
 import revoedaEditor.backend.libraryMethods as libm
@@ -464,6 +465,10 @@ class MainWindow(QMainWindow):
             action = self.menuFile.addAction("Import Tiny Tapeout Project...")
             action.setToolTip("Fetch a published Tiny Tapeout project from GitHub into a new project")
             action.triggered.connect(self.importTinyTapeoutClick)
+        if scd.currentKit(self) is not None:
+            action = self.menuFile.addAction("Add Standard Cells...")
+            action.setToolTip("Fetch foundry standard cells into a library of this project")
+            action.triggered.connect(self.addStandardCellsClick)
         self.menuFile.addSeparator()
         self.menuFile.addAction(self.exitAction)
         self.menuTools.addAction(self.libraryBrowserAction)
@@ -699,6 +704,12 @@ class MainWindow(QMainWindow):
         dialog = newProjectDialog(self, kits.availableKits(), Path.home() / "revoeda_projects")
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.project is not None:
             self.projectManager.switch_project(dialog.project)
+
+    def addStandardCellsClick(self):
+        """File → Add Standard Cells: foundry cells into this project's cell library."""
+        kit = scd.currentKit(self)
+        if kit is not None:
+            scd.addCellsDialog(self, kit.standardCells).exec()
 
     def importTinyTapeoutClick(self):
         """File → Import Tiny Tapeout Project: fetch it, then restart into the new project,

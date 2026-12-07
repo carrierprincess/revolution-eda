@@ -85,6 +85,33 @@ def schematicEditorFor(editor):
     return None
 
 
+def cellNetlistText(editor) -> str | None:
+    """The netlist file of the cell's spice view, when it has one."""
+    import json
+
+    import revoedaEditor.backend.libraryMethods as libm
+
+    libItem = libm.getLibItem(editor.appMainW.libraryBrowser.designView.libraryModel,
+                              editor.libName)
+    cellItem = libm.getCellItem(libItem, editor.cellName) if libItem is not None else None
+    if cellItem is None:
+        return None
+    folder = Path(cellItem.cellPath)
+    for view in sorted(folder.glob("*.json")):
+        try:
+            items = json.loads(view.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not (isinstance(items, list) and items and isinstance(items[0], dict)
+                and "spice" in (items[0].get("cellView"), items[0].get("viewType"))):
+            continue
+        name = next((item["filePath"] for item in items[1:]
+                     if isinstance(item, dict) and item.get("filePath")), None)
+        if name and (folder / name).is_file():
+            return (folder / name).read_text(encoding="utf-8", errors="replace")
+    return None
+
+
 def schematicNetlistText(schematicEditor) -> str:
     from revoedaEditor.netlisting.xyceNetlist import xyceNetlist
     path = Path(tempfile.mkdtemp(prefix="revoeda_lvs_")) / f"{schematicEditor.cellName}.cir"
@@ -102,12 +129,17 @@ def compareEditor(editor) -> tuple[lvs.Comparison, float]:
     layout = lvs.extract(table, ldrc.sceneShapes(editor.centralW.scene),
                          scenePins(editor.centralW.scene))
     schematic = schematicEditorFor(editor)
-    if schematic is None:
+    if schematic is not None:
+        text = schematicNetlistText(schematic)
+    else:
+        text = cellNetlistText(editor)  # a cell that came with its netlist and no schematic
+    if text is None:
         raise FileNotFoundError(
-            f"Cell {editor.cellName} has no schematic view to compare with.")
-    netlist = lvs.parseNetlist(schematicNetlistText(schematic),
+            f"Cell {editor.cellName} has no schematic or netlist view to compare with.")
+    netlist = lvs.parseNetlist(text,
                                lvs.tableModels(table),
-                               float(table.get("netlist_scale", 1.0)))
+                               float(table.get("netlist_scale", 1.0)),
+                               top=None if schematic is not None else editor.cellName)
     return lvs.compare(layout, netlist), time.perf_counter() - started
 
 

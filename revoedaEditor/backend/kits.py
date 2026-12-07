@@ -41,6 +41,7 @@ class Kit:
     technology: str = ""
     libraries: dict = field(default_factory=dict)  # device library name -> folder
     example: dict = field(default_factory=dict)
+    standardCells: dict = field(default_factory=dict)  # see backend/standardCells.py
     hasModels: bool = False
 
     @property
@@ -73,6 +74,7 @@ def readKit(path: Path) -> Kit | None:
     return Kit(name=path.name, title=str(config.get("pdk_name") or path.name), path=path.resolve(),
                technology=str(config.get("technology", "")), libraries=libraries,
                example=dict(config.get("example") or {}),
+               standardCells=dict(config.get("standardCells") or {}),
                hasModels=(path / "modelLibSettings.json").is_file())
 
 

@@ -370,7 +370,8 @@ def spiceNumber(text: str) -> float:
     return value * _SUFFIX.get(suffix[:1], 1.0) if suffix else value
 
 
-def parseNetlist(text: str, models, scale: float = 1.0) -> Netlist:
+def parseNetlist(text: str, models, scale: float = 1.0,
+                 top: str | None = None) -> Netlist:
     """Read a SPICE netlist of device instances, expanding sub-circuits.
 
     ``models`` maps the device models that can be compared to their kind
@@ -378,7 +379,10 @@ def parseNetlist(text: str, models, scale: float = 1.0) -> Netlist:
     for anything else are listed in ``problems``. ``scale`` multiplies every
     width and length, for kits whose netlists give sizes as bare numbers in
     some unit other than meters (an extraction table's ``netlist_scale``).
+    ``top`` names the sub-circuit to read when the text is only definitions,
+    as a cell's own netlist file is.
     """
+    topName = top
     if not isinstance(models, dict):
         models = {name: "mos" for name in models}
     netlist = Netlist()
@@ -464,6 +468,8 @@ def parseNetlist(text: str, models, scale: float = 1.0) -> Netlist:
                 name, ref, tuple(net(n) for n in nodes), ROLES[kind],
                 width * multiple * 1e6, length * 1e6, None, int(round(multiple)) or 1))
 
+    if not top and topName and topName.lower() in subckts:
+        top = subckts[topName.lower()][2]
     expand(top, {}, "", 0)
     return netlist
 
