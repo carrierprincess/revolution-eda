@@ -1,0 +1,21 @@
+[
+{"viewType": "layout", "schemaVersion": "1.0"},
+{"snapGrid": [0.005, 0.005]},
+{"type": "Inst", "lib": "ihp_demo", "cell": "inv", "view": "layout", "nam": "I1", "ic": 1, "loc": [0, 0], "top": [0, 0], "ang": 0, "fl": [1, 1]},
+{"type": "Inst", "lib": "ihp_demo", "cell": "inv", "view": "layout", "nam": "I2", "ic": 2, "loc": [2500, 0], "top": [0, 0], "ang": 0, "fl": [1, 1]},
+{"type": "Inst", "lib": "ihp_demo", "cell": "inv", "view": "layout", "nam": "I3", "ic": 3, "loc": [5000, 0], "top": [0, 0], "ang": 0, "fl": [1, 1]},
+{"type": "Inst", "lib": "ihp_demo", "cell": "inv", "view": "layout", "nam": "I4", "ic": 4, "loc": [7500, 0], "top": [0, 0], "ang": 0, "fl": [1, 1]},
+{"type": "Inst", "lib": "ihp_demo", "cell": "inv", "view": "layout", "nam": "I5", "ic": 5, "loc": [10000, 0], "top": [0, 0], "ang": 0, "fl": [1, 1]},
+{"type": "Rect", "tl": [1400, -1090], "br": [1900, -910], "ln": 11},
+{"type": "Rect", "tl": [3900, -1090], "br": [4400, -910], "ln": 11},
+{"type": "Rect", "tl": [6400, -1090], "br": [6900, -910], "ln": 11},
+{"type": "Rect", "tl": [8900, -1090], "br": [9400, -910], "ln": 11},
+{"type": "Rect", "tl": [-760, -1160], "br": [-340, -840], "ln": 11},
+{"type": "Rect", "tl": [-645, -1095], "br": [-455, -905], "ln": 12},
+{"type": "Rect", "tl": [11140, -1160], "br": [11560, -840], "ln": 11},
+{"type": "Rect", "tl": [11255, -1095], "br": [11445, -905], "ln": 12},
+{"type": "Rect", "tl": [-760, -1150], "br": [11560, -850], "ln": 13},
+{"type": "Pin", "tl": [11200, -1090], "br": [11500, -910], "pn": "OUT", "pd": "Output", "pt": "Signal", "ln": 165},
+{"type": "Pin", "tl": [-700, -7400], "br": [-200, -6900], "pn": "VDD", "pd": "Inout", "pt": "Power", "ln": 165},
+{"type": "Pin", "tl": [-700, 2600], "br": [-200, 3100], "pn": "VSS", "pd": "Inout", "pt": "Ground", "ln": 165}
+]

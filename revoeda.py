@@ -257,6 +257,7 @@ from revoedaEditor.backend.pluginsLoader import (
 )
 from revoedaEditor.backend.starterProject import (
     starterProjectName,
+    addNewStarterCells,
     ensureStarterProject,
 )
 
@@ -351,6 +352,7 @@ class revoedaApp(QApplication):
             self._projectDir = projectDir.resolve()
             if not self._projectDir.exists():
                 self._projectDir = self._confirmOrPickProjectDir(self._projectDir)
+            addNewStarterCells(self._projectDir)
         else:
             self._projectDir = self._resolveDefaultProjectDir()
             ensureStarterProject(self._projectDir, self.basePath)

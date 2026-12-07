@@ -729,6 +729,26 @@ def _write_ihp_starter(project_dir: Path, kit: Path, lib_json: Path,
     return project_dir
 
 
+def addNewStarterCells(project_dir: Path) -> list[str]:
+    """Copy example cells added since the IHP starter project was written.
+
+    Only whole cells that are missing are added; a cell that is already in the
+    project is never touched, whatever it holds.
+    """
+    demo_dir = project_dir / "libraries" / "ihp_demo"
+    if project_dir.name != IHP_STARTER_PROJECT_NAME or not demo_dir.is_dir():
+        return []
+    added = []
+    for cell in sorted((_IHP_STARTER_FILES / "ihp_demo").iterdir()):
+        if cell.is_dir() and not (demo_dir / cell.name).exists():
+            shutil.copytree(cell, demo_dir / cell.name)
+            added.append(cell.name)
+    if added:
+        logging.getLogger("revoeda").info(
+            f"Added new example cells to {project_dir.name}: {', '.join(added)}")
+    return added
+
+
 def ensureStarterProject(project_dir: Path, base_path: Path | None = None) -> Path:
     """Populate ``project_dir`` with the CMOS Inverter starter project if empty/uninitialized.
 
@@ -742,6 +762,7 @@ def ensureStarterProject(project_dir: Path, base_path: Path | None = None) -> Pa
     lib_json = project_dir / "library.json"
     conf_json = project_dir / "revoeda.conf"
     if lib_json.exists() or conf_json.exists():
+        addNewStarterCells(project_dir)
         return project_dir
 
     # 1. Primitive library: analogLib

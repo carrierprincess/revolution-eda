@@ -88,13 +88,16 @@ sign-off data.
     poetry run revoeda
 
 Then **File > Open Example** and pick a kit: each opens a finished inverter with schematic,
-layout and testbench. **File > New Project** starts an empty project on any kit. Simulation
+layout and testbench. The IHP example also holds `ring5`, a five-stage ring oscillator built
+from five placed copies of that inverter. **File > New Project** starts an empty project on any kit. Simulation
 needs `ngspice` on the path.
 
 ## Known gaps
 
-- Checks have been run on small cells only; rule tables are far smaller than a foundry deck.
-- Layout versus schematic does not handle hierarchy in the layout, bipolar transistors or diodes.
+- Checks have been run on small cells only (ten transistors at most); rule tables are far
+  smaller than a foundry deck.
+- Layout versus schematic compares placed cells flat, and does not handle bipolar transistors
+  or diodes.
 - Extraction treats diffusion as ideal and places coupling capacitance between whole nets.
 - No Monte Carlo or corner management beyond what the model files provide.
 
