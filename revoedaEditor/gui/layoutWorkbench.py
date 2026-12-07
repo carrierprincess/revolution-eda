@@ -525,7 +525,7 @@ class layoutWorkbench(QObject):
         else:
             self._halos, self._violations = [], []
         if self._violations:
-            self._message("Rule: " + self._violations[0].text() + " µm"
+            self._message("Rule: " + self._violations[0].text()
                           + (f"  (+{len(self._violations) - 1} more)"
                              if len(self._violations) > 1 else ""))
         if had or self._halos or self._violations:
@@ -546,7 +546,7 @@ class layoutWorkbench(QObject):
         if not violations:
             return False
         self._violations = violations
-        self._message("Blocked: " + violations[0].text() + " µm")
+        self._message("Blocked: " + violations[0].text())
         self.view.viewport().update()
         return True
 
@@ -584,7 +584,7 @@ class layoutWorkbench(QObject):
             _halos, violations = lrc.check(scene, held[:80])
             if violations:
                 scene.undoStack.undo()
-                self._message("Move undone: " + violations[0].text() + " µm")
+                self._message("Move undone: " + violations[0].text())
         if self._halos or self._violations:
             self._halos, self._violations = [], []
             self.view.viewport().update()

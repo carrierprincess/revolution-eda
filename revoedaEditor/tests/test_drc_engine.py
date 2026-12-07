@@ -190,3 +190,8 @@ def test_bent_gate_is_reported():
     assert "Gat.f" not in _rules(straight)
     bent = dict(straight, **{"GatPoly.drawing": [rect(400, -200, 530, 800), rect(400, 200, 800, 330)]})
     assert "Gat.f" in _rules(bent)
+
+
+def test_whole_cell_rules_are_marked_as_not_for_live_feedback():
+    whole_cell = {check["rule"] for check in _table()["checks"] if not check.get("live", True)}
+    assert whole_cell == {"LU.a", "LU.b"}

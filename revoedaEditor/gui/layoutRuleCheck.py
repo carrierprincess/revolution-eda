@@ -3,14 +3,18 @@
 # RevoEDA
 # Copyright (c) 2026 carrierprincess
 
-"""Live width and spacing feedback for the layout canvas.
+"""Live rule feedback for the layout canvas.
 
-While a shape is being drawn or dragged, the shapes around it on the same
-layer are measured against the minimum width and spacing the PDK declares for
-its path layers (``process.processPaths``). The result is drawn on the canvas
-by the workbench controls; nothing here changes the design. This is an aid
-for drawing, not a sign-off check: it sees rectangles and paths by their
-bounding boxes and knows only the two rules named above.
+While a shape is being drawn or dragged, it is checked together with the
+geometry around it. When the PDK ships a design rule table, the check is the
+same engine and the same rules as Check > Design Rule Check, limited to the
+neighborhood of the shapes in hand; rules that need the whole cell (such as
+the distance to a well tie) are left to the full check. Without a table, the
+shapes are measured by their bounding boxes against the minimum width and
+spacing the PDK declares for its path layers (``process.processPaths``).
+
+The result is drawn on the canvas by the workbench controls; nothing here
+changes the design.
 """
 
 from __future__ import annotations
@@ -57,14 +61,19 @@ def cycleMode() -> int:
 
 @dataclass
 class Violation:
-    rule: str  # "width" or "spacing"
+    rule: str  # "width", "spacing", or a rule name from the PDK's table
     layer: str
     region: QRectF  # scene coordinates
-    value: float  # layout units
-    limit: float  # layout units
+    value: float | None  # micrometers (or square micrometers)
+    limit: float | None
+    description: str = ""  # set for rules from the PDK's table
 
     def text(self) -> str:
-        return f"{self.layer} {self.rule} {self.value:.3f} < {self.limit:.3f}"
+        if self.description:
+            if self.value is None or self.limit is None:
+                return f"{self.rule} {self.description}"
+            return f"{self.rule} {self.description}: {self.value:.3f} < {self.limit:g}"
+        return f"{self.layer} {self.rule} {self.value:.3f} < {self.limit:.3f} µm"
 
 
 @dataclass
@@ -134,7 +143,119 @@ def _gapRegion(a: QRectF, b: QRectF) -> QRectF:
     return QRectF(x1, y1, x2 - x1, y2 - y1).normalized()
 
 
+# Reach of the neighborhood check around the shapes in hand, and how close a
+# violation must be to them to be reported, in nanometers.
+_REACH_NM = 2500.0
+_NEAR_NM = 60.0
+_MIN_MARK_NM = 40.0
+_tableCache: dict = {}
+_staticCache: dict = {}
+
+
+def _liveTable():
+    """The PDK's rule table without the checks that need the whole cell."""
+    import revoedaEditor.common.drcEngine as drc
+    import revoedaEditor.gui.layoutDrc as ldrc
+    path = ldrc.ruleTablePath()
+    if path is None:
+        return None
+    stamp = (str(path), path.stat().st_mtime)
+    if _tableCache.get("stamp") != stamp:
+        table = drc.loadRuleTable(path)
+        table["checks"] = [c for c in table["checks"] if c.get("live", True)]
+        _tableCache.update(stamp=stamp, table=table)
+    return _tableCache["table"]
+
+
+def _flatten(scene, items) -> dict:
+    """Polygons of some top-level items in nanometers, keyed by ``"Layer.purpose"``."""
+    import tempfile
+    from pathlib import Path
+
+    import revoedaEditor.common.drcEngine as drc
+    import revoedaEditor.fileio.exportGDS as gdse
+    import revoedaEditor.gui.layoutDrc as ldrc
+    items = [item for item in items if isinstance(item, tuple(scene.LAYOUT_SHAPES))]
+    if not items:
+        return {}
+    exporter = gdse.gdsExporter(scene.cellName, items,
+                                Path(tempfile.gettempdir()) / f"{scene.cellName}.gds")
+    scale = ldrc._unitsPerNm()
+    exporter.unit = exporter.precision = 1e-9 / scale
+    lib = exporter._buildLibrary()
+    return drc.shapesFromLibrary(lib, ldrc._layerNames(), exporter._topCell.name)
+
+
+def _boxes(shapes: dict) -> dict:
+    return {key: [(poly, poly.bounding_box()) for poly in polys]
+            for key, polys in shapes.items()}
+
+
+def _checkWithTable(scene, activeTops, table) -> list[Violation]:
+    """Run the table on the shapes in hand and what lies around them."""
+    import revoedaEditor.common.drcEngine as drc
+    import revoedaEditor.gui.layoutDrc as ldrc
+    held = _flatten(scene, activeTops)
+    if not held:
+        return []
+    key = (id(scene), scene.undoStack.index(), frozenset(id(top) for top in activeTops))
+    if _staticCache.get("key") != key:
+        rest = [item for item in scene.items()
+                if item.parentItem() is None and item not in activeTops]
+        _staticCache.clear()
+        _staticCache.update(key=key, boxes=_boxes(_flatten(scene, rest)))
+    corners = [poly.bounding_box() for polys in held.values() for poly in polys]
+    x0 = min(c[0][0] for c in corners)
+    y0 = min(c[0][1] for c in corners)
+    x1 = max(c[1][0] for c in corners)
+    y1 = max(c[1][1] for c in corners)
+    shapes = {name: list(polys) for name, polys in held.items()}
+    for name, entries in _staticCache["boxes"].items():
+        near = [poly for poly, ((bx0, by0), (bx1, by1)) in entries
+                if bx0 <= x1 + _REACH_NM and bx1 >= x0 - _REACH_NM
+                and by0 <= y1 + _REACH_NM and by1 >= y0 - _REACH_NM]
+        if near:
+            shapes.setdefault(name, []).extend(near)
+    found, _checked = drc.runTable(table, shapes)
+    scale = ldrc._unitsPerNm()
+    out = []
+    heldBoxes = [(c[0][0] - _NEAR_NM, c[0][1] - _NEAR_NM, c[1][0] + _NEAR_NM, c[1][1] + _NEAR_NM)
+                 for c in corners]
+    for violation in found:
+        vx0, vy0, vx1, vy1 = violation.box
+        if not any(vx0 <= hx1 and vx1 >= hx0 and vy0 <= hy1 and vy1 >= hy0
+                   for hx0, hy0, hx1, hy1 in heldBoxes):
+            continue
+        if vx1 - vx0 < _MIN_MARK_NM:
+            vx0, vx1 = vx0 - _MIN_MARK_NM / 2, vx1 + _MIN_MARK_NM / 2
+        if vy1 - vy0 < _MIN_MARK_NM:
+            vy0, vy1 = vy0 - _MIN_MARK_NM / 2, vy1 + _MIN_MARK_NM / 2
+        out.append(Violation(violation.rule, "", QRectF(vx0 * scale, vy0 * scale,
+                                                        (vx1 - vx0) * scale, (vy1 - vy0) * scale),
+                             violation.value, violation.limit, violation.text))
+    return out
+
+
 def check(scene, activeItems) -> tuple[list[Halo], list[Violation]]:
+    """Check the shapes in hand against the geometry around them."""
+    halos, violations = _checkByBoxes(scene, activeItems)
+    try:
+        table = _liveTable()
+    except Exception:  # noqa: BLE001 - a broken table must not stop drawing
+        table = None
+    if table is None:
+        return halos, violations
+    activeTops = {_topItem(item) for item in activeItems if item is not None}
+    try:
+        return halos, _checkWithTable(scene, activeTops, table)
+    except Exception as error:  # noqa: BLE001
+        logger = getattr(scene, "logger", None)
+        if logger is not None:
+            logger.warning(f"Live rule check failed: {error}")
+        return halos, violations
+
+
+def _checkByBoxes(scene, activeItems) -> tuple[list[Halo], list[Violation]]:
     """Measure the shapes in hand against their same-layer neighbors."""
     rules = layerRules()
     if not rules:

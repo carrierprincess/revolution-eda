@@ -861,13 +861,15 @@
    "rule": "LU.a",
    "kind": "empty",
    "text": "Max. space from any portion of P+Activ inside NWell to an nSD-NWell tie (20 um)",
-   "layer": "far_from_ntap"
+   "layer": "far_from_ntap",
+   "live": false
   },
   {
    "rule": "LU.b",
    "kind": "empty",
    "text": "Max. space from any portion of N+Activ inside PWell to an pSD-PWell tie (20 um)",
-   "layer": "far_from_ptap"
+   "layer": "far_from_ptap",
+   "live": false
   },
   {
    "rule": "Pin.a",

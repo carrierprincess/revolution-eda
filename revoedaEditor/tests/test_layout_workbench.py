@@ -51,4 +51,4 @@ def test_stack_levels_put_layers_in_process_order():
 
 def test_violation_text_names_layer_rule_and_limit():
     violation = lrc.Violation("spacing", "m1", QRectF(), 0.05, 0.1)
-    assert violation.text() == "m1 spacing 0.050 < 0.100"
+    assert violation.text() == "m1 spacing 0.050 < 0.100 µm"
