@@ -78,6 +78,7 @@ import revoedaEditor.backend.itemIcons as itemIcons
 import revoedaEditor.gui.flatFrameStyle as ffs
 import revoedaEditor.gui.helpBrowser as hlp
 import revoedaEditor.gui.iconTheme as icth
+import revoedaEditor.gui.layoutWorkbench as lwb
 import revoedaEditor.gui.libraryBrowser as libw
 import revoedaEditor.gui.pythonConsole as pcon
 import revoedaEditor.gui.revinit as revinit
@@ -403,6 +404,20 @@ class MainWindow(QMainWindow):
             "Repository: https://github.com/carrierprincess/revolution-eda"
         )
 
+    def _setLayoutWorkbench(self, enabled: bool) -> None:
+        """Switch the workbench layout controls for every open layout editor."""
+        self._setInterfaceOption("layoutWorkbench", enabled)
+        lwb.setEnabled(enabled and not self._classicInterfaceForced())
+        for widget in list(self.openViews.values()):
+            if hasattr(widget, "_workbenchSavedKeys") or type(widget).__name__ == "layoutEditor":
+                lwb.applyKeymap(widget, lwb.enabled())
+                try:
+                    if not lwb.enabled():
+                        widget.centralW.view.workbench.release()
+                    widget.centralW.view.viewport().update()
+                except (AttributeError, RuntimeError):
+                    pass
+
     def _consoleInfoEnabled(self) -> bool:
         """Whether info-level messages are shown in the console (off by default)."""
         value = edf.appSettings().value("console/showInfo", False)
@@ -477,6 +492,7 @@ class MainWindow(QMainWindow):
         self.menuInterface.addAction(self.layersDockAction)
         self.menuInterface.addAction(self.flatFramesAction)
         self.menuInterface.addAction(self.smoothCanvasAction)
+        self.menuInterface.addAction(self.layoutWorkbenchAction)
         self.menuInterface.addAction(self.vectorIconsAction)
         self.menuInterface.addAction(self.adaptIconsAction)
         self.menuInterface.addSeparator()
@@ -564,6 +580,11 @@ class MainWindow(QMainWindow):
         self.smoothCanvasAction.setToolTip(
             "Anti-alias schematic and layout drawing. Applies to editors "
             "opened after the change.")
+        self.layoutWorkbenchAction = QAction("Workbench Layout Controls", self)
+        self.layoutWorkbenchAction.setCheckable(True)
+        self.layoutWorkbenchAction.setToolTip(
+            "Zoom about the cursor, middle-drag panning, world view, "
+            "magnifier, layer hopping and the workbench layout keys")
         self.layoutFillGroup = QActionGroup(self)
         self.layoutFillGroup.setExclusive(True)
         for style, label in self.LAYOUT_FILLS:
@@ -635,6 +656,7 @@ class MainWindow(QMainWindow):
         self.flatFramesAction.toggled.connect(self._setFlatFrames)
         self.smoothCanvasAction.toggled.connect(
             lambda checked: self._setInterfaceOption("smoothCanvas", checked))
+        self.layoutWorkbenchAction.toggled.connect(self._setLayoutWorkbench)
         self.layoutFillGroup.triggered.connect(
             lambda action: self._setLayoutFill(action.data()))
         self.quickRunSimAction.triggered.connect(self._launchQuickSim)
@@ -743,18 +765,66 @@ class MainWindow(QMainWindow):
 
     def _launchQuickSim(self) -> None:
         from revoedaEditor.features import sim as revsim
+        def isSchematic(w) -> bool:
+            return getattr(getattr(w, "viewItem", None), "viewType", "") == "schematic"
+
         activeSub = self.centralW.mdiArea.activeSubWindow()
         target = activeSub.widget() if activeSub is not None else None
-        if target is None or not hasattr(target, "libName"):
-            for w in self.openViews.values():
-                if getattr(getattr(w, "viewItem", None), "viewType", "") == "schematic":
-                    target = w
-                    break
-        if target is not None and getattr(getattr(target, "viewItem", None), "viewType", "") == "schematic":
-            revsim.startRevoedasim(target)
-        else:
+        if isinstance(target, revsim.SimMainWindow):
+            target.netlistAndRun()  # Run Sim on a bench runs that bench
+            return
+        if not isSchematic(target):
+            # from a layout (or any other window) simulate that cell's
+            # schematic when it is open, otherwise the first open schematic
+            schematics = [w for w in self.openViews.values() if isSchematic(w)]
+            sameCell = [
+                w for w in schematics
+                if (getattr(w, "libName", None), getattr(w, "cellName", None))
+                == (getattr(target, "libName", ""), getattr(target, "cellName", ""))
+            ]
+            target = (sameCell or schematics or [None])[0]
+        if target is None:
             win = revsim.SimMainWindow()
             self.registerWorkspaceWindow(win)
+            return
+        def openBench(libName: str, cellName: str):
+            # one bench per cell: a second press reruns it, not a new window
+            for candidate in list(getattr(self, "_simWindows", [])):
+                try:
+                    design = candidate.benchState.get("design", {})
+                    if (candidate.isVisible() and design.get("lib") == libName
+                            and design.get("cell") == cellName):
+                        return candidate
+                except RuntimeError:  # the window was closed and deleted
+                    self._simWindows.remove(candidate)
+            return None
+
+        libName, cellName = target.libName, target.cellName
+        win = openBench(libName, cellName)
+        if win is None:
+            # A cell with no source of its own cannot show anything: run the
+            # testbench that instantiates it when the library has one.
+            probe = revsim.SimMainWindow(schematicWindow=target)
+            try:
+                hasSources = revsim.deckHasSources(probe.buildCompleteNetlistText())
+            except Exception:
+                hasSources = True  # cannot tell; run the cell as asked
+            probe.deleteLater()
+            if not hasSources:
+                benches = revsim.testbenchCellsFor(self.libraryDict, libName, cellName)
+                if benches:
+                    tbLib, tbCell = benches[0]
+                    win = openBench(tbLib, tbCell) or revsim.startRevoedasimForCell(
+                        self.libraryDict, tbLib, tbCell)
+                    if win is not None:
+                        self.logger.info(
+                            f"{libName}/{cellName} has no sources; running its "
+                            f"testbench {tbLib}/{tbCell}")
+        if win is None:
+            win = revsim.startRevoedasim(target)
+        else:
+            self.registerWorkspaceWindow(win)
+        QTimer.singleShot(0, win.netlistAndRun)
 
     def _launchQuickPlot(self) -> None:
         from revoedaEditor.features import plot as revplot
@@ -912,6 +982,7 @@ class MainWindow(QMainWindow):
         "vectorIcons": True,
         "flatWindowFrames": True,
         "smoothCanvas": True,
+        "layoutWorkbench": True,
     }
 
     @staticmethod
@@ -955,6 +1026,8 @@ class MainWindow(QMainWindow):
                 self._interfaceOption("vectorIcons"))
             self.smoothCanvasAction.setChecked(
                 self._interfaceOption("smoothCanvas"))
+            self.layoutWorkbenchAction.setChecked(
+                self._interfaceOption("layoutWorkbench"))
             self.flatFramesAction.setChecked(
                 self._interfaceOption("flatWindowFrames"))
             self._setLayoutFill(self._storedLayoutFill(), store=False)

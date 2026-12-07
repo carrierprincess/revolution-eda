@@ -38,6 +38,7 @@ import revoedaEditor.gui.editorViews as edv
 import revoedaEditor.gui.editorWindow as edw
 import revoedaEditor.gui.fileDialogues as fd
 import revoedaEditor.gui.layoutDialogues as ldlg
+import revoedaEditor.gui.layoutWorkbench as lwb
 import revoedaEditor.gui.lsw as lsw
 import revoedaEditor.common.layoutShapes as lshp
 from revoedaEditor.backend.pdkLoader import lazyPDKModule
@@ -70,6 +71,8 @@ class layoutEditor(edw.editorWindow):
         self._drcPolygons = []
         # lvs error rectangles
         self._lvsRectangles = []
+        # after the configured bindkeys, which the base class has applied
+        lwb.applyKeymap(self, lwb.enabled())
 
     def init_UI(self):
         self.resize(1600, 800)

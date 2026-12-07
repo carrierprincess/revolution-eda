@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 import revoedaEditor.backend.editFunctions as edf
+import revoedaEditor.gui.layoutWorkbench as lwb
 import revoedaEditor.common.net as net
 import revoedaEditor.backend.undoStack as us
 from revoedaEditor.backend.pdkLoader import lazyPDKModule
@@ -690,8 +691,40 @@ class layoutView(editorView):
         self.viewScene: layoutScene = scene
         self.parent = parent
         # OpenGL viewport is already configured by editorView.__init__
+        self.workbench = lwb.layoutWorkbench(self)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        if lwb.enabled() and self.workbench.wheel(event):
+            return
+        super().wheelEvent(event)
+
+    def mousePressEvent(self, event):
+        if lwb.enabled() and self.workbench.mousePress(event):
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if lwb.enabled() and self.workbench.mouseMove(event):
+            return
+        super().mouseMoveEvent(event)
+        if lwb.enabled():
+            self.workbench.afterMove(event)
+
+    def mouseReleaseEvent(self, event):
+        if lwb.enabled() and self.workbench.mouseRelease(event):
+            return
+        super().mouseReleaseEvent(event)
+        if lwb.enabled():
+            self.workbench.afterRelease(event)
+
+    def drawForeground(self, painter, rect):
+        super().drawForeground(painter, rect)
+        if lwb.enabled():
+            self.workbench.drawForeground(painter)
 
     def keyPressEvent(self, event: QKeyEvent):
+        if lwb.enabled() and self.workbench.keyPress(event):
+            return
         modifiers = event.modifiers()
         if event.key() == Qt.Key.Key_Escape:
             if self.viewScene.editModes.drawPath:
