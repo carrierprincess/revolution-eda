@@ -32,6 +32,20 @@ _EPS = 1e-9
 # regions
 # --------------------------------------------------------------------------
 
+def _whole(polys: list) -> list:
+    """Polygons with every touching pair joined.
+
+    One union pass can hand back pieces that still share an edge, and a piece
+    left apart looks like a small island to an area rule and like a neighbor to
+    a spacing rule. Union again until the count stops falling."""
+    while len(polys) > 1:
+        again = gdstk.boolean(polys, [], "or", precision=_PRECISION)
+        if len(again) >= len(polys):
+            break
+        polys = again
+    return polys
+
+
 class Region:
     """Merged polygons of one layer, coordinates in nanometers."""
 
@@ -40,7 +54,7 @@ class Region:
     def __init__(self, polys=None, merged: bool = False):
         polys = list(polys or [])
         if polys and not merged:
-            polys = gdstk.boolean(polys, [], "or", precision=_PRECISION)
+            polys = _whole(gdstk.boolean(polys, [], "or", precision=_PRECISION))
         self.polys = _clean(polys)
         self._edges = None
         self._boxes = None
@@ -57,8 +71,8 @@ class Region:
             return Region(other.polys if op in ("or", "xor") else [], merged=True)
         if not other.polys:
             return Region(self.polys if op != "and" else [], merged=True)
-        return Region(gdstk.boolean(self.polys, other.polys, op, precision=_PRECISION),
-                      merged=True)
+        return Region(_whole(gdstk.boolean(self.polys, other.polys, op,
+                                           precision=_PRECISION)), merged=True)
 
     def __and__(self, other): return self._bool(other, "and")
     def __or__(self, other): return self._bool(other, "or")
@@ -68,8 +82,8 @@ class Region:
         """Grown (or, with a negative amount, shrunk) by ``amount`` nanometers."""
         if not self.polys or amount == 0:
             return Region(self.polys, merged=True)
-        return Region(gdstk.offset(self.polys, amount, join=join, tolerance=4,
-                                   precision=_PRECISION, use_union=True), merged=True)
+        return Region(_whole(gdstk.offset(self.polys, amount, join=join, tolerance=4,
+                                          precision=_PRECISION, use_union=True)), merged=True)
 
     # per-polygon selection ---------------------------------------------------
     def boxes(self) -> np.ndarray:

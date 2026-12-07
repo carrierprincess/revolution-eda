@@ -117,7 +117,7 @@ Simulation needs `ngspice` on the path.
 - **Scale.** Checks have run only on small cells: ten transistors and a 4 x 4 SRAM array.
 - **Outside comparison.** One ring oscillator tile passes both RevoEDA's rules and Tiny
   Tapeout's precheck. No layout with known errors has been run through both.
-- **SKY130 rules.** 213 of the 601 published periphery rules are covered. Rules for devices the
+- **SKY130 rules.** 215 of the 601 published periphery rules are covered. Rules for devices the
   kit lacks, and for the inside of a memory core, are not. Density is checked; fill is not
   generated.
 - **Tiny Tapeout.** SKY130 analog tiles only. No tile has entered a shuttle or been fabricated,

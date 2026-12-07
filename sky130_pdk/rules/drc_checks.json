@@ -1453,10 +1453,22 @@
   {
    "rule": "licon.11",
    "kind": "separation",
-   "text": "Min. space of licon on diff or tap to gate",
+   "text": "Min. space of licon on diff or tap to gate outside standard cells",
    "value": 0.055,
    "layer": "licon_difftap",
-   "to": "gate",
+   "to": "gate_not_sc",
+   "periphery": true
+  },
+  {
+   "rule": "licon.11a",
+   "kind": "separation",
+   "text": "Min. space of licon on diff or tap to gate in a standard cell",
+   "value": 0.05,
+   "layer": "licon_difftap",
+   "to": "gate_sc",
+   "covers": [
+    "licon.11b"
+   ],
    "periphery": true
   },
   {

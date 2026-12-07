@@ -385,3 +385,31 @@ def test_channel_can_ask_for_exact_sizes_and_a_number_of_neighbors():
     assert rules(350, 300) == ["two"]  # 0.3 long between two neighbors: under 0.4
     assert rules(350, 300, both=False) == []  # one neighbor: 0.29 is enough
     assert rules(350, 250, both=False) == ["one"]
+
+
+def test_region_joins_every_touching_piece():
+    """Pieces that share an edge are one shape however many there are around them.
+
+    The layout is cut from a published design where one union pass left the
+    short stub apart from the bar it sits on."""
+    def box(x0, y0, x1, y1):
+        return gdstk.rectangle((x0, y0), (x1, y1))
+
+    pieces = [box(128020, 206270, 128619.99999999999, 206300),
+              box(123749.99999999999, 205670, 133050, 206270),
+              box(128020, 205640, 128620, 205670),
+              box(132670, 187720, 132900, 207720),
+              box(123960, 187720, 124190, 207720)]
+
+    region = drc.Region(pieces)
+
+    assert len(region) == 1
+    assert abs(sum(abs(p.area()) for p in region.polys)
+               - sum(abs(p.area()) for p in gdstk.boolean(pieces, [], "or"))) < 1
+
+
+def test_whole_stops_when_nothing_more_joins():
+    apart = [gdstk.rectangle((0, 0), (10, 10)), gdstk.rectangle((20, 0), (30, 10))]
+
+    assert len(drc._whole(apart)) == 2
+    assert drc._whole([]) == []

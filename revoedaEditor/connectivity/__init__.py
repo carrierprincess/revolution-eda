@@ -15,7 +15,8 @@ Public API:
 from .adapters import fromLayoutItems, fromRecords, fromSceneItems
 from .diagnostics import RecordDiagnostic, checkLayoutRecords, checkRecords
 from .layout import (LayRect, LayShape, LayVia, LayoutGeometryReader,
-                     PcellBridge, assignNetNames, buildConnectivity)
+                     PcellBridge, assignNetNames, buildConnectivity,
+                     summarizeNameConflicts)
 from .layout import NetGroup as LayoutNetGroup
 from .netexpr import (evalNetExpr, exprNamesFromItems,
                       exprNamesFromRecords, formatNetSet, instanceExprNets,
@@ -69,7 +70,7 @@ __all__ = [
     "Conflict", "ConnectivityResult", "LayRect", "LayShape", "LayVia",
     "LayoutGeometryReader", "LayoutNetGroup", "NetGroup", "PcellBridge",
     "Port", "RecordDiagnostic", "Seg",
-    "analyzeItems", "analyzeLayoutItems", "analyzeRecords", "assignNetNames",
+    "analyzeItems", "analyzeLayoutItems", "analyzeRecords", "assignNetNames", "summarizeNameConflicts",
     "buildConnectivity", "busWidth", "checkLayoutRecords", "checkRecords",
     "evalNetExpr", "exprNamesFromItems", "exprNamesFromRecords",
     "formatNetSet", "fromLayoutItems", "fromRecords", "fromSceneItems",

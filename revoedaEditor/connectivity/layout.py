@@ -30,6 +30,7 @@ names.
 
 from __future__ import annotations
 
+import re
 import math
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -661,6 +662,35 @@ class LayoutGeometryReader:
 # ---------------------------------------------------------------------------
 # Net naming
 # ---------------------------------------------------------------------------
+
+
+_CONFLICT = re.compile(r"Layout net name conflict on '(.*)': anchor '(.*)' also lands")
+
+
+def summarizeNameConflicts(conflicts: list[str], shown: int = 6) -> list[str]:
+    """One line for each net out of the per-anchor conflict messages.
+
+    A net tied to many pins, such as a supply wired to every unused output,
+    gives one message for each of them; the summary names the net once and
+    lists the other names on it."""
+    others: dict[str, list[str]] = {}
+    lines: list[str] = []
+    for message in conflicts:
+        match = _CONFLICT.match(message)
+        if match is None:
+            if message not in lines:
+                lines.append(message)
+            continue
+        names = others.setdefault(match.group(1), [])
+        if match.group(2) not in names:
+            names.append(match.group(2))
+    for net, names in others.items():
+        listed = ", ".join(f"'{name}'" for name in names[:shown])
+        if len(names) > shown:
+            listed += f" and {len(names) - shown} more"
+        lines.append(f"Layout net '{net}' also carries the name"
+                     f"{'s' if len(names) > 1 else ''} {listed}")
+    return lines
 
 
 def assignNetNames(

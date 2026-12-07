@@ -2853,8 +2853,13 @@ class layoutScene(editorScene):
             for via in group.vias:
                 if via.item is not None:
                     self._connectivityItemGroup[via.item] = group
-        for conflict in conflicts:
-            self.logger.error(conflict)
+        # One line for each net that carries more than one name, and only when
+        # the set of names has changed since it was last reported.
+        summary = conn.summarizeNameConflicts(conflicts)
+        if summary != getattr(self, "_reportedNameConflicts", None):
+            self._reportedNameConflicts = summary
+            for line in summary:
+                self.logger.error(line)
         # Drop highlight overlays whose member left every net (deleted
         # shapes, realized/unrealized instance children, etc.).
         kept = {}

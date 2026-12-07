@@ -160,3 +160,24 @@ def test_tap_between_two_diffusions_is_long_enough(table, length, count):
     shapes = {"diff.drawing": [rect(0, 0, 1000, 420), rect(1000 + length, 0, 2000 + length, 420)],
               "tap.drawing": [rect(1000, 0, 1000 + length, 420)]}
     assert len(found(table, shapes, "difftap.5")) == count
+
+
+def fetWithContact(gap, standardCell):
+    """A gate over diffusion with a contact ``gap`` um from the gate's edge."""
+    x = 1000 + 150 + round(gap * 1000)
+    shapes = {"diff.drawing": [rect(0, 0, 2000, 1000)],
+              "nsdm.drawing": [rect(-125, -125, 2125, 1125)],
+              "poly.drawing": [rect(1000, -200, 1150, 1200)],
+              "licon1.drawing": [rect(x, 400, x + 170, 570)]}
+    if standardCell:
+        shapes["areaid.standardc"] = [rect(-500, -500, 2500, 1500)]
+    return shapes
+
+
+@pytest.mark.parametrize("gap, standardCell, rule, count", [
+    (0.055, False, "licon.11", 0), (0.050, False, "licon.11", 1),
+    (0.050, True, "licon.11", 0), (0.050, True, "licon.11a", 0),
+    (0.045, True, "licon.11a", 1), (0.045, True, "licon.11", 0)])
+def test_contact_may_sit_closer_to_a_gate_in_a_standard_cell(table, gap, standardCell,
+                                                              rule, count):
+    assert len(found(table, fetWithContact(gap, standardCell), rule)) == count
