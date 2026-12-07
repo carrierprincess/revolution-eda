@@ -22,6 +22,7 @@ from PySide6.QtCore import (
     Qt,
 )
 from PySide6.QtGui import (
+    QGuiApplication,
     QBrush,
     QColor,
     QFont,
@@ -134,11 +135,15 @@ class textureCache:
     def createStyledImage(cls, filePath, color: QColor, style: str) -> QImage:
         """Seamless fill tile for the generated styles, drawn anti-aliased."""
         size = cls._HATCH_TILE
-        image = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+        # drawn in physical pixels so lines stay even on scaled displays
+        ratio = cls.tileScale(style)
+        pixels = max(1, round(size * ratio))
+        image = QImage(pixels, pixels, QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(Qt.transparent)
         if style == "outline":
             return image
         painter = QPainter(image)
+        painter.scale(pixels / size, pixels / size)
         base = QColor(color)
         if style == "solid":
             base.setAlpha(95)
@@ -149,8 +154,8 @@ class textureCache:
             base.setAlpha(45)
             painter.fillRect(0, 0, size, size, base)
         line = QColor(color)
-        line.setAlpha(235)
-        pen = QPen(line, 1.2)
+        line.setAlpha(210)
+        pen = QPen(line, 1.0)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setPen(pen)
         # one of a few hatches, fixed per (pattern file, color) so a layer
@@ -158,32 +163,41 @@ class textureCache:
         kind = zlib.crc32(
             f"{Path(filePath).name}{color.name()}".encode()) % cls._HATCH_KINDS
         if kind in (0, 2):  # rising diagonals
-            step = 8 if kind == 0 else 12
+            step = 12
             for c in range(-size, 3 * size, step):
                 painter.drawLine(QPointF(c, 0), QPointF(c - size, size))
         if kind in (1, 2):  # falling diagonals
-            step = 8 if kind == 1 else 12
+            step = 12
             for c in range(-2 * size, 2 * size, step):
                 painter.drawLine(QPointF(c, 0), QPointF(c + size, size))
         if kind == 3:  # horizontal
-            for y in range(3, size, 6):
-                painter.drawLine(QPointF(0, y + 0.5), QPointF(size, y + 0.5))
+            for y in range(4, size, 8):
+                painter.drawLine(QPointF(0, y), QPointF(size, y))
         if kind == 4:  # vertical
-            for x in range(3, size, 6):
-                painter.drawLine(QPointF(x + 0.5, 0), QPointF(x + 0.5, size))
+            for x in range(4, size, 8):
+                painter.drawLine(QPointF(x, 0), QPointF(x, size))
         if kind == 5:  # dots
             painter.setPen(Qt.NoPen)
             painter.setBrush(line)
-            for x in range(3, size, 6):
-                for y in range(3, size, 6):
-                    painter.drawEllipse(QPointF(x + 0.5, y + 0.5), 1.2, 1.2)
+            for x in range(4, size, 8):
+                for y in range(4, size, 8):
+                    painter.drawEllipse(QPointF(x, y), 1.1, 1.1)
         painter.end()
         return image
 
     @classmethod
+    def tileScale(cls, style: str | None = None) -> float:
+        """Physical pixels per tile pixel: the screen scale for the generated
+        styles, 1 for the classic bitmaps."""
+        if (style or cls.fillStyle) == "stipple":
+            return 1.0
+        screen = QGuiApplication.primaryScreen()
+        return float(screen.devicePixelRatio()) if screen else 1.0
+
+    @classmethod
     def getCachedPixmap(cls, texturePath, color):
         style = cls.fillStyle
-        cache_key = (str(texturePath), color.name(), style)
+        cache_key = (str(texturePath), color.name(), style, cls.tileScale(style))
         if cache_key not in cls._pixmap_cache:
             if style == "stipple":
                 image = cls.createImage(texturePath, color, 1)
@@ -338,7 +352,7 @@ class layoutShape(QGraphicsItem):
 
         if self._transformedBrush is None or self._lastScale != scale:
             self._transformedBrush = QBrush(brush)
-            transform = QTransform().scale(1 / scale, 1 / scale)
+            transform = QTransform().scale(1 / (scale * textureCache.tileScale()), 1 / (scale * textureCache.tileScale()))
             self._transformedBrush.setTransform(transform)
             self._lastScale = scale
 
@@ -2805,7 +2819,7 @@ class layoutVia(layoutShape):
         scale = max(scale, 1e-9)  # Prevent division by zero
         scaledBrush = QBrush(brush)
         scaledBrush.setTransform(
-            QTransform().scale(1 / scale, 1 / scale)
+            QTransform().scale(1 / (scale * textureCache.tileScale()), 1 / (scale * textureCache.tileScale()))
         )
         return scaledBrush
 
