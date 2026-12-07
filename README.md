@@ -66,6 +66,13 @@ out, check it, extract it and simulate it in one window. It is written in Python
   </tr>
   <tr>
     <td colspan="2" valign="top">
+      <img src="docs/assets/screenshots/routing.png" alt="A foundry flip-flop with routed wires and vias on it" />
+      <br /><strong>Route.</strong> One stage of a ten-stage divider made of SkyWater flip-flops.
+      The first-metal wires and their contacts were drawn by Route All From Schematic.
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top">
       <img src="docs/assets/screenshots/sram.png" alt="An array of SRAM cells in the layout editor" />
       <br /><strong>Import.</strong> SkyWater's SRAM cell with its strap and edge cells, tiled
       eight by eight and read in from a GDS file.
@@ -78,14 +85,16 @@ out, check it, extract it and simulate it in one window. It is written in Python
 | Area | State |
 | --- | --- |
 | Schematic and symbol editors | Working. |
-| Layout editor | Working, with parametric cells. Devices are created from the schematic and kept in step with it, with flylines and cross-probing; placing and wiring them is done by hand. |
+| Layout editor | Working, with parametric cells. Devices are created from the schematic and kept in step with it, with flylines and cross-probing. Placing them is done by hand. |
+| Wiring | **Create > Route Wire** routes one wire between two clicked points, around other nets' metal and across layers with vias. **Create > Route All From Schematic** does that for every net the schematic connects and the layout has not, leaving the supplies. A wire drawn by hand starts on the metal under the cursor at its legal width. |
+| Checks while drawing | Spacing and width against the kit's rules, and shorts: joining two different nets is flagged, with unnamed nets known from the schematic. Off, notify or enforce. |
 | Design rule check | Built in; rules come from a table in the kit. |
 | Layout versus schematic | Built in, for transistors, resistors and capacitors. Mismatches are listed and highlighted. |
 | Parasitic extraction | Built in: wiring capacitance and resistance, written as a post-layout netlist. |
 | Simulation | ngspice from a testbench, before or after layout, per process corner. Waveform viewer included. |
 | GDS import and export | Working. Shapes on layers the kit lacks are skipped on import and listed. |
 | Standard cells | SKY130: **File > Add Standard Cells** fetches foundry cells by name, each with its layout, netlist and a symbol, ready to place, simulate and compare. |
-| Tiny Tapeout | SKY130 analog tiles: start from the tile template or import a published project from GitHub, then write the project folder. A [ring oscillator tile](https://github.com/carrierprincess/tt-revoeda-ring5) made this way passes Tiny Tapeout's precheck. |
+| Tiny Tapeout | SKY130 analog tiles: start from the tile template or import a published project from GitHub, then write the project folder. A [ring oscillator tile](https://github.com/carrierprincess/tt-revoeda-ring5) made this way, with a divide-by-1024 built from foundry flip-flops, passes Tiny Tapeout's precheck. |
 | Portable builds | Scripts exist for Linux and Windows. The current build is untested on Windows. |
 
 The checks need no external layout tool.
@@ -115,15 +124,22 @@ Simulation needs `ngspice` on the path.
 
 ## Known gaps
 
-- **Scale.** Checks have run only on small cells: ten transistors and a 4 x 4 SRAM array.
+- **Scale.** Checks have run only on small cells: a row of ten flip-flops (284 transistors) and
+  a 4 x 4 SRAM array.
 - **Outside comparison.** One ring oscillator tile passes both RevoEDA's rules and Tiny
-  Tapeout's precheck. No layout with known errors has been run through both.
+  Tapeout's precheck. An earlier version of it passed RevoEDA's rules and failed the precheck:
+  its flip-flops stood too far from a well tap, a rule RevoEDA did not have. That rule has been
+  added; others like it may be missing.
 - **SKY130 rules.** 215 of the 601 published periphery rules are covered. Rules for devices the
   kit lacks, and for the inside of a memory core, are not. Density is checked; fill is not
   generated.
 - **Tiny Tapeout.** SKY130 analog tiles only. No tile has entered a shuttle or been fabricated,
   and there is no layout versus schematic for a whole tile.
 - **Layout versus schematic.** Compares placed cells flat; no bipolar transistors or diodes.
+- **Routing.** One net at a time with no second try: a wire routed early can block a later
+  one, and that net is reported, not solved. Wires are the smallest legal width, supplies are
+  left to draw by hand, and antenna rules are checked only afterwards. Layout cells are matched
+  to the schematic by instance name. There is no placer.
 - **Extraction.** Diffusion is treated as ideal, coupling capacitance is placed between whole
   nets, and results have not been compared with a reference extractor.
 - **Simulation.** One process corner per run; no Monte Carlo.
