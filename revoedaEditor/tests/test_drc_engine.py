@@ -231,3 +231,52 @@ def test_a_periphery_rule_is_not_reported_inside_the_memory_core():
     found = drc.runTable(_smallTable([periphery], core="core"), narrow)[0]
     assert len(found) == 1 and found[0].box[0] < 1000  # only the one outside the core
     assert len(drc.runTable(_smallTable([periphery]), narrow)[0]) == 2  # no core named: checked
+
+
+def test_channel_measures_width_along_the_diffusion_and_length_across():
+    gate = rect(0, 0, 150, 420)  # 0.15 long, 0.42 wide
+    ends = [rect(-300, 0, 0, 420), rect(150, 0, 450, 420)]
+    table = {"layers": {"gate": "g.drawing", "sd": "sd.drawing"}, "derived": [], "_values": {},
+             "checks": [
+                 {"rule": "w", "kind": "channel", "value": 0.42, "layer": "gate", "diff": "sd"},
+                 {"rule": "l", "kind": "channel", "value": 0.15, "measure": "length",
+                  "layer": "gate", "diff": "sd"}]}
+    assert drc.runTable(table, {"g.drawing": [gate], "sd.drawing": ends})[0] == []
+    narrow = {"g.drawing": [rect(0, 0, 150, 360)],
+              "sd.drawing": [rect(-300, 0, 0, 360), rect(150, 0, 450, 360)]}
+    found = drc.runTable(table, narrow)[0]
+    assert [(v.rule, round(v.value, 2)) for v in found] == [("w", 0.36)]
+    short = {"g.drawing": [rect(0, 0, 130, 420)],
+             "sd.drawing": [rect(-300, 0, 0, 420), rect(130, 0, 430, 420)]}
+    assert [(v.rule, round(v.value, 2)) for v in drc.runTable(table, short)[0]] == [("l", 0.13)]
+
+
+def test_angles_and_grid_checks():
+    slanted = gdstk.Polygon([(0, 0), (1000, 0), (1000, 500), (500, 1000), (0, 1000)])
+    skewed = gdstk.Polygon([(0, 0), (1000, 0), (1000, 500), (700, 1000), (0, 1000)])
+    table = {"layers": {"m": "m.drawing"}, "derived": [], "_values": {}, "checks": [
+        {"rule": "90", "kind": "angles", "value": 90, "layer": "m"},
+        {"rule": "45", "kind": "angles", "value": 45, "layer": "m"},
+        {"rule": "grid", "kind": "grid", "value": 0.005, "layer": "m"}]}
+    def rules(poly):
+        return sorted(v.rule for v in drc.runTable(table, {"m.drawing": [poly]})[0])
+    assert rules(rect(0, 0, 1000, 500)) == []
+    assert rules(slanted) == ["90"]
+    assert rules(skewed) == ["45", "90"]
+    assert rules(rect(0, 0, 1002, 500)) == ["grid"]
+
+
+def test_wide_metal_spacing_reaches_what_extends_from_it_but_not_its_own_wire():
+    table = {"layers": {"m": "m.drawing"}, "_values": {}, "derived": [
+        ["huge", "wide", "m", 3.0], ["reach", "within", "huge", 0.28], ["inReach", "and", "m", "reach"],
+        ["near", "interacting", "inReach", "huge"], ["rest", "not", "m", "near"]],
+        "checks": [{"rule": "wide", "kind": "separation", "value": 0.28, "layer": "near",
+                    "to": "rest"}]}
+    plate, tail = rect(0, 0, 4000, 4000), rect(4000, 1000, 6000, 1140)  # a wire leaving the plate
+    assert drc.runTable(table, {"m.drawing": [plate, tail]})[0] == []
+    close = rect(4200, 2000, 6000, 2140)  # another wire 0.2 from the plate
+    assert len(drc.runTable(table, {"m.drawing": [plate, tail, close]})[0]) >= 1
+    clear = rect(4300, 2000, 6000, 2140)  # 0.3 away: fine
+    assert drc.runTable(table, {"m.drawing": [plate, tail, clear]})[0] == []
+    narrowPair = [rect(0, 0, 1000, 140), rect(0, 280, 1000, 420)]  # ordinary wires 0.14 apart
+    assert drc.runTable(table, {"m.drawing": narrowPair})[0] == []

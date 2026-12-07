@@ -11,7 +11,7 @@ RevoEDA's table format. It has not been run against the foundry decks.
 | Part | State |
 | --- | --- |
 | Layers | The drawn stack from wells to metal 5, implants, resistor and device markers, pins and labels. |
-| Design rules | 161 checks under 159 rule names: wells, diffusion and tap, poly, implants, contacts, local interconnect, metal 1 to 5 and their vias, 5 V and threshold layers. |
+| Design rules | 248 checks under 190 rule names: wells, diffusion and tap, poly, implants, contacts, local interconnect, metal 1 to 5 and their vias, 5 V and threshold layers. |
 | Devices | Nineteen cells, each with a symbol, a layout cell and extraction. Seven transistors with multi-finger cells: 1.8 V NMOS and PMOS, their low-threshold versions, the high-threshold PMOS, and the 5 V NMOS and PMOS. Ten precision poly resistors: 300 and 2000 ohm/square, each in five fixed widths. Two MIM capacitors. |
 | Models | Every device. The transistors come in five process corners (tt, ff, ss, sf, fs); resistors and capacitors are typical only. A testbench's first PVT corner picks the section. See `models/ngspice/NOTICE.md`. |
 | Example | An inverter and a five-stage ring oscillator made of five placed inverters, each with a layout, a schematic and a testbench. |
@@ -28,11 +28,9 @@ there in their place.
 
 These need measurements the rule engine does not have yet, or apply only to special cells:
 
-- Minimum channel width (difftap.2) and 5 V gate length (hvpoly.13).
-- Spacing of wide metal (m1.3, m2.3, m3.3, m4.5), slotting and pattern density.
+- Metal slotting and pattern density.
 - Tap width where it abuts diffusion (difftap.4, difftap.5, difftap.7).
-- Implant enclosure margins (nsd.5, psd.5, psd.7); cover and overlap are checked.
-- Deep nwell enclosure (nwell.5, nwell.6, nwell.7).
+- Spacing rules that depend on a net's voltage (the hv.* rules).
 - MIM capacitor rules. SkyWater's published sheet gives no values for them; the capacitor
   cells use a 0.14 um bottom-plate and contact margin, which is not checked.
 - Contact count and exact width of precision resistors (rpm.1b to rpm.1k). The 2000

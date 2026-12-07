@@ -568,6 +568,8 @@ _OPS = {
     # everything within a distance (micrometers) of the region
     "within": lambda a, reach: a.sized(reach * 1000.0, join="round"),
     # squares of one exact side length (micrometers), and everything else
+    # the parts wide enough to hold a square of this side (micrometers)
+    "wide": lambda a, side: a.sized(-side * 500.0).sized(side * 500.0),
     "squares_of": lambda a, side: a.rectangles(square=True, side=side * 1000.0),
     "not_squares_of": lambda a, side: a.rectangles(square=False, side=side * 1000.0),
 }
@@ -655,6 +657,39 @@ def runCheck(table: dict, check: dict, regions: dict) -> list:
     elif kind == "empty":
         for poly in regions[check["layer"]].polys:
             add(poly.points)
+    elif kind == "channel":
+        # a gate's width (along its diffusion edges) or length (between them)
+        limit = _value(table, check)
+        ends = regions[check["diff"]].polys
+        for gate in regions[check["layer"]].polys:
+            near = [p for p in ends if _touches(gate, [p])]
+            if not near:
+                continue
+            grown = gdstk.offset(near, 1, join="miter", tolerance=4, precision=_PRECISION)
+            strips = gdstk.boolean(grown, [gate], "and", precision=_PRECISION)
+            if not strips:
+                continue
+            width = sum(abs(p.area()) for p in strips) / len(strips)
+            measured = width if check.get("measure", "width") == "width" \
+                else abs(gate.area()) / width
+            if measured < limit * 1000.0 - 0.5:
+                add(gate.points, measured / 1000.0, limit)
+    elif kind == "angles":
+        # edges must run at multiples of ``value`` degrees: 90 or 45
+        step = _value(table, check)
+        for poly in regions[check["layer"]].polys:
+            delta = np.abs(np.roll(poly.points, -1, axis=0) - poly.points)
+            slanted = (delta[:, 0] > 0.5) & (delta[:, 1] > 0.5)
+            if step < 90:
+                slanted &= np.abs(delta[:, 0] - delta[:, 1]) > 0.5
+            if slanted.any():
+                add(poly.points, None, step)
+    elif kind == "grid":
+        grid = _value(table, check) * 1000.0
+        for poly in regions[check["layer"]].polys:
+            off = np.abs(poly.points / grid - np.round(poly.points / grid)) * grid
+            if (off > 0.01).any():
+                add(poly.points, None, grid / 1000.0)
     else:
         raise ValueError(f"unknown check kind: {kind}")
     return out
