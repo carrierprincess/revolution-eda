@@ -38,6 +38,8 @@ dist/
 *.zip
 *.xml
 *.gds
+# foundry cells shipped with a kit are source, not output
+!sky130_pdk/foundry_cells/**/*.gds
 *.oas
 *.lyrdb
 

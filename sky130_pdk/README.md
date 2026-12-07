@@ -11,7 +11,7 @@ RevoEDA's table format. It has not been run against the foundry decks.
 | Part | State |
 | --- | --- |
 | Layers | The drawn stack from wells to metal 5, implants, resistor and device markers, pins and labels. |
-| Design rules | 289 checks under 223 rule names: wells, diffusion and tap, poly, implants, contacts, local interconnect, metal 1 to 5 and their vias, 5 V and threshold layers. |
+| Design rules | 290 checks under 224 rule names: wells, diffusion and tap, poly, implants, contacts, local interconnect, metal 1 to 5 and their vias, 5 V and threshold layers. |
 | Devices | Nineteen cells, each with a symbol, a layout cell and extraction. Seven transistors with multi-finger cells: 1.8 V NMOS and PMOS, their low-threshold versions, the high-threshold PMOS, and the 5 V NMOS and PMOS. Ten precision poly resistors: 300 and 2000 ohm/square, each in five fixed widths. Two MIM capacitors. |
 | Models | Every device. The transistors come in five process corners (tt, ff, ss, sf, fs); resistors and capacitors are typical only. A testbench's first PVT corner picks the section. See `models/ngspice/NOTICE.md`. |
 | Example | An inverter and a five-stage ring oscillator made of five placed inverters, each with a layout, a schematic and a testbench. |
@@ -23,6 +23,15 @@ SkyWater publishes its periphery rules. Rules it flags as periphery-only are not
 inside the `areaid.core` marker, and the published rules about that marker's boundary are
 checked. The rules that apply inside a memory core are not published, so nothing is checked
 there in their place.
+
+Core cells are drawn with mask add and mask drop shapes on the diffusion, poly and local
+interconnect masks. The kit has those layers, a contact may land on an added shape, and
+such shapes outside a core marker are reported (x.9).
+
+`foundry_cells/sram` holds SkyWater's single-port SRAM cell (see `foundry_cells/NOTICE.md`).
+Tiled four by four with alternate columns and rows mirrored, no rule is broken inside the
+array. The array's outer edge is reported, because the cell is cut for neighbors there; a
+real array closes that edge with the library's edge cells, which the kit does not have yet.
 
 ## Antenna, density and high-voltage rules
 

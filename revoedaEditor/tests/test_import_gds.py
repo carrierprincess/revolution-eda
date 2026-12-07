@@ -323,3 +323,24 @@ def test_import_merge_mode_preserves_valid_json_for_empty_cell(tmp_path: Path):
     layoutFile = import_lib.libraryPath / "merged" / "layout.json"
     data = json.loads(layoutFile.read_text())
     assert len([item for item in data if item.get("type") == "Polygon"]) == 1
+
+
+def test_import_leaves_out_layers_the_pdk_does_not_have(tmp_path: Path):
+    """A shape or label on an unknown layer is left out and listed, not a crash."""
+    parent = _make_parent(tmp_path)
+    import_lib = _make_import_lib(tmp_path)
+
+    lib = gdstk.Library(unit=1e-6, precision=1e-9)
+    cell = lib.new_cell("unknown_layer")
+    cell.add(gdstk.rectangle((0, 0), (1, 1), layer=1, datatype=0))
+    cell.add(gdstk.rectangle((2, 0), (3, 1), layer=250, datatype=77))
+    cell.add(gdstk.Label("x", (2.5, 0.5), layer=250, texttype=78))
+    gds_path = tmp_path / "unknown.gds"
+    lib.write_gds(str(gds_path))
+
+    importer = gdsImporter(parent, gds_path, import_lib)
+    importer.importGDS()
+
+    data = json.loads((import_lib.libraryPath / "unknown_layer" / "layout.json").read_text())
+    assert sum(1 for item in data if item.get("type") == "Polygon") == 1
+    assert importer.skippedLayers == {(250, 77), (250, 78)}

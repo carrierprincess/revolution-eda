@@ -71,7 +71,13 @@
   "pd_met5": [
    "met5.drawing",
    "met5.fill"
-  ]
+  ],
+  "cfom_add": "cfom.maskAdd",
+  "cfom_drop": "cfom.maskDrop",
+  "cp1m_add": "cp1m.maskAdd",
+  "cp1m_drop": "cp1m.maskDrop",
+  "cli1m_add": "cli1m.maskAdd",
+  "cli1m_drop": "cli1m.maskDrop"
  },
  "derived": [
   [
@@ -279,22 +285,40 @@
    "difftap"
   ],
   [
-   "licon_landed",
+   "landing_drawn",
    "or",
    "poly",
    "difftap"
   ],
   [
+   "landing_added",
+   "or",
+   "cfom_add",
+   "cp1m_add"
+  ],
+  [
+   "licon_landed",
+   "or",
+   "landing_drawn",
+   "landing_added"
+  ],
+  [
    "licon_floating",
-   "not",
+   "not_overlapping",
    "licon1",
    "licon_landed"
   ],
   [
+   "li1_with_added",
+   "or",
+   "li1",
+   "cli1m_add"
+  ],
+  [
    "licon_no_li",
-   "not",
+   "not_overlapping",
    "licon1",
-   "li1"
+   "li1_with_added"
   ],
   [
    "licon_both",
@@ -1058,6 +1082,42 @@
    "not_interacting",
    "hv_net_diff",
    "diff_hv_tag"
+  ],
+  [
+   "serifs_a",
+   "or",
+   "cfom_add",
+   "cfom_drop"
+  ],
+  [
+   "serifs_b",
+   "or",
+   "cp1m_add",
+   "cp1m_drop"
+  ],
+  [
+   "serifs_c",
+   "or",
+   "cli1m_add",
+   "cli1m_drop"
+  ],
+  [
+   "serifs_ab",
+   "or",
+   "serifs_a",
+   "serifs_b"
+  ],
+  [
+   "serifs",
+   "or",
+   "serifs_ab",
+   "serifs_c"
+  ],
+  [
+   "serifs_outside_core",
+   "not",
+   "serifs",
+   "core"
   ]
  ],
  "checks": [
@@ -1153,7 +1213,8 @@
    "kind": "space",
    "text": "Min. poly space",
    "value": 0.21,
-   "layer": "poly"
+   "layer": "poly",
+   "periphery": true
   },
   {
    "rule": "poly.3",
@@ -1344,13 +1405,13 @@
   {
    "rule": "licon.4",
    "kind": "empty",
-   "text": "Licon must be on poly, diff or tap",
+   "text": "Licon must overlap poly, diff or tap",
    "layer": "licon_floating"
   },
   {
    "rule": "licon.4",
    "kind": "empty",
-   "text": "Licon must be covered by li1",
+   "text": "Licon must overlap li1",
    "layer": "licon_no_li"
   },
   {
@@ -2492,7 +2553,8 @@
    "kind": "angles",
    "text": "Only 90 degree angles on li1",
    "value": 90,
-   "layer": "li1"
+   "layer": "li1",
+   "periphery": true
   },
   {
    "rule": "x.2",
@@ -3379,6 +3441,12 @@
    "covers": [
     "hv.poly.6b"
    ]
+  },
+  {
+   "rule": "x.9",
+   "kind": "empty",
+   "text": "Mask add and mask drop shapes are allowed in a memory core only",
+   "layer": "serifs_outside_core"
   }
  ],
  "core": "core",

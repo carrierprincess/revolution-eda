@@ -63,6 +63,18 @@ class gdsImporter:
         # instead of creating a fresh cell. Instance names get re-offset so
         # merged content does not collide with existing instance names.
         self.mergeMode = False
+        # GDS (layer, datatype) pairs the PDK has no layer for; their shapes are left out
+        self.skippedLayers: set[tuple[int, int]] = set()
+        self._layerByNumbers = {}
+        for layer in laylyr.pdkAllLayers:
+            self._layerByNumbers.setdefault((layer.gdsLayer, layer.datatype), layer)
+
+    def _layerFor(self, gdsLayer: int, datatype: int):
+        """The PDK layer for a GDS layer and datatype, or None when it has none."""
+        found = self._layerByNumbers.get((gdsLayer, datatype))
+        if found is None:
+            self.skippedLayers.add((gdsLayer, datatype))
+        return found
 
     def _cellItemFor(self, cellName: str):
         """Reuse the existing cell item in merge mode; otherwise create one."""
@@ -94,6 +106,10 @@ class gdsImporter:
             viewItem = self._viewItemFor(cellItem)
             self._processInstance(cell, viewItem)
         self._parent.logger.info(f"Imported {self.inputFile.stem} GDS File")
+        if self.skippedLayers:
+            listed = ", ".join(f"{a}:{b}" for a, b in sorted(self.skippedLayers))
+            self._parent.logger.info(
+                f"Left out shapes on layers the PDK does not have: {listed}")
         self._parent.libraryBrowser.designView.reworkDesignLibrariesView(
             self._parent.libraryBrowser.designView.libraryModel.libraryDict
         )
@@ -184,8 +200,8 @@ class gdsImporter:
         widths = path.widths()
         polygons = path.to_polygons()
         for i, spine in enumerate(spines):
-            layoutLayer = ddef.layLayer.filterByGDSLayer(
-                laylyr.pdkAllLayers, path.layers[i], path.datatypes[i]
+            layoutLayer = self._layerFor(
+                path.layers[i], path.datatypes[i]
             )
             if not layoutLayer:
                 continue
@@ -258,8 +274,8 @@ class gdsImporter:
 
         # Process polygons
         for polygon in cell.polygons:
-            layoutLayer = ddef.layLayer.filterByGDSLayer(
-                laylyr.pdkAllLayers, polygon.layer, polygon.datatype
+            layoutLayer = self._layerFor(
+                polygon.layer, polygon.datatype
             )
             if layoutLayer:
                 points = [self._scenePoint(point) for point in polygon.points]
@@ -273,8 +289,8 @@ class gdsImporter:
 
         # Process labels
         for gds_label in cell.labels:
-            textLayer = ddef.layLayer.filterByGDSLayer(
-                laylyr.pdkAllLayers, gds_label.layer, gds_label.texttype
+            textLayer = self._layerFor(
+                gds_label.layer, gds_label.texttype
             )
             if not textLayer:
                 continue
