@@ -49,6 +49,7 @@ class Device:
     length: float  # micrometers
     box: tuple | None = None  # layout position in nanometers
     count: int = 1  # devices merged into this one
+    pieces: tuple = ()  # the conductor piece (name, index) behind each terminal
 
     @property
     def drain(self) -> int:
@@ -81,6 +82,11 @@ class Netlist:
     netShapes: dict = field(default_factory=dict)  # net id -> [polygon points] (nm)
     netGeometry: dict = field(default_factory=dict)  # net id -> [(conductor, points)]
     netCuts: dict = field(default_factory=dict)  # net id -> [(cut region, box)]
+    # the connectivity the nets were built from, for resistance extraction
+    pieces: dict = field(default_factory=dict)  # (conductor, index) -> (net id, points)
+    cutLinks: list = field(default_factory=list)  # (cut region, box, piece, piece)
+    directLinks: list = field(default_factory=list)  # (piece, piece) touching conductors
+    pinPieces: dict = field(default_factory=dict)  # net id -> (piece, x, y)
 
     def name(self, net: int) -> str:
         return self.netNames.get(net, f"net{net}")
@@ -180,10 +186,12 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
                 for k in onA.get(i, []):
                     union.join((a, k), (b, j))
                     cuts.append((cut, tuple(boxes[i]), (a, k)))
+                    netlist.cutLinks.append((cut, tuple(boxes[i]), (a, k), (b, j)))
         else:
             a, b = rule
             for i, j in _overlapPairs(regions[a], regions[b]):
                 union.join((a, i), (b, j))
+                netlist.directLinks.append(((a, i), (b, j)))
     substrate = ("substrate", 0)
     union.find(substrate)
     for name in table.get("substrate", []):
@@ -218,6 +226,7 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
         else:
             netlist.netNames[n] = name
             netlist.netBoxes[n] = tuple(region.boxes()[hit])
+            netlist.pinPieces[n] = ((conductor, hit), float(x), float(y))
 
     count = 0
     for spec in table.get("devices", []):
@@ -244,7 +253,9 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
                     f"R{count}", spec["model"],
                     (net((spec["terminal"], found[0])), net((spec["terminal"], found[1])),
                      net(substrate)), ROLES["res"],
-                    width / 1000.0, abs(body.area()) / width / 1000.0, box))
+                    width / 1000.0, abs(body.area()) / width / 1000.0, box,
+                    pieces=((spec["terminal"], found[0]), (spec["terminal"], found[1]),
+                            substrate)))
             continue
         if kind == "cap":
             bodies, plates = regions[spec["body"]], regions[spec["bottom"]]
@@ -262,7 +273,8 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
                 netlist.devices.append(Device(
                     f"C{count}", spec["model"],
                     (net((spec["bottom"], under[i])), net((spec["body"], i))), ROLES["cap"],
-                    small / 1000.0, large / 1000.0, box))
+                    small / 1000.0, large / 1000.0, box,
+                    pieces=((spec["bottom"], under[i]), (spec["body"], i))))
             continue
         gates, poly, diff = regions[spec["gate"]], regions[spec["poly"]], regions[spec["diffusion"]]
         if not gates:
@@ -285,12 +297,13 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
                     f"regions; it was not extracted.")
                 continue
             if spec["bulk"] == "substrate":
-                bulk = net(substrate)
+                bulkPiece = substrate
             elif i in bulkOf:
-                bulk = net((spec["bulk"], bulkOf[i]))
+                bulkPiece = (spec["bulk"], bulkOf[i])
             else:
                 netlist.problems.append(f"{spec['model']} gate {where} has no bulk region.")
                 continue
+            bulk = net(bulkPiece)
             widths = [_sharedLength(gate, diff.polys[j]) for j in touching]
             width = sum(widths) / len(widths) if len(touching) == 2 else widths[0] / 2.0
             if width <= 0:
@@ -301,7 +314,9 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
             netlist.devices.append(Device(
                 f"M{count}", spec["model"],
                 (drain, net((spec["poly"], polyOf[i])), source, bulk), ROLES["mos"],
-                width / 1000.0, length / 1000.0, box))
+                width / 1000.0, length / 1000.0, box,
+                pieces=((spec["diffusion"], touching[-1]), (spec["poly"], polyOf[i]),
+                        (spec["diffusion"], touching[0]), bulkPiece)))
     used = {n for d in netlist.devices for n in d.nets}
     for n, name in netlist.netNames.items():
         if n not in used:
@@ -315,6 +330,7 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
             if n is not None:
                 netlist.netShapes.setdefault(n, []).append(poly.points)
                 netlist.netGeometry.setdefault(n, []).append((name, poly.points))
+                netlist.pieces[(name, i)] = (n, poly.points)
     seen = set()
     for cut, box, node in cuts:
         n = ids.get(union.find(node))

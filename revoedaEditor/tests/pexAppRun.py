@@ -50,6 +50,7 @@ out["rows"] = {panel.tree.topLevelItem(i).text(0): [float(panel.tree.topLevelIte
 out["matched"] = result.matched
 out["file"] = result.path.read_text()
 out["views"] = [layout.cellItem.child(i).viewName for i in range(layout.cellItem.rowCount())]
+out["resistors"] = dict(result.resistors)
 
 
 def bench():
@@ -87,6 +88,12 @@ def run(first=False):
 out["before"] = run(first=True)
 bench().postLayoutCheck.setChecked(True)
 out["post"] = run()
+panel.resistanceCheck.setChecked(False)  # re-extracts, capacitance only
+pump(0.6)
+out["capOnly"] = {"summary": panel.summary.text(), "file": panel.lastResult.path.read_text(),
+                  "run": run()}
+panel.resistanceCheck.setChecked(True)
+pump(0.6)
 bench().postLayoutCheck.setChecked(False)
 out["after"] = run()
 print("RESULT " + json.dumps(out))

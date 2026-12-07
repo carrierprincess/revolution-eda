@@ -131,3 +131,256 @@ def buildDatabase(table: dict, shapes: dict, layout: lvs.Netlist, cellName: str,
         database.devices.append(RcxDevice(name=device.name, model=device.model,
                                           terminals=terminals, params=params))
     return database
+
+
+# --------------------------------------------------------------------------
+# resistance and capacitance network
+# --------------------------------------------------------------------------
+
+SUBSTRATE = ("substrate", 0)
+
+
+class _Nodes:
+    """Electrical nodes; joining two makes them one."""
+
+    def __init__(self):
+        self.parent: dict = {}
+
+    def find(self, key):
+        self.parent.setdefault(key, key)
+        while self.parent[key] != key:
+            self.parent[key] = self.parent[self.parent[key]]
+            key = self.parent[key]
+        return key
+
+    def join(self, a, b) -> None:
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.parent[ra] = rb
+
+
+def _clusters(boxes: list) -> list:
+    """Group cut boxes that sit in one array (closer than twice their size)."""
+    groups: list = []
+    for box in sorted(boxes):
+        reach = 2.0 * max(box[2] - box[0], box[3] - box[1])
+        home = None
+        for group in groups:
+            if any(b[0] - reach <= box[2] and box[0] <= b[2] + reach
+                   and b[1] - reach <= box[3] and box[1] <= b[3] + reach for b in group):
+                if home is None:
+                    group.append(box)
+                    home = group
+                else:  # the box bridges two groups
+                    home.extend(group)
+                    group.clear()
+        if home is None:
+            groups.append([box])
+    return [g for g in groups if g]
+
+
+def _bounds(boxes: list) -> tuple:
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes),
+            max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
+def buildNetwork(table: dict, shapes: dict, layout: lvs.Netlist, cellName: str, ports: list,
+                 techPath: Path, rename: dict | None = None, coupling: bool = True,
+                 corner: str = "nom"):
+    """Devices, wiring resistance and wiring capacitance of an extracted layout.
+
+    Every piece of wiring on a layer the technology file gives a sheet
+    resistance becomes a resistor network between the cuts, pins and device
+    terminals on it; each cut array becomes one resistor. Diffusion and wells
+    are treated as ideal. Each piece's capacitance to the substrate is shared
+    among its nodes; capacitance between nets is placed between the nets'
+    main nodes. Returns ``(ExtractionResult, notes)``.
+    """
+    from revoedaEditor.rcextraction.extractor import (DeviceInstance, ExtractionResult,
+                                                      ParasiticCapacitor, ParasiticResistor,
+                                                      extract)
+    from revoedaEditor.rcextraction.resistance import sheetNetwork
+    from revoedaEditor.rcextraction.tech import load_tech_file
+
+    section = table.get("parasitics")
+    if not section:
+        raise ValueError("The extraction table has no parasitics section.")
+    tech = load_tech_file(techPath, corner=corner)
+    regions = drc.buildRegions(table, shapes)
+    rename = rename or {}
+    scale = float(table.get("netlist_scale", 1.0))
+    notes = {"joined": 0, "pieces": 0}
+
+    def netName(net: int) -> str:
+        name = layout.name(net)
+        return rename.get(name, name)
+
+    def layerOf(piece):
+        spec = section["layers"].get(piece[0])
+        info = tech.layer_by_name(spec["layer"]) if spec else None
+        return spec, info
+
+    def resistive(piece) -> bool:
+        _spec, info = layerOf(piece)
+        return info is not None and info.sheet_resistance > 0 and piece in layout.pieces
+
+    nodes = _Nodes()
+    terminals: dict = {}  # resistive piece -> [box]
+
+    def tap(piece, box):
+        """The node where something lands on ``piece`` at ``box``."""
+        if not resistive(piece):
+            return ("piece", piece)
+        boxes = terminals.setdefault(piece, [])
+        boxes.append(tuple(float(v) for v in box))
+        return ("tap", piece, len(boxes) - 1)
+
+    for name in table.get("substrate", []):
+        for i in range(len(regions[name])):
+            nodes.join(("piece", (name, i)), ("piece", SUBSTRATE))
+
+    wires: list = []  # (node, node, ohms, layer, net id)
+    arrays: dict = {}
+    for cut, box, low, high in layout.cutLinks:
+        arrays.setdefault((cut, low, high), []).append(box)
+    for (cut, low, high), boxes in arrays.items():
+        via = tech.via_by_name(section.get("vias", {}).get(cut, ""))
+        net = layout.pieces.get(low, layout.pieces.get(high, (None,)))[0]
+        for group in _clusters(boxes):
+            a, b = tap(low, _bounds(group)), tap(high, _bounds(group))
+            if via is None or via.resistance <= 0:
+                nodes.join(a, b)
+            else:
+                wires.append((a, b, via.resistance / len(group), via.name, net))
+    for low, high in layout.directLinks:
+        if low not in layout.pieces or high not in layout.pieces:
+            nodes.join(("piece", low), ("piece", high))
+            continue
+        shared = gdstk.boolean(gdstk.Polygon(layout.pieces[low][1]),
+                               gdstk.Polygon(layout.pieces[high][1]), "and",
+                               precision=_PRECISION)
+        if shared:
+            (x0, y0), (x1, y1) = shared[0].bounding_box()
+            nodes.join(tap(low, (x0, y0, x1, y1)), tap(high, (x0, y0, x1, y1)))
+
+    main: dict = {}  # net id -> its main node
+    for net, (piece, x, y) in layout.pinPieces.items():
+        main[net] = tap(piece, (x, y, x, y))
+
+    kinds = lvs.tableModels(table)
+    placed = []
+    for device in layout.devices:
+        kind = kinds.get(device.model, "mos")
+        box = device.box or (0, 0, 0, 0)
+        cx, cy = (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0
+        half = min(box[2] - box[0], box[3] - box[1]) / 2.0 if kind == "mos" else 0.0
+        where = (cx - half, cy - half, cx + half, cy + half)
+        placed.append((device, kind, [tap(piece, where) for piece in device.pieces]))
+
+    for piece, boxes in terminals.items():
+        _spec, info = layerOf(piece)
+        net, points = layout.pieces[piece]
+        notes["pieces"] += 1
+        found, same = sheetNetwork(points, boxes, info.sheet_resistance)
+        for a, b in same:
+            nodes.join(("tap", piece, a), ("tap", piece, b))
+        for a, b, ohms in found:
+            wires.append((("tap", piece, a), ("tap", piece, b), ohms, info.name, net))
+
+    # every node belongs to a net; nets must come out in one piece
+    netOf: dict = {}
+    for piece, (net, _points) in layout.pieces.items():
+        if not resistive(piece):
+            netOf[nodes.find(("piece", piece))] = net
+        for index in range(len(terminals.get(piece, []))):
+            netOf[nodes.find(("tap", piece, index))] = net
+    for device, _kind, taps in placed:
+        for net, node in zip(device.nets, taps):
+            netOf.setdefault(nodes.find(node), net)
+    byNet: dict = {}
+    for node, net in netOf.items():
+        byNet.setdefault(net, set()).add(nodes.find(node))
+    for net, members in byNet.items():
+        members = {nodes.find(m) for m in members}
+        link = _Nodes()
+        for a, b, _ohms, _layer, wireNet in wires:
+            if wireNet == net:
+                link.join(nodes.find(a), nodes.find(b))
+        root = nodes.find(main[net]) if net in main else sorted(members, key=repr)[0]
+        main[net] = root
+        for member in sorted(members, key=repr):
+            if link.find(member) != link.find(root):
+                # connected in the layout by something that has no resistance here
+                nodes.join(member, root)
+                link.join(member, root)
+                notes["joined"] += 1
+
+    names: dict = {}
+    counters: dict = {}
+    owner: dict = {}  # node name -> net name
+
+    def nodeName(node) -> str:
+        key = nodes.find(node)
+        if key not in names:
+            net = netOf.get(key)
+            if net is None:
+                net = next((n for n, m in main.items() if nodes.find(m) == key), None)
+            base = netName(net) if net is not None else "floating"
+            if net is not None and nodes.find(main[net]) == key:
+                names[key] = base
+            else:
+                counters[base] = counters.get(base, 0) + 1
+                names[key] = f"{base}__{counters[base]}"
+            owner[names[key]] = base
+        return names[key]
+
+    for net in sorted(main):  # give the main nodes their names first
+        nodeName(main[net])
+
+    result = ExtractionResult(cell_name=cellName, ports=list(ports))
+    for device, kind, taps in placed:
+        result.devices.append(DeviceInstance(
+            name=device.name, model=device.model,
+            terminals={terminal: nodeName(node) for terminal, node in zip(TERMINALS[kind], taps)},
+            params={"w": _size(device.width, scale), "l": _size(device.length, scale)}))
+    for a, b, ohms, layer, net in wires:
+        na, nb = nodeName(a), nodeName(b)
+        if na != nb:
+            result.resistors.append(ParasiticResistor(
+                net=netName(net) if net is not None else "", node1=na, node2=nb,
+                value=float(ohms), layer=layer))
+
+    ground: dict = {}
+    for piece, (net, points) in layout.pieces.items():
+        spec, info = layerOf(piece)
+        if info is None:
+            continue
+        polygons = [gdstk.Polygon(points)]
+        exclude = spec.get("exclude")
+        if exclude and regions[exclude]:
+            polygons = gdstk.boolean(polygons, regions[exclude].polys, "not",
+                                     precision=_PRECISION)
+        value = 0.0
+        for x0, y0, x1, y1 in rectangles(polygons):
+            w, h = (x1 - x0) / 1000.0, (y1 - y0) / 1000.0
+            share = info.area_cap * w * h + info.fringe_cap * 2.0 * (w + h)
+            if share > 1e-6:  # the same floor the capacitance-only extraction applies
+                value += share
+        if value <= 0:
+            continue
+        onPiece = sorted({nodeName(("tap", piece, i))
+                          for i in range(len(terminals.get(piece, [])))}) or [nodeName(main[net])]
+        for name in onPiece:
+            ground[name] = ground.get(name, 0.0) + value / len(onPiece)
+    for name in sorted(ground):
+        result.capacitors.append(ParasiticCapacitor(node1=name, node2="0", value=ground[name],
+                                                    cap_type="substrate",
+                                                    net1=owner.get(name, name)))
+    if coupling:
+        database = buildDatabase(table, shapes, layout, cellName, ports, techPath, False, rename)
+        flat = extract(database, tech, coupling=True, resistance=False)
+        for capacitor in flat.capacitors:
+            if capacitor.node2 != "0":
+                capacitor.net1, capacitor.net2 = capacitor.node1, capacitor.node2
+                result.capacitors.append(capacitor)
+    return result, notes

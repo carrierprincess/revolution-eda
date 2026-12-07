@@ -18,7 +18,8 @@ import revoedaEditor.common.lvsEngine as lvs
 import revoedaEditor.features.sim as sim
 import revoedaEditor.tests.test_pdk_agnostic as cases
 from revoedaEditor.rcextraction.extractor import extract
-from revoedaEditor.rcextraction.fromLayout import buildDatabase, rectangles
+from revoedaEditor.rcextraction.fromLayout import buildDatabase, buildNetwork, rectangles
+from revoedaEditor.rcextraction.resistance import sheetNetwork
 from revoedaEditor.rcextraction.tech import load_tech_file
 
 RUNNER = Path(__file__).resolve().parent / "pexAppRun.py"
@@ -123,6 +124,106 @@ def test_stub_kits_do_not_offer_extraction():
         assert "parasitics" not in table
 
 
+def test_straight_wire_is_sheet_resistance_times_squares():
+    wire = [(0, 0), (2400, 0), (2400, 200), (0, 200)]
+    found, same = sheetNetwork(wire, [(0, 0, 200, 200), (2200, 0, 2400, 200)], 0.11)
+    assert same == []
+    assert [(a, b) for a, b, _r in found] == [(0, 1)]
+    assert found[0][2] == pytest.approx(0.11 * 2000 / 200, rel=1e-9)
+
+
+def test_a_tap_across_the_wire_splits_it_and_hides_the_far_end():
+    wire = [(0, 0), (4000, 0), (4000, 200), (0, 200)]
+    found, _same = sheetNetwork(wire, [(0, 0, 0, 200), (1000, 0, 1000, 200),
+                                       (4000, 0, 4000, 200)], 1.0)
+    assert {(a, b): round(r, 6) for a, b, r in found} == {(0, 1): 5.0, (1, 2): 15.0}
+
+
+def test_a_right_angle_bend_adds_about_half_a_square():
+    bend = [(0, 0), (2200, 0), (2200, 2200), (2000, 2200), (2000, 200), (0, 200)]
+    found, _same = sheetNetwork(bend, [(0, 0, 0, 200), (2000, 2200, 2200, 2200)], 1.0)
+    assert found[0][2] == pytest.approx(10 + 10 + 0.56, rel=0.01)  # textbook corner: 0.56 sq
+
+
+def test_overlapping_terminals_are_one_node():
+    wire = [(0, 0), (1000, 0), (1000, 200), (0, 200)]
+    found, same = sheetNetwork(wire, [(0, 0, 100, 200), (50, 0, 150, 200),
+                                      (1000, 0, 1000, 200)], 1.0)
+    assert same == [(0, 1)]
+    assert [(a, b, round(r, 6)) for a, b, r in found] == [(0, 2, 4.25)]
+
+
+def test_a_long_wire_stays_exact_and_fast():
+    wire = [(0, 0), (1_000_000, 0), (1_000_000, 200), (0, 200)]
+    found, _same = sheetNetwork(wire, [(0, 0, 0, 200), (1_000_000, 0, 1_000_000, 200)], 0.088)
+    assert found[0][2] == pytest.approx(0.088 * 5000, rel=1e-6)
+
+
+def network(**changes):
+    _rules, table = cases.tables("ihp")
+    shapes, pins, _wn, _wp = cases.inverter("ihp", **changes)
+    layout = lvs.extract(table, shapes, pins)
+    tech = IHP / table["parasitics"]["tech"]
+    return buildNetwork(table, shapes, layout, "inv", ["A", "Y", "VDD", "VSS"], tech), tech
+
+
+def reachable(result, start):
+    seen, todo = {start}, [start]
+    while todo:
+        node = todo.pop()
+        for r in result.resistors:
+            for a, b in ((r.node1, r.node2), (r.node2, r.node1)):
+                if a == node and b not in seen:
+                    seen.add(b)
+                    todo.append(b)
+    return seen
+
+
+def test_every_device_terminal_reaches_its_pin_through_resistors():
+    (result, notes), _tech = network()
+    assert notes["joined"] == 0
+    assert result.resistors and all(r.value > 0 for r in result.resistors)
+    for device in result.devices:
+        for node in device.terminals.values():
+            pin = node.split("__")[0]
+            assert pin in {"A", "Y", "VDD", "VSS"}
+            assert node in reachable(result, pin), f"{device.name} {node} is cut off from {pin}"
+    for r in result.resistors:  # no resistor bridges two nets
+        assert r.node1.split("__")[0] == r.node2.split("__")[0] == r.net
+
+
+def test_a_contact_array_is_one_resistor_of_the_cut_resistance_over_its_count():
+    (result, _notes), tech = network()
+    perCut = json.loads(Path(tech).read_text())["corners"]["nom"]["via_resistance"]["Cont"]
+    contacts = [r.value for r in result.resistors if r.layer == "Cont"]
+    assert contacts
+    for value in contacts:
+        count = perCut / value
+        assert count == pytest.approx(round(count), abs=1e-6) and round(count) >= 1
+
+
+def test_resistance_does_not_change_the_capacitance_to_substrate():
+    (result, _notes), tech = network()
+    db, _tech = database()
+    _flat, ground, between = capacitance(db, tech)
+    perNet: dict = {}
+    for c in result.capacitors:
+        if c.node2 == "0":
+            perNet[c.net1] = perNet.get(c.net1, 0.0) + c.value
+    assert perNet == pytest.approx(ground, rel=1e-6)
+    coupled = sum(c.value for c in result.capacitors if c.node2 != "0")
+    assert coupled == pytest.approx(sum(between.values()), rel=1e-9)
+
+
+def test_the_gate_is_fed_through_poly_resistance():
+    (result, _notes), _tech = network()
+    gates = {d.terminals["G"] for d in result.devices}
+    assert all(node != "A" for node in gates)  # not shorted to the pin
+    poly = [r for r in result.resistors if r.layer == "GatPoly"]
+    assert poly and {r.net for r in poly} == {"A"}
+    assert all(any(g in (r.node1, r.node2) for r in poly) for g in gates)
+
+
 NETLIST = """* bench
 .SUBCKT inv A Y VDD VSS
 XM1 Y A VSS VSS nfet w=1u l=0.13u
@@ -195,9 +296,20 @@ def test_app_extracts_the_starter_inverter_and_writes_its_view(run):
     assert all(ground > 0 for ground, _coupled in run["rows"].values())
     lines = [ln for ln in run["file"].splitlines() if ln and not ln.startswith("*")]
     assert lines[0] == ".subckt inv A Y VDD VSS"
+    assert any(ln.startswith("XM1 ") and ln.endswith("sg13_lv_nmos w=2u l=0.13u") for ln in lines)
+    assert any(ln.startswith("XM2 ") and ln.endswith("sg13_lv_pmos w=4u l=0.13u") for ln in lines)
+    assert sum(ln.startswith("R") for ln in lines) == sum(run["resistors"].values()) > 0
+    assert set(run["resistors"]) == {"A", "Y", "VDD", "VSS"}
+    assert "wiring resistor(s)" in run["summary"]
+
+
+def test_wiring_resistance_can_be_switched_off_in_the_panel(run):
+    off = run["capOnly"]
+    assert "no wiring resistance" in off["summary"]
+    lines = [ln for ln in off["file"].splitlines() if ln and not ln.startswith("*")]
+    assert not any(ln.startswith("R") for ln in lines)
     assert "XM1 Y A VSS VSS sg13_lv_nmos w=2u l=0.13u" in lines
     assert "XM2 Y A VDD VDD sg13_lv_pmos w=4u l=0.13u" in lines
-    assert not any(ln.startswith("R") for ln in lines)
 
 
 def test_app_simulates_the_extracted_cell_only_when_post_layout_is_on(run):
@@ -209,9 +321,11 @@ def test_app_simulates_the_extracted_cell_only_when_post_layout_is_on(run):
     assert "extracted from layout" not in run["after"]["netlist"]
 
 
-def test_extracted_wiring_slows_the_inverter_slightly(run):
+def test_extracted_wiring_slows_the_inverter_and_resistance_slows_it_more(run):
     before, post, after = (run[k]["crossings"] for k in ("before", "post", "after"))
-    assert len(before) == len(post) == len(after) == 2
-    for a, b, c in zip(before, post, after):
-        assert 0.2e-12 < b - a < 10e-12  # wiring adds delay, a few picoseconds at most
-        assert abs(c - a) < 0.05e-12  # switching it off restores the schematic result
+    capOnly = run["capOnly"]["run"]["crossings"]
+    assert len(before) == len(post) == len(after) == len(capOnly) == 2
+    for a, b, c, d in zip(before, post, after, capOnly):
+        assert 0.2e-12 < d - a < 10e-12  # capacitance alone: a few picoseconds at most
+        assert d - a < b - a < 20e-12  # with resistance: more, still small for one gate
+        assert abs(c - a) < 0.05e-12  # switching post-layout off restores the schematic result
