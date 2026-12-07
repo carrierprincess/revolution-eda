@@ -60,6 +60,7 @@ from PySide6.QtWidgets import (
 )
 
 import revoedaEditor.backend.bindkeys as bkeys
+import revoedaEditor.backend.kits as kits
 import revoedaEditor.backend.dataDefinitions as ddef
 import revoedaEditor.backend.editFunctions as edf
 import revoedaEditor.backend.libraryMethods as libm
@@ -73,6 +74,7 @@ import revoedaEditor.fileio.importSpice as impspice
 import revoedaEditor.fileio.importVacask as impvacask
 import revoedaEditor.fileio.importVeriloga as impvlga
 import revoedaEditor.fileio.importXschemSym as impxsym
+from revoedaEditor.gui.newProject import newProjectDialog
 import revoedaEditor.gui.fileDialogues as fd
 import revoedaEditor.backend.itemIcons as itemIcons
 import revoedaEditor.gui.flatFrameStyle as ffs
@@ -446,8 +448,16 @@ class MainWindow(QMainWindow):
         self.menuOptions = self.mainW_menubar.addMenu("&Options")
         self.menuWindow = self.mainW_menubar.addMenu("&Window")
         self.menuHelp = self.mainW_menubar.addMenu("&Help")
+        self.menuFile.addAction(self.newProjectAction)
         self.menuFile.addAction(self.openProjectAction)
         self.recentProjectsMenu = self.menuFile.addMenu("Recent Projects")
+        self.examplesMenu = self.menuFile.addMenu("Open Example")
+        self.examplesMenu.setToolTipsVisible(True)
+        for kit in kits.availableKits():
+            if kit.hasExample:
+                action = self.examplesMenu.addAction(f"Inverter on {kit.title}")
+                action.setToolTip(kit.technology or kit.title)
+                action.triggered.connect(partial(self.openExampleClick, kit))
         self.menuFile.addSeparator()
         self.menuFile.addAction(self.exitAction)
         self.menuTools.addAction(self.libraryBrowserAction)
@@ -505,6 +515,9 @@ class MainWindow(QMainWindow):
         self.menuOptions.addAction(self.optionsAction)
 
     def _createActions(self):
+        self.newProjectAction = QAction("New Project...", self)
+        self.newProjectAction.setShortcut("Ctrl+Shift+N")
+        self.newProjectAction.setToolTip("Start an empty project on one of the process kits")
         self.openProjectAction = QAction("Open Project...", self)
         self.openProjectAction.setShortcut("Ctrl+Shift+O")
         exitIcon = QIcon(":/icons/external.png")
@@ -637,6 +650,7 @@ class MainWindow(QMainWindow):
         self.setupPDKsAction.triggered.connect(self.setupPDKsClick)
         self.setupLibrariesAction.triggered.connect(self.setupLibrariesClick)
         self.openProjectAction.triggered.connect(self.openProjectClick)
+        self.newProjectAction.triggered.connect(self.newProjectClick)
         self.helpAction.triggered.connect(self.helpClick)
         self.aboutAction.triggered.connect(self.aboutClick)
         self.licenseAction.triggered.connect(self.licenseClick)
@@ -685,6 +699,21 @@ class MainWindow(QMainWindow):
         )
         if selected_dir:
             self.projectManager.switch_project(Path(selected_dir))
+
+    def newProjectClick(self):
+        """File → New Project: pick a name, a folder and a kit; restarts into it."""
+        dialog = newProjectDialog(self, kits.availableKits(), Path.home() / "revoeda_projects")
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.project is not None:
+            self.projectManager.switch_project(dialog.project)
+
+    def openExampleClick(self, kit):
+        """File → Open Example: write the kit's example once, then restart into it."""
+        try:
+            project = kits.exampleProject(Path.home() / "revoeda_projects", kit)
+        except (OSError, ValueError) as error:
+            self.logger.error(f"Could not open the {kit.title} example: {error}")
+            return
+        self.projectManager.switch_project(project)
 
     def _updateRecentProjectsMenu(self):
         """Rebuild the Recent Projects submenu from the store."""

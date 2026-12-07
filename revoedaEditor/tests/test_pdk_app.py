@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: MPL-2.0
+#
+# RevoEDA
+# Copyright (c) 2026 carrierprincess
+
+"""The whole application on kits other than the bundled one.
+
+Each kit runs in its own process (see ``pdkAppRun.py``): a project that
+selects the kit, a layout editor, the rule check panel, the layout versus
+schematic panel, and layout cells created from the schematic.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import revoedaEditor.tests.test_pdk_agnostic as cases
+
+RUNNER = Path(__file__).resolve().parent / "pdkAppRun.py"
+
+
+@pytest.fixture(scope="module", params=cases.STUBS)
+def run(request, tmp_path_factory):
+    home = tmp_path_factory.mktemp(f"home_{request.param}")
+    env = dict(os.environ, HOME=str(home), QT_QPA_PLATFORM="offscreen")
+    env.pop("REVOEDA_PDK_PATH", None)
+    done = subprocess.run([sys.executable, str(RUNNER), request.param], env=env, cwd=str(home),
+                          capture_output=True, text=True, timeout=240)
+    lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
+    assert lines, f"no result from {request.param}:\n{done.stdout[-2000:]}\n{done.stderr[-4000:]}"
+    return request.param, json.loads(lines[-1][len("RESULT "):])
+
+
+def sizes(kit):
+    d = cases.KITS[kit]["dims"]
+    return 4 * d["c"] / 1000, 8 * d["c"] / 1000, d["L"] / 1000
+
+
+def test_project_selects_the_kit_and_offers_its_checks(run):
+    kit, result = run
+    assert result["kit"] == cases.KITS[kit]["path"].name
+    assert {"Design Rule Check", "Layout vs Schematic"} <= set(result["checkMenu"])
+
+
+def test_drawn_inverter_is_clean_and_matches(run):
+    _kit, result = run
+    clean = result["drawn"]["clean"]
+    assert clean["rules"]["violations"] == [] and clean["rules"]["rules"] >= 17
+    assert clean["lvs"]["matched"], clean["lvs"]
+
+
+def test_narrow_gate_gets_markers_in_the_panel(run):
+    kit, result = run
+    narrow = result["drawn"]["narrowGate"]
+    assert cases.KITS[kit]["polyWidthRule"] in narrow["violations"]
+    assert narrow["markers"] >= 1
+
+
+def test_short_and_open_fail_in_the_panel(run):
+    _kit, result = run
+    short, opened = result["drawn"]["short"], result["drawn"]["open"]
+    assert not short["matched"] and any("same net" in p for p in short["problems"])
+    assert not opened["matched"] and "open" in opened["summary"]
+
+
+def test_cells_come_from_the_schematic_with_its_sizes(run):
+    kit, result = run
+    wn, wp, gate = sizes(kit)
+    assert result["loaded"]["added"] == 2
+    assert len(result["cells"]) == 2
+    for name, devices in result["alone"].items():
+        assert devices["rules"]["violations"] == [], name
+        assert len(devices["devices"]) == 1
+        _model, width, length = devices["devices"][0]
+        assert (width, length) == ((wp if "pfet" in name else wn), gate), name
+
+
+def test_wired_cells_match_until_one_is_resized(run):
+    _kit, result = run
+    assert result["wired"]["matched"], result["wired"]
+    assert len(result["wired"]["devices"]) == 2
+    resized = result["resized"]
+    assert not resized["matched"] and "sizes differ" in resized["summary"]
+    assert any("W=2.000" in p for p in resized["problems"])
+
+
+SIM_RUNNER = Path(__file__).resolve().parent / "pdkSimRun.py"
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_run_sim_switches_an_inverter_on_the_sky130_models(tmp_path):
+    env = dict(os.environ, HOME=str(tmp_path), QT_QPA_PLATFORM="offscreen")
+    env.pop("REVOEDA_PDK_PATH", None)
+    done = subprocess.run([sys.executable, str(SIM_RUNNER), "sky130_stub"], env=env,
+                          cwd=str(tmp_path), capture_output=True, text=True, timeout=240)
+    lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
+    assert lines, f"{done.stdout[-2000:]}\n{done.stderr[-4000:]}"
+    result = json.loads(lines[-1][len("RESULT "):])
+    assert result["kit"] == "sky130_stub"
+    assert result["bench"] == ["work", "tb_inv"]
+    assert "complete" in result["status"].lower(), result["status"]
+    netlist = "\n".join(result["netlist"])
+    assert "sky130_stub/models/ngspice/sky130_tt.lib.spice\" tt" in netlist
+    assert "sky130_fd_pr__nfet_01v8 w=0.68 l=0.15" in netlist
+    assert "sky130_fd_pr__pfet_01v8 w=1.36 l=0.15" in netlist
+    assert "pre_osdi" not in netlist  # this kit declares no compiled models
+    vout = result["vout"]
+    assert vout["before"] > 1.7 and vout["after"] > 1.7  # input low: output at the supply
+    assert abs(vout["during"]) < 0.05  # input high: output at ground
+
+
+def test_file_menu_offers_a_new_project_and_an_example_per_kit(run):
+    _kit, result = run
+    menu = result["fileMenu"]
+    assert menu.index("New Project...") < menu.index("Open Project...")
+    assert "Open Example" in menu
+    assert result["examples"] == ["Inverter on IHP SG13G2", "Inverter on GF180MCU (stub)",
+                                  "Inverter on SKY130 (stub)", "Inverter on defaultPDK"]
