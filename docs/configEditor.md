@@ -4,7 +4,6 @@ This guide explains how to use a `config` view to control netlisting in RevoEDA.
 config view lets you decide which cellview the netlister should use at each point in a
 hierarchy, for example `schematic`, `symbol`, `spice`, or `veriloga`.
 
-
 ## Quick Orientation
 
 - A **config view** is created as a normal cellview, but its purpose is netlisting control.
@@ -30,23 +29,16 @@ Typical uses include:
 
 1. Create a new cellview whose type and name include `config`.
 
-![configViewCreateDialogue.png](assets/configViewCreateDialogue.png)
-
 2. Choose the source schematic view that the config will control.
-
-![createNewConfigView.png](assets/createNewConfigView.png)
 
 3. Review the default switch/stop view lists. Click `OK` button.
 4. Open the config editor window.
-
-![ConfigViewEditDialogue.png](assets/ConfigViewEditDialogue.png)
 
 5. Use `File -> Update` to populate the hierarchy table.
 6. Change **View To** combobox for any cells you want to override.
 7. Save the config view.
 8. When creating a netlist from the schematic side, choose the config view instead of the
    plain schematic view.
-
 
 ## Creating a Config View
 
@@ -61,7 +53,6 @@ After that, RevoEDA opens a config-specific setup dialog where you choose:
 - the top-level schematic view the config is based on
 - the default **View List** used for switch-view traversal
 - the default **Stop List**
-
 
 ## Config Editor Window
 
@@ -133,7 +124,6 @@ This is especially useful when you want one block to netlist from:
 
 If you override a cell that has deeper hierarchy under it, then using `Update` may change the
 set of rows shown in the editor because the traversal path has changed.
-
 
 ## Netlisting with a Config View
 

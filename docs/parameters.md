@@ -57,8 +57,6 @@ You never edit it as raw JSON — the symbol editor manages it through a table.
 5. Save the symbol. Reload any open schematic that uses it before placing new
    instances.
 
-![Parameters table in Cellview Properties](assets/symbolLabelsDialogue.png)
-
 <!-- *Screenshot needed: the symbol editor's **Cellview Properties** dialog showing
 the **Parameters** group filled in for a MOSFET (rows for `w`, `l`, `nf`, and a
 `model` choice parameter), with the Symbol Labels and Symbol Attributes groups
@@ -112,8 +110,6 @@ Instance Options** form opens automatically before placement starts. Press
 **F3** at any time while placing to reopen it. Values entered here are
 remembered for the whole placement run.
 
-![Schematic Instance Options form](assets/schematicInstanceOptionsDialogue.png)
-
 <!-- *Screenshot needed: the placement options form for a MOSFET, showing the
 Library/Cell/View header, a **Parameters** section with typed rows (a checkbox
 for a boolean, a drop-down for the `model` choice, line edits for `w`/`l`/`nf`),
@@ -147,8 +143,6 @@ Selecting an instance and choosing **Edit → Object Properties...** (or the
 equivalent context action) opens the **Instance Properties** dialog. It shows
 the same parameter sections, plus a per-row **Visible** column that toggles
 whether each label is drawn next to the instance.
-
-![Instance Properties parameter sections](assets/schematicInstancePropertiesDialogue.png)
 
 <!-- *Screenshot needed: the Instance Properties dialog for a placed MOSFET
 instance, showing the Library Name/Cell Name/View Name/Instance Name/location

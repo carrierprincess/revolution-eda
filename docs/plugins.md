@@ -66,8 +66,6 @@ Most users only need three steps:
 2. The Plugin Registry window downloads plugin metadata from:
    `https://plugins.reveda.eu/plugins.json`
 
-<img src="assets/pluginsRegistry.png" alt="Plugins registry window" class="image fit" /> 
-
 2. Select a plugin and click `Download / Install`.
 3. After a successful installation, choose `Restart Now` to activate it immediately or `Later` to keep working.
 
