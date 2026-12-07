@@ -421,7 +421,14 @@ class editorView(QGraphicsView):
                                                      margin, margin)
                 else:
                     sourceRect = self.sceneRect()
-            self.scene().render(painter, targetRect, sourceRect)
+            # Print what the editor shows: a render at the paper's zoom must
+            # not open or collapse placed cells underneath the view.
+            scene = self.scene()
+            scene.passiveRender = True
+            try:
+                scene.render(painter, targetRect, sourceRect)
+            finally:
+                scene.passiveRender = False
             # Draw any view-level overlays (e.g. junction dots) that
             # scene.render() does not include.
             self._drawPrintOverlays(painter, sourceRect, targetRect)

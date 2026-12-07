@@ -84,10 +84,13 @@ Utilities:
   stripes, and that the analog pins wired are the analog pins asked for.
 
 Tiny Tapeout's own design rule check runs in its workflow when the folder is pushed to a
-GitHub repository made from its analog template. Nothing written here has been through that
-workflow yet. The metal 4 keep-out in the LEF file leaves the pins and stripes open and
-blocks the rest of the tile; compare it with a LEF file from an accepted project before a
-real submission.
+GitHub repository made from its analog template. A five-stage ring oscillator tile written
+this way passes that workflow, precheck included:
+[carrierprincess/tt-revoeda-ring5](https://github.com/carrierprincess/tt-revoeda-ring5).
+It has not been entered in a shuttle. The metal 4 keep-out in the LEF file leaves the pins
+and stripes open and blocks the rest of the tile; the precheck reads the LEF file but does
+not assemble a chip around it, so compare it with a LEF file from an accepted project
+before a real submission.
 
 ## Wiring extraction
 

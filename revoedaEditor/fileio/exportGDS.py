@@ -270,6 +270,15 @@ class gdsExporter:
         )
         parentCell.add(path)
 
+    @staticmethod
+    def _labelHeight(item) -> float:
+        """Text height in scene units: the editor draws a label ten units per point."""
+        try:
+            height = float(item.fontHeight)
+        except (TypeError, ValueError):
+            height = 0.0
+        return height * 10.0 if height > 0 else 100.0
+
     def _processLabel(self, item, parentCell, offset: Tuple[float, float] = (0.0, 0.0),
                       frameItem=None):
         ox, oy = offset
@@ -291,7 +300,7 @@ class gdsExporter:
         label = gdstk.Label(
             text=item.labelText,
             origin=(origin.x() - ox, origin.y() - oy),
-            magnification=float(item.fontHeight * self._dbu),
+            magnification=self._labelHeight(item),
             rotation=angle_rad,
             x_reflection=x_reflection,
             layer=gdsLayer,

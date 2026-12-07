@@ -28,7 +28,6 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QAction,
-    QActionGroup,
     QDesktopServices,
     QIcon,
     QImage,
@@ -505,9 +504,6 @@ class MainWindow(QMainWindow):
         self.menuInterface.addAction(self.layoutWorkbenchAction)
         self.menuInterface.addAction(self.vectorIconsAction)
         self.menuInterface.addAction(self.adaptIconsAction)
-        self.menuInterface.addSeparator()
-        self.menuLayoutFill = self.menuInterface.addMenu("Layout Fill")
-        self.menuLayoutFill.addActions(self.layoutFillGroup.actions())
         self.menuHelp.addAction(self.helpAction)
         self.menuHelp.addAction(self.licenseAction)
         self.menuHelp.addAction(self.checkUpdatesAction)
@@ -598,13 +594,6 @@ class MainWindow(QMainWindow):
         self.layoutWorkbenchAction.setToolTip(
             "Zoom about the cursor, middle-drag panning, world view, "
             "magnifier, layer hopping and the workbench layout keys")
-        self.layoutFillGroup = QActionGroup(self)
-        self.layoutFillGroup.setExclusive(True)
-        for style, label in self.LAYOUT_FILLS:
-            fillAction = QAction(label, self)
-            fillAction.setCheckable(True)
-            fillAction.setData(style)
-            self.layoutFillGroup.addAction(fillAction)
         self.quickRunSimAction = QAction(QIcon(":/icons/application-run.png"), "Run Sim (Ctrl+Shift+R)", self)
         self.quickPlotAction = QAction(QIcon(":/icons/application-wave.png"), "Waveforms", self)
 
@@ -671,8 +660,6 @@ class MainWindow(QMainWindow):
         self.smoothCanvasAction.toggled.connect(
             lambda checked: self._setInterfaceOption("smoothCanvas", checked))
         self.layoutWorkbenchAction.toggled.connect(self._setLayoutWorkbench)
-        self.layoutFillGroup.triggered.connect(
-            lambda action: self._setLayoutFill(action.data()))
         self.quickRunSimAction.triggered.connect(self._launchQuickSim)
         self.quickPlotAction.triggered.connect(self._launchQuickPlot)
 
@@ -992,15 +979,6 @@ class MainWindow(QMainWindow):
     # REVOEDA_CLASSIC_UI=1 turns all of them off for that run without
     # changing the stored choices.
     # ------------------------------------------------------------------
-    # how layer fills are drawn in layouts: (stored name, menu label)
-    LAYOUT_FILLS = (
-        ("hatchTint", "Hatch Lines + Tint"),
-        ("hatch", "Hatch Lines"),
-        ("solid", "Translucent Solid"),
-        ("outline", "Outline Only"),
-        ("stipple", "Classic Stipple"),
-    )
-    LAYOUT_FILL_DEFAULT = "hatchTint"
 
     INTERFACE_DEFAULTS = {
         "tabbedWorkspace": False,
@@ -1059,7 +1037,6 @@ class MainWindow(QMainWindow):
                 self._interfaceOption("layoutWorkbench"))
             self.flatFramesAction.setChecked(
                 self._interfaceOption("flatWindowFrames"))
-            self._setLayoutFill(self._storedLayoutFill(), store=False)
         finally:
             self._applyingInterfaceOptions = False
 
@@ -1337,30 +1314,6 @@ class MainWindow(QMainWindow):
                 pass
         for sub in self.centralW.mdiArea.subWindowList():
             self._applyTabIcon(sub, sub.widget(), vector, color)
-
-    def _storedLayoutFill(self) -> str:
-        if self._classicInterfaceForced():
-            return "stipple"
-        style = edf.appSettings().value(
-            "interface/layoutFill", self.LAYOUT_FILL_DEFAULT)
-        known = [name for name, _label in self.LAYOUT_FILLS]
-        return style if style in known else self.LAYOUT_FILL_DEFAULT
-
-    def _setLayoutFill(self, style: str, store: bool = True) -> None:
-        """Choose how layer fills are drawn; open layouts change at once."""
-        import revoedaEditor.common.layoutShapes as lshp
-        for action in self.layoutFillGroup.actions():
-            action.setChecked(action.data() == style)
-        scenes = []
-        for window in list(self.openViews.values()):
-            scene = getattr(getattr(window, "centralW", None), "scene", None)
-            if scene is not None:
-                scenes.append(scene)
-        lshp.applyFillStyle(style, scenes)
-        if store and not self._classicInterfaceForced():
-            settings = edf.appSettings()
-            settings.setValue("interface/layoutFill", style)
-            settings.sync()
 
     def _applyFrameStyle(self, sub) -> None:
         """Flat square frame and title bar for a sub-window, or the stock one."""

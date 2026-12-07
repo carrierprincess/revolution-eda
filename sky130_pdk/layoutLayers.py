@@ -107,17 +107,55 @@ _LAYERS = [
     ('cli1m', 'maskDrop', 115, 42, (150, 110, 80), 'd'),
 ]
 
+# How each layer is drawn. A conductor gets its own color and a line pattern; wells,
+# implants and markers are a dashed outline with almost no fill, so they do not bury
+# what is drawn inside them; cuts are bright. Layers not named here keep the color of
+# their row above.
+_COLORS = {
+    "nwell": (234, 179, 8), "dnwell": (163, 230, 53), "diff": (34, 197, 94),
+    "tap": (74, 222, 128), "nsdm": (217, 119, 6), "psdm": (245, 158, 11),
+    "hvi": (192, 132, 252), "poly": (220, 38, 38), "li1": (20, 184, 166),
+    "met1": (59, 130, 246), "met2": (236, 72, 153), "met3": (16, 185, 129),
+    "met4": (250, 204, 21), "met5": (168, 85, 247),
+    "licon1": (250, 250, 250), "mcon": (250, 250, 250), "via": (34, 211, 238),
+    "via2": (56, 189, 248), "via3": (125, 211, 252), "via4": (165, 243, 252),
+    "prBoundary": (56, 189, 248),
+}
+_PATTERNS = {
+    "diff": "solid", "tap": "solid", "poly": "cross", "li1": "falling",
+    "met1": "rising", "met2": "falling", "met3": "rising", "met4": "falling",
+    "met5": "rising", "capm": "cross", "cap2m": "cross",
+}
+
+
+def _look(name, purpose, color, kind):
+    """Color, pattern and pen style of one layer."""
+    color = _COLORS.get(name, color)
+    if kind == "v":
+        return color, "cut", Qt.SolidLine
+    if kind == "t":
+        return color, "solid", Qt.SolidLine
+    if kind == "p":
+        return color, "outline", Qt.SolidLine
+    if purpose == "fill":
+        return color, "dots", Qt.DashLine
+    if purpose == "drawing" and name in _PATTERNS:
+        return color, _PATTERNS[name], Qt.SolidLine
+    return color, "outline", Qt.DashLine
+
+
 LAYERS = {}
 pdkDrawingLayers, pdkViaLayers, pdkPinLayers, pdkTextLayers = [], [], [], []
 for _z, (_name, _purpose, _gds, _datatype, _color, _kind) in enumerate(_LAYERS, start=1):
+    _color, _pattern, _pen = _look(_name, _purpose, _color, _kind)
     _layer = ddef.layLayer(
         name=_name,
         purpose=_purpose,
-        pcolor=QColor(*_color, 220),
+        pcolor=QColor(*_color, 255),
         pwidth=1,
-        pstyle=Qt.SolidLine,
+        pstyle=_pen,
         bcolor=QColor(*_color, 127),
-        btexture=f"stipples/stipple{_z % 6 + 1}.txt",
+        btexture=f"stipples/{_pattern}.txt",
         z=_z,
         visible=True,
         selectable=True,

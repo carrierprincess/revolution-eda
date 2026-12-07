@@ -7,7 +7,6 @@ import os
 import pathlib
 from pathlib import Path
 
-import numpy as np
 from PySide6.QtCore import (Signal, Qt, QModelIndex)
 from PySide6.QtGui import (
     QPainter,
@@ -15,20 +14,24 @@ from PySide6.QtGui import (
     QStandardItem,
     QBrush,
     QColor,
+    QPen,
     QPixmap,
     QImage,
 )
 from PySide6.QtWidgets import (QTableView, QStyledItemDelegate,
                                QStyle, QHeaderView)
 
+import revoedaEditor.common.layoutShapes as lshp
 from revoedaEditor.backend.pdkLoader import lazyPDKModule
 
 fabproc = lazyPDKModule('process')
 laylyr = lazyPDKModule('layoutLayers')
 
 
+SWATCH_PEN_ROLE = Qt.UserRole + 20
+
+
 class layerDataModel(QStandardItemModel):
-    _file_content_cache = {}
     _pixmap_cache = {}
 
     def __init__(self, data: list):
@@ -54,14 +57,14 @@ class layerDataModel(QStandardItemModel):
                 revoeda_pdk_pathobj = pathlib.Path(revoeda_pdk_path)
 
             texturePath = revoeda_pdk_pathobj.joinpath(layer.btexture)
-            _pixmap = QPixmap.fromImage(self.createImage(texturePath,
-                                                         layer.bcolor, 1))
-            # Create a brush with black background
+            # the same tile the layout is filled with
+            _pixmap = lshp.textureCache.getCachedPixmap(texturePath, layer.bcolor)
             brush = QBrush(QColor('black'))
-            # Set the texture pattern over the black background
             brush.setTexture(_pixmap)
             item = QStandardItem()
             item.setBackground(brush)
+            # the swatch is drawn as a shape of this layer: fill plus outline
+            item.setData(QPen(layer.pcolor, 1.5, layer.pstyle), SWATCH_PEN_ROLE)
             item.setEditable(False)
             self.setItem(row, 0, item)
             nameItem = QStandardItem(layer.name)
@@ -93,66 +96,36 @@ class layerDataModel(QStandardItemModel):
             for layer in layerlist
         ]
 
-    @classmethod
-    def readFileContent(cls, filePath):
-        if filePath not in cls._file_content_cache:
-            try:
-                with open(filePath, "r") as file:
-                    cls._file_content_cache[filePath] = file.read()
-            except FileNotFoundError:
-                print(f"Error: Stipple not found: {filePath}")
-                return ""
-            except Exception as e:
-                print(f"Error reading Stipple file {filePath}: {e}")
-                return ""
-        return cls._file_content_cache[filePath]
-
-    @classmethod
-    def createImage(cls, filePath: Path, color: QColor, scale: int = 1):
-        content = cls.readFileContent(str(filePath))
-
-        # Use numpy's loadtxt for faster parsing of text data
-        data = np.loadtxt(content.splitlines(), dtype=np.uint8)
-
-        # Scale up the pattern by repeating each pixel
-        data_scaled = np.repeat(np.repeat(data, scale, axis=0), scale, axis=1)
-
-        height, width = data_scaled.shape
-
-        # Create QImage with Format_ARGB32 (not premultiplied)
-        image = QImage(width, height, QImage.Format.Format_ARGB32)
-        # Fill with transparent pixels first
-        image.fill(Qt.black)
-
-        # Create painter to draw on the image
-        painter = QPainter(image)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QBrush(color))
-
-        # Draw solid rectangles for each pixel that should be colored
-        for i in range(height):
-            for j in range(width):
-                if data_scaled[i, j] == 1:  # Draw colored pixel
-                    painter.drawRect(j, i, 1, 1)
-
-        painter.end()
-        return image
-
 
 class TextureDelegate(QStyledItemDelegate):
+    """Draws a layer's swatch as a small shape on the layout canvas: the
+    layer's fill inside its own outline, so layers that are only an outline
+    in the layout are still told apart here."""
+
+    CANVAS = QColor(4, 6, 10)
+
     def paint(self, painter, option, index):
-        if index.column() == 0 and option.state & QStyle.State_Selected:
-            # Get the original brush from the model
-            brush = index.data(Qt.BackgroundRole)
-            if brush:
-                # Create a semi-transparent version
-                painter.fillRect(option.rect, brush)
-                # Add selection overlay with transparency
-                selectionColor = option.palette.highlight().color()
-                selectionColor.setAlpha(100)  # Adjust alpha as needed
-                painter.fillRect(option.rect, selectionColor)
+        if index.column() != 0:
+            super().paint(painter, option, index)
             return
-        super().paint(painter, option, index)
+        painter.save()
+        painter.fillRect(option.rect, self.CANVAS)
+        shape = option.rect.adjusted(4, 4, -4, -4)
+        brush = index.data(Qt.BackgroundRole)
+        if brush:
+            painter.setBrushOrigin(shape.topLeft())
+            painter.fillRect(shape, brush)
+        pen = index.data(SWATCH_PEN_ROLE)
+        if pen is not None:
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(shape)
+        if option.state & QStyle.State_Selected:
+            selectionColor = option.palette.highlight().color()
+            painter.setPen(QPen(selectionColor, 2))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(option.rect.adjusted(1, 1, -1, -1))
+        painter.restore()
 
 
 class layerViewTable(QTableView):

@@ -672,10 +672,20 @@ class layoutWorkbench(QObject):
         scale = min(image.width() / bounds.width(), image.height() / bounds.height())
         drawn = QRectF(0, 0, bounds.width() * scale, bounds.height() * scale)
         drawn.moveCenter(QPointF(image.width() / 2, image.height() / 2))
-        scene.render(painter, drawn, bounds)
+        self._renderPassive(scene, painter, drawn, bounds)
         painter.end()
         self._minimap = image
         self._minimapSource = bounds
+
+    @staticmethod
+    def _renderPassive(scene, painter, target: QRectF, source: QRectF) -> None:
+        """Draw the scene for an overlay without letting the overlay's zoom
+        decide which placed cells show their contents in the editor."""
+        scene.passiveRender = True
+        try:
+            scene.render(painter, target, source)
+        finally:
+            scene.passiveRender = False
 
     def _imageRectIn(self, box: QRect) -> QRectF:
         """Where the drawn part of the minimap sits inside its box."""
@@ -700,7 +710,7 @@ class layoutWorkbench(QObject):
         image.fill(QColor(0, 0, 0))
         painter = QPainter(image)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        scene.render(painter, QRectF(0, 0, size, size), source)
+        self._renderPassive(scene, painter, QRectF(0, 0, size, size), source)
         painter.end()
         self._lens = image
         self._lensAt = QPoint(pos)

@@ -177,6 +177,9 @@ def sceneLibrary(editor):
         exporter.unit = exporter.precision = 1e-6 / float(getattr(process, "dbu", 1000))
         exporter._buildLibrary().write_gds(str(path))
         library = gdstk.read_gds(str(path), unit=1e-6)
+    for cell in library.cells:
+        for label in cell.labels:  # reading in microns rescales positions but not text heights
+            label.magnification *= exporter.unit / 1e-6
     top = next(cell for cell in library.cells if cell.name == exporter._topCell.name)
     return library, top
 

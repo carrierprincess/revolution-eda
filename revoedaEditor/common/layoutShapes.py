@@ -76,106 +76,49 @@ def _undoStack():
     return _us
 
 class textureCache:
-    _file_content_cache: ClassVar[dict] = {}
+    """Fill tiles for layers: a light tint of the layer's color under a line pattern.
+
+    The pattern is read from the name of the layer's texture file, so a kit chooses it
+    per layer: ``outline`` (almost no fill, for wells, implants and markers), ``solid``,
+    ``rising``, ``falling``, ``cross``, ``dots`` and ``cut``. Any other name gets one of
+    the line patterns, fixed per layer.
+    """
     _pixmap_cache: ClassVar[dict] = {}
+    MASK_PATTERNS = ("outline", "solid", "rising", "falling", "cross", "dots", "cut")
+    _TILE = 24
 
     @classmethod
-    def readFileContent(cls, filePath):
-        if filePath not in cls._file_content_cache:
-            with open(filePath, "r") as file:
-                cls._file_content_cache[filePath] = file.read()
-        return cls._file_content_cache[filePath]
+    def patternOf(cls, filePath, color: QColor) -> str:
+        kind = Path(filePath).stem
+        if kind in cls.MASK_PATTERNS:
+            return kind
+        return ("rising", "falling", "cross", "dots")[
+            zlib.crc32(f"{Path(filePath).name}{color.name()}".encode()) % 4]
 
     @classmethod
-    def createImage(cls, filePath: Path, color: QColor, scale: int = 1) -> QImage:
-        content = cls.readFileContent(str(filePath))
-
-        # Use numpy's loadtxt for faster parsing of text data
-        data = np.loadtxt(content.splitlines(), dtype=np.uint8)
-
-        # Scale up the pattern by repeating each pixel
-        data_scaled = np.repeat(np.repeat(data, scale, axis=0), scale, axis=1)
-
-        height, width = data_scaled.shape
-
-        # Create QImage with Format_ARGB32
-        image = QImage(width, height, QImage.Format.Format_ARGB32)
-        image.fill(Qt.transparent)
-
-        # Build ARGB pixel data directly using numpy (much faster than per-pixel QPainter)
-        # Create semi-transparent color (90% opacity)
-        transparent_color = QColor(color)
-        transparent_color.setAlpha(230)
-        r, g, b, a = transparent_color.red(), transparent_color.green(), transparent_color.blue(), transparent_color.alpha()
-
-        # ARGB32 layout: each pixel is 4 bytes [B, G, R, A] on little-endian
-        pixels = np.zeros((height, width, 4), dtype=np.uint8)
-        mask = data_scaled == 1
-        pixels[mask, 0] = b
-        pixels[mask, 1] = g
-        pixels[mask, 2] = r
-        pixels[mask, 3] = a
-
-        # Copy numpy buffer into QImage scanlines
-        for row in range(height):
-            ptr = image.scanLine(row)
-            row_bytes = pixels[row].tobytes()
-            ptr[0:len(row_bytes)] = row_bytes
-
-        return image
-
-    # How layer fills are drawn. "stipple" is the PDK's own bitmap pattern;
-    # the others are generated here and ignore the bitmap's contents.
-    FILL_STYLES = ("stipple", "solid", "hatch", "hatchTint", "outline")
-    fillStyle: ClassVar[str] = "hatchTint"
-    _HATCH_TILE = 24
-    _HATCH_KINDS = 6
-
-    @classmethod
-    def createStyledImage(cls, filePath, color: QColor, style: str) -> QImage:
-        """Seamless fill tile for the generated styles, drawn anti-aliased."""
-        size = cls._HATCH_TILE
-        # drawn in physical pixels so lines stay even on scaled displays
-        pixels = cls.tilePixels(style)
+    def createImage(cls, filePath, color: QColor) -> QImage:
+        """Seamless fill tile, drawn anti-aliased in physical pixels."""
+        size = cls._TILE
+        pixels = cls.tilePixels()
         image = QImage(pixels, pixels, QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(Qt.transparent)
-        if style == "outline":
-            return image
         painter = QPainter(image)
         painter.scale(pixels / size, pixels / size)
-        base = QColor(color)
-        if style == "solid":
-            base.setAlpha(95)
-            painter.fillRect(0, 0, size, size, base)
-            painter.end()
-            return image
-        if style == "hatchTint":
-            base.setAlpha(45)
-            painter.fillRect(0, 0, size, size, base)
-        line = QColor(color)
-        line.setAlpha(210)
-        pen = QPen(line, 1.0)
+        kind = cls.patternOf(filePath, color)
+        tint = QColor(color)
+        tint.setAlpha({"outline": 18, "cut": 170}.get(kind, 88))
+        painter.fillRect(0, 0, size, size, tint)
+        line = QColor(color).lighter(130)
+        line.setAlpha(125)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setPen(pen)
-        # one of a few hatches, fixed per (pattern file, color) so a layer
-        # always gets the same one
-        kind = zlib.crc32(
-            f"{Path(filePath).name}{color.name()}".encode()) % cls._HATCH_KINDS
-        if kind in (0, 2):  # rising diagonals
-            step = 12
-            for c in range(-size, 3 * size, step):
+        painter.setPen(QPen(line, 1.0))
+        if kind in ("rising", "cross"):
+            for c in range(-size, 3 * size, 8):
                 painter.drawLine(QPointF(c, 0), QPointF(c - size, size))
-        if kind in (1, 2):  # falling diagonals
-            step = 12
-            for c in range(-2 * size, 2 * size, step):
+        if kind in ("falling", "cross"):
+            for c in range(-2 * size, 2 * size, 8):
                 painter.drawLine(QPointF(c, 0), QPointF(c + size, size))
-        if kind == 3:  # horizontal
-            for y in range(4, size, 8):
-                painter.drawLine(QPointF(0, y), QPointF(size, y))
-        if kind == 4:  # vertical
-            for x in range(4, size, 8):
-                painter.drawLine(QPointF(x, 0), QPointF(x, size))
-        if kind == 5:  # dots
+        if kind == "dots":
             painter.setPen(Qt.NoPen)
             painter.setBrush(line)
             for x in range(4, size, 8):
@@ -185,13 +128,10 @@ class textureCache:
         return image
 
     @classmethod
-    def deviceScale(cls, style: str | None = None) -> float:
-        """Physical pixels per logical pixel for fill tiles: the scale the
-        windows are really drawn at for the generated styles (with fractional
-        scaling the screen itself reports a rounded-up value), 1 for the
-        classic bitmaps."""
-        if (style or cls.fillStyle) == "stipple":
-            return 1.0
+    def deviceScale(cls) -> float:
+        """Physical pixels per logical pixel for fill tiles: the scale the windows
+        are really drawn at (with fractional scaling the screen itself reports a
+        rounded-up value)."""
         ratios = [w.devicePixelRatio() for w in QGuiApplication.topLevelWindows()
                   if w.isVisible()]
         if not ratios:
@@ -200,67 +140,22 @@ class textureCache:
         return float(max(ratios))
 
     @classmethod
-    def tilePixels(cls, style: str | None = None) -> int:
-        """Side of a generated tile in physical pixels. A multiple of 6 so
-        every hatch line lands on the same sub-pixel phase."""
-        return max(6, round(cls._HATCH_TILE * cls.deviceScale(style) / 6) * 6)
+    def tilePixels(cls) -> int:
+        """Side of a tile in physical pixels. A multiple of 8 so every line of a
+        pattern lands on the same sub-pixel phase."""
+        return max(8, round(cls._TILE * cls.deviceScale() / 8) * 8)
 
     @classmethod
     def getCachedPixmap(cls, texturePath, color):
-        style = cls.fillStyle
-        cache_key = (str(texturePath), color.name(), style, cls.tilePixels(style))
+        cache_key = (str(texturePath), color.name(), cls.tilePixels())
         if cache_key not in cls._pixmap_cache:
-            if style == "stipple":
-                image = cls.createImage(texturePath, color, 1)
-            else:
-                image = cls.createStyledImage(texturePath, color, style)
-            pixmap = QPixmap.fromImage(image)
-            cls._pixmap_cache[cache_key] = pixmap
+            cls._pixmap_cache[cache_key] = QPixmap.fromImage(
+                cls.createImage(texturePath, color))
         return cls._pixmap_cache[cache_key]
 
     @classmethod
     def clearCaches(cls):
-        cls._file_content_cache.clear()
         cls._pixmap_cache.clear()
-
-
-def applyFillStyle(style: str, scenes=()) -> None:
-    """Switch how layer fills are drawn, including in already open layouts."""
-    if style not in textureCache.FILL_STYLES:
-        style = "stipple"
-    textureCache.fillStyle = style
-    laylyr = importPDKModule("layoutLayers")
-    if laylyr is None:
-        return
-    pdkDir = Path(laylyr.__file__).parent
-    # brushes shared by every shape of a layer: swap their texture in place
-    for key, cached in layoutShape._pen_brush_cache.items():
-        texturePath = pdkDir.joinpath(key[6])
-        for name, color in (("brush", QColor(key[5])),
-                            ("selectedBrush", QColor("yellow")),
-                            ("stretchBrush", QColor("red"))):
-            cached[name].setTexture(
-                textureCache.getCachedPixmap(texturePath, color))
-    for scene in scenes:
-        try:
-            for item in scene.items():
-                if hasattr(item, "_transformedBrush"):
-                    item._transformedBrush = None
-                # throw away the item's cached rendering, including the
-                # part outside the viewport that update() alone would keep
-                mode = item.cacheMode()
-                if mode != QGraphicsItem.CacheMode.NoCache:
-                    item.setCacheMode(QGraphicsItem.CacheMode.NoCache)
-                    item.setCacheMode(mode)
-                item.update()
-                for holder in (item, getattr(item, "_via", None)):
-                    for _m, _pen, brush, layer in getattr(
-                            holder, "_enclosureLayers", []) or []:
-                        brush.setTexture(textureCache.getCachedPixmap(
-                            pdkDir.joinpath(layer.btexture), layer.bcolor))
-            scene.update()
-        except RuntimeError:
-            continue
 
 
 class layoutShape(QGraphicsItem):
@@ -1140,6 +1035,19 @@ class layoutInstance(layoutShape):
             or self._userCollapsed
             or self.hierDepth() > displayLevel
         )
+
+        if getattr(scene, "passiveRender", False):
+            # A second picture of the scene (overview, magnifier) is drawn at
+            # its own zoom. Whether children are shown is scene state that
+            # belongs to the editor's view, so draw what is there and change
+            # nothing: a box where the view has the cell collapsed or not yet
+            # loaded, otherwise the children draw themselves.
+            if self._childrenHidden or self._deferredLoader is not None:
+                rect = self._childrenBounds()
+                painter.setPen(QPen(QColor(150, 150, 150), 0))
+                painter.setBrush(QColor(100, 100, 100, 60))
+                painter.drawRect(rect)
+            return
 
         if collapsed:
             # --- Collapsed: hide children, draw a labelled bounding rect ---
