@@ -1,0 +1,414 @@
+[
+ {
+  "viewType": "schematic",
+  "schemaVersion": "1.0"
+ },
+ {
+  "snapGrid": [
+   10,
+   10
+  ]
+ },
+ {
+  "type": "txt",
+  "st": [
+   -240,
+   -140
+  ],
+  "tc": "Gated ring oscillator testbench: the enable rises at 0.5 ns (Press Ctrl+R -> Run)",
+  "ff": "Arial",
+  "fs": "Regular",
+  "th": 12,
+  "ta": "Left",
+  "to": "R0",
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "vdc",
+  "view": "symbol",
+  "nam": "VSUP",
+  "ic": 1,
+  "ld": {
+   "@instName": [
+    "VSUP",
+    true
+   ],
+   "@VDC": [
+    "1.8",
+    true
+   ]
+  },
+  "loc": [
+   -240,
+   0
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "work",
+  "cell": "ring5en",
+  "view": "symbol",
+  "nam": "X1",
+  "ic": 3,
+  "ld": {
+   "@instName": [
+    "X1",
+    true
+   ],
+   "@cellName": [
+    "ring5en",
+    false
+   ]
+  },
+  "loc": [
+   100,
+   0
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "cap",
+  "view": "symbol",
+  "nam": "CL",
+  "ic": 4,
+  "ld": {
+   "@instName": [
+    "CL",
+    true
+   ],
+   "@C": [
+    "5f",
+    true
+   ]
+  },
+  "loc": [
+   260,
+   30
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "gnd",
+  "view": "symbol",
+  "nam": "GND1",
+  "ic": 5,
+  "ld": {},
+  "loc": [
+   -240,
+   80
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "gnd",
+  "view": "symbol",
+  "nam": "GND2",
+  "ic": 6,
+  "ld": {},
+  "loc": [
+   100,
+   80
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "scn",
+  "st": [
+   -240,
+   -40
+  ],
+  "end": [
+   -240,
+   -90
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -240,
+   -90
+  ],
+  "end": [
+   100,
+   -90
+  ],
+  "nam": "vdd",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   100,
+   -90
+  ],
+  "end": [
+   100,
+   -50
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   160,
+   0
+  ],
+  "end": [
+   260,
+   0
+  ],
+  "nam": "vout",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   260,
+   0
+  ],
+  "end": [
+   340,
+   0
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scp",
+  "st": [
+   340,
+   0
+  ],
+  "pn": "vout",
+  "pd": "Output",
+  "pt": "Signal",
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "scn",
+  "st": [
+   -240,
+   40
+  ],
+  "end": [
+   -240,
+   80
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -240,
+   80
+  ],
+  "end": [
+   100,
+   80
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   100,
+   50
+  ],
+  "end": [
+   100,
+   80
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   100,
+   80
+  ],
+  "end": [
+   260,
+   80
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   260,
+   60
+  ],
+  "end": [
+   260,
+   80
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "vpulse",
+  "view": "symbol",
+  "nam": "VEN",
+  "ic": 7,
+  "ld": {
+   "@instName": [
+    "VEN",
+    true
+   ],
+   "@V1": [
+    "0",
+    false
+   ],
+   "@V2": [
+    "1.8",
+    false
+   ],
+   "@TD": [
+    "0.5n",
+    false
+   ],
+   "@TR": [
+    "50p",
+    false
+   ],
+   "@TF": [
+    "50p",
+    false
+   ],
+   "@PW": [
+    "20n",
+    false
+   ],
+   "@PER": [
+    "40n",
+    true
+   ]
+  },
+  "loc": [
+   -90,
+   0
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "scn",
+  "st": [
+   -90,
+   -40
+  ],
+  "end": [
+   -90,
+   -60
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -90,
+   -60
+  ],
+  "end": [
+   0,
+   -60
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   0,
+   -60
+  ],
+  "end": [
+   0,
+   0
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   0,
+   0
+  ],
+  "end": [
+   40,
+   0
+  ],
+  "nam": "en",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   -90,
+   40
+  ],
+  "end": [
+   -90,
+   80
+  ],
+  "nam": "",
+  "ns": 0
+ }
+]

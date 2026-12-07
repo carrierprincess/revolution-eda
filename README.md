@@ -107,7 +107,7 @@ data.
     poetry run revoeda
 
 1. **File > Open Example** and pick a kit. Each opens a finished inverter with schematic,
-   layout and testbench; IHP and SKY130 also include `ring5`, a five-stage ring oscillator.
+   layout and testbench; IHP and SKY130 also include `ring5`, a five-stage ring oscillator, and SKY130 adds `ring5en`, the same ring with an enable and an output buffer.
 2. **File > New Project** starts an empty project on any kit.
 
 Simulation needs `ngspice` on the path.

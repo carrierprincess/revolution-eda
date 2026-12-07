@@ -1,0 +1,493 @@
+[
+ {
+  "viewType": "symbol",
+  "schemaVersion": "1.0"
+ },
+ {
+  "snapGrid": [
+   10,
+   10
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   -40,
+   -30
+  ],
+  "end": [
+   40,
+   -30
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   40,
+   -30
+  ],
+  "end": [
+   40,
+   30
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   40,
+   30
+  ],
+  "end": [
+   -40,
+   30
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   -40,
+   30
+  ],
+  "end": [
+   -40,
+   -30
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   -20,
+   -12
+  ],
+  "end": [
+   -20,
+   12
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   -20,
+   -12
+  ],
+  "end": [
+   0,
+   0
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   -20,
+   12
+  ],
+  "end": [
+   0,
+   0
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "circle",
+  "cen": [
+   4,
+   0
+  ],
+  "end": [
+   8,
+   0
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   8,
+   0
+  ],
+  "end": [
+   24,
+   0
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   24,
+   0
+  ],
+  "end": [
+   24,
+   20
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   24,
+   20
+  ],
+  "end": [
+   -30,
+   20
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   -30,
+   20
+  ],
+  "end": [
+   -30,
+   0
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   -30,
+   0
+  ],
+  "end": [
+   -20,
+   0
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   40,
+   0
+  ],
+  "end": [
+   60,
+   0
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   0,
+   -50
+  ],
+  "end": [
+   0,
+   -30
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   0,
+   30
+  ],
+  "end": [
+   0,
+   50
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "line",
+  "st": [
+   -60,
+   0
+  ],
+  "end": [
+   -40,
+   0
+  ],
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "pin",
+  "st": [
+   -60,
+   0
+  ],
+  "nam": "EN",
+  "pd": "Input",
+  "pt": "Signal",
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "pin",
+  "st": [
+   60,
+   0
+  ],
+  "nam": "OUT",
+  "pd": "Output",
+  "pt": "Signal",
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "pin",
+  "st": [
+   0,
+   -50
+  ],
+  "nam": "VDD",
+  "pd": "Inout",
+  "pt": "Power",
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "pin",
+  "st": [
+   0,
+   50
+  ],
+  "nam": "VSS",
+  "pd": "Inout",
+  "pt": "Ground",
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "attr",
+  "nam": "pinOrder",
+  "def": "EN,OUT,VDD,VSS"
+ },
+ {
+  "type": "attr",
+  "nam": "SpiceNetlistLine",
+  "def": "@instName %pinOrder ring5en"
+ },
+ {
+  "type": "attr",
+  "nam": "lvsNetlistLine",
+  "def": "@instName %pinOrder ring5en"
+ },
+ {
+  "type": "label",
+  "st": [
+   -36,
+   -52
+  ],
+  "nam": "@instName",
+  "def": "[@instName]",
+  "txt": "X1",
+  "val": "X1",
+  "vis": true,
+  "lt": "NLPLabel",
+  "ht": 9,
+  "al": "Left",
+  "or": "R0",
+  "use": "Instance",
+  "loc": [
+   0,
+   0
+  ],
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "label",
+  "st": [
+   -36,
+   38
+  ],
+  "nam": "@cellName",
+  "def": "[@cellName]",
+  "txt": "ring5en",
+  "val": "ring5en",
+  "vis": true,
+  "lt": "NLPLabel",
+  "ht": 8,
+  "al": "Left",
+  "or": "R0",
+  "use": "Instance",
+  "loc": [
+   0,
+   0
+  ],
+  "fl": [
+   1,
+   1
+  ]
+ }
+]

@@ -1,0 +1,56 @@
+[
+ {
+  "viewType": "revbench",
+  "version": "2.0"
+ },
+ {
+  "design": {
+   "lib": "work",
+   "cell": "tb_ring5en",
+   "view": "schematic"
+  },
+  "simulator": "Auto",
+  "simulatorBin": "",
+  "temperature": 27.0,
+  "tempUnit": "C",
+  "includePaths": [],
+  "modelLibraries": [],
+  "icSet": {},
+  "nodeset": {},
+  "options": {
+   "reltol": "1e-4",
+   "abstol": "1e-12",
+   "vntol": "1e-6"
+  },
+  "pvt": {
+   "corners": [
+    "TT"
+   ],
+   "temps": [
+    27.0
+   ]
+  },
+  "variables": [],
+  "sweeps": [],
+  "analyses": [
+   {
+    "type": "tran",
+    "enabled": true,
+    "params": {
+     "tstep": "2p",
+     "tstop": "4n",
+     "tstart": "0",
+     "uic": false
+    }
+   }
+  ],
+  "outputs": [
+   {
+    "name": "VOUT",
+    "expr": "V(vout)",
+    "plot": true,
+    "save": true
+   }
+  ]
+ }
+]

@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import re
 import json
 import tempfile
 from pathlib import Path
@@ -109,6 +110,12 @@ class tileDialog(QDialog):
             edit.setPlaceholderText("what this pin carries")
             self.analogEdits.append(edit)
             form.addRow(f"ua[{index}]", edit)
+        # the digital pins the design uses; an output named here is not tied to ground
+        self.digitalEdit = QLineEdit("; ".join(
+            f"{name}={use}" for name, use in data.get("pinout", {}).items()
+            if use and not name.startswith("ua[")))
+        self.digitalEdit.setPlaceholderText("ui[0]=enable; uo[0]=divided output")
+        form.addRow("Digital pins", self.digitalEdit)
         self.analogSpin.valueChanged.connect(self._enablePins)
         self._enablePins(self.analogSpin.value())
         self.stripeSpins = {}
@@ -154,6 +161,11 @@ class tileDialog(QDialog):
         pinout = {f"ua[{i}]": edit.text().strip()
                   for i, edit in enumerate(self.analogEdits)
                   if i < count and edit.text().strip()}
+        for entry in self.digitalEdit.text().split(";"):
+            name, found, use = entry.partition("=")
+            name = name.strip()
+            if found and use.strip() and re.fullmatch(r"(ui|uo|uio)\[[0-7]\]", name):
+                pinout[name] = use.strip()
         nets = ["VDPWR", "VGND"] + (["VAPWR"] if self.vapwrCheck.isChecked() else [])
         return {"top": self.topEdit.text().strip(), "title": self.titleEdit.text().strip(),
                 "author": self.authorEdit.text().strip(),

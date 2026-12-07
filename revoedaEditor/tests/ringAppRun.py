@@ -5,7 +5,7 @@
 
 """Take an example ring oscillator through the whole flow, report as JSON.
 
-Run as ``python ringAppRun.py [kit folder]`` with ``HOME`` pointing at an empty
+Run as ``python ringAppRun.py [kit folder [cell]]`` with ``HOME`` pointing at an empty
 folder. Without a kit it opens the starter project; with one, that kit's
 example project. Opens the ``ring5`` layout (five placed inverters), runs the design
 rule check, layout versus schematic and parasitic extraction, then simulates
@@ -23,6 +23,7 @@ SOURCE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SOURCE))
 os.chdir(os.environ["HOME"])
 KIT = sys.argv[1] if len(sys.argv) > 1 else ""
+CELL = sys.argv[2] if len(sys.argv) > 2 else "ring5"
 LIBRARY = "work" if KIT else "ihp_demo"
 sys.argv = [str(SOURCE / "revoeda.py")]
 project = None
@@ -106,11 +107,12 @@ def run(first=False):
     periods = [b - a for a, b in zip(rises[1:], rises[2:])]  # skip the start-up cycle
     return {"status": b.statusLine.text(), "design": b.benchState["design"]["cell"],
             "low": min(v), "high": max(v), "cycles": len(rises),
+            "firstRise": rises[0] if rises else 0.0,
             "period": sum(periods) / len(periods) if periods else 0.0}
 
 
 out = {}
-layout = openView(LIBRARY, "ring5", "layout")
+layout = openView(LIBRARY, CELL, "layout")
 violations, checked, _seconds = ldrc.checkScene(layout.centralW.scene)
 out["rulesChecked"] = len(checked)
 out["violations"] = [f"{v.rule} {v.box}" for v in violations]
