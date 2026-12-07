@@ -9,8 +9,9 @@ and the same checks and tests run on all of them.
 | `sky130_stub` | SkyWater 130 nm | separate tap layer, local interconnect between contact and metal 1, netlist sizes written as bare micrometers |
 | `gf180mcu_stub` | GlobalFoundries 180 nm | both implants drawn, pins on a label datatype, 3.3 V gate length |
 
-Each kit holds layout layers, process settings, a short design rule table and a transistor
-extraction table. There is no device library, no parametric cells and no simulation models.
+Each kit holds layout layers, process settings, a short design rule table, a transistor
+extraction table and a device library with one NMOS and one PMOS symbol, enough to draw a
+schematic and compare a layout with it. There are no parametric cells and no simulation models.
 
 **These are not sign-off data.** The layer numbers and rule values were entered by hand from
 the public process documentation and have not been checked against the foundry decks. The rule

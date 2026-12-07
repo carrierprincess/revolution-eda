@@ -250,3 +250,31 @@ def test_stub_kits_do_not_claim_models_or_devices():
         config = json.loads((KITS[kit]["path"] / "config.json").read_text())
         assert "stub" in config["pdk_name"].lower()
         assert not (KITS[kit]["path"] / "models").exists()
+
+
+def test_fallback_kit_gives_each_layer_its_own_gds_number():
+    spec = importlib.util.spec_from_file_location("_layers_default", REPO / "defaultPDK" / "layoutLayers.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    seen: dict = {}
+    for layer in module.pdkAllLayers:
+        key = (layer.gdsLayer, layer.datatype)
+        label = f"{layer.name}.{layer.purpose}"
+        assert seen.setdefault(key, label) == label, f"{key} is both {seen[key]} and {label}"
+
+
+@pytest.mark.parametrize("kit", STUBS)
+def test_stub_symbols_netlist_as_models_the_extraction_knows(kit):
+    path = KITS[kit]["path"]
+    _rules, extract = tables(kit)
+    models = lvs.tableModels(extract)
+    libraries = [p for p in path.iterdir() if (p / "reveda.lib").exists()]
+    assert len(libraries) == 1
+    symbols = sorted(libraries[0].glob("*/symbol.json"))
+    assert len(symbols) == 2
+    for symbol in symbols:
+        attrs = {item["nam"]: item["def"] for item in json.loads(symbol.read_text())
+                 if item.get("type") == "attr"}
+        assert attrs["modelName"] in models
+        assert attrs["modelName"] in KITS[kit]["netlist"]
+        assert attrs["pinOrder"] == "D, G, S, B"
