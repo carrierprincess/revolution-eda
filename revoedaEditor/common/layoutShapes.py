@@ -136,8 +136,7 @@ class textureCache:
         """Seamless fill tile for the generated styles, drawn anti-aliased."""
         size = cls._HATCH_TILE
         # drawn in physical pixels so lines stay even on scaled displays
-        ratio = cls.tileScale(style)
-        pixels = max(1, round(size * ratio))
+        pixels = cls.tilePixels(style)
         image = QImage(pixels, pixels, QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(Qt.transparent)
         if style == "outline":
@@ -186,18 +185,30 @@ class textureCache:
         return image
 
     @classmethod
-    def tileScale(cls, style: str | None = None) -> float:
-        """Physical pixels per tile pixel: the screen scale for the generated
-        styles, 1 for the classic bitmaps."""
+    def deviceScale(cls, style: str | None = None) -> float:
+        """Physical pixels per logical pixel for fill tiles: the scale the
+        windows are really drawn at for the generated styles (with fractional
+        scaling the screen itself reports a rounded-up value), 1 for the
+        classic bitmaps."""
         if (style or cls.fillStyle) == "stipple":
             return 1.0
-        screen = QGuiApplication.primaryScreen()
-        return float(screen.devicePixelRatio()) if screen else 1.0
+        ratios = [w.devicePixelRatio() for w in QGuiApplication.topLevelWindows()
+                  if w.isVisible()]
+        if not ratios:
+            screen = QGuiApplication.primaryScreen()
+            ratios = [screen.devicePixelRatio() if screen else 1.0]
+        return float(max(ratios))
+
+    @classmethod
+    def tilePixels(cls, style: str | None = None) -> int:
+        """Side of a generated tile in physical pixels. A multiple of 6 so
+        every hatch line lands on the same sub-pixel phase."""
+        return max(6, round(cls._HATCH_TILE * cls.deviceScale(style) / 6) * 6)
 
     @classmethod
     def getCachedPixmap(cls, texturePath, color):
         style = cls.fillStyle
-        cache_key = (str(texturePath), color.name(), style, cls.tileScale(style))
+        cache_key = (str(texturePath), color.name(), style, cls.tilePixels(style))
         if cache_key not in cls._pixmap_cache:
             if style == "stipple":
                 image = cls.createImage(texturePath, color, 1)
@@ -352,7 +363,7 @@ class layoutShape(QGraphicsItem):
 
         if self._transformedBrush is None or self._lastScale != scale:
             self._transformedBrush = QBrush(brush)
-            transform = QTransform().scale(1 / (scale * textureCache.tileScale()), 1 / (scale * textureCache.tileScale()))
+            transform = QTransform().scale(1 / (scale * textureCache.deviceScale()), 1 / (scale * textureCache.deviceScale()))
             self._transformedBrush.setTransform(transform)
             self._lastScale = scale
 
@@ -2819,7 +2830,7 @@ class layoutVia(layoutShape):
         scale = max(scale, 1e-9)  # Prevent division by zero
         scaledBrush = QBrush(brush)
         scaledBrush.setTransform(
-            QTransform().scale(1 / (scale * textureCache.tileScale()), 1 / (scale * textureCache.tileScale()))
+            QTransform().scale(1 / (scale * textureCache.deviceScale()), 1 / (scale * textureCache.deviceScale()))
         )
         return scaledBrush
 
