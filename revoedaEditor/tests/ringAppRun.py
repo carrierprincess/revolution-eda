@@ -93,7 +93,9 @@ def run(first=False):
     for _ in range(400):
         pump(0.25)
         b = bench()
-        if b is not None and b.lastDataset is not None and b.activeProcess is None:
+        if b is not None and b.lastDataset is not None and b.activeProcess is None \
+                and not getattr(b, "_cornerProcesses", []) \
+                and not b.statusLine.text().startswith("Repeating"):
             break
     pump(0.5)
     b = bench()

@@ -926,7 +926,11 @@ def main():
         app.appMainW.show()
         verdict = runBench.run(app.appMainW, args.run_testbench)
         sys.stdout.flush()
-        os._exit(verdict)  # simulators and timers may still be winding down
+        # leave the way the window does when it is closed: ending the process
+        # under the libraries still at work is a crash on Windows
+        app.appMainW._restartingForProjectSwitch = True
+        app.appMainW.close()
+        sys.exit(verdict)
 
     console = app.appMainW.centralW.console
     with redirect_stdout(console), redirect_stderr(pcon.Redirect(console.errorwrite)):

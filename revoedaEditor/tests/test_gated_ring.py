@@ -60,7 +60,7 @@ def test_ring_waits_for_the_enable_and_then_runs(run):
 
 
 def test_extracted_wiring_slows_the_gated_ring(run):
-    assert run["post"]["status"].endswith("post-layout: ring5en")
+    assert "post-layout: ring5en" in run["post"]["status"]
     assert run["before"]["period"] < run["capOnly"]["period"] < run["post"]["period"]
 
 

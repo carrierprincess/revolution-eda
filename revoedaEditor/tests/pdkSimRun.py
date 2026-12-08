@@ -80,7 +80,9 @@ for _ in range(240):
     pump(0.25)
     benches = [sub.widget() for sub in mainWindow.centralW.mdiArea.subWindowList()
                if isinstance(sub.widget(), sim.SimMainWindow)]
-    if benches and benches[0].lastDataset is not None and benches[0].activeProcess is None:
+    if benches and benches[0].lastDataset is not None and benches[0].activeProcess is None \
+            and not getattr(benches[0], "_cornerProcesses", []) \
+            and not benches[0].statusLine.text().startswith("Repeating"):
         bench = benches[0]
         break
 result["status"] = benches[0].statusLine.text() if benches else "no bench window opened"

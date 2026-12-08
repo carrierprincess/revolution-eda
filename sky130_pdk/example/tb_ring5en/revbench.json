@@ -51,6 +51,9 @@
     "plot": true,
     "save": true
    }
-  ]
+  ],
+  "allCorners": true,
+  "monteCarlo": 12,
+  "conditionsChosen": true
  }
 ]

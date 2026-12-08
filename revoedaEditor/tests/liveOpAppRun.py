@@ -71,9 +71,13 @@ window.quickRunSimAction.trigger()
 runBench._pump(1.0)
 bench = window._simWindows[-1]
 end = time.time() + 120
-while time.time() < end and not bench.statusLine.text().startswith(
-        ("Simulation complete", "Not run", "Simulator exited")):
+while time.time() < end:
     runBench._pump(0.25)
+    line = bench.statusLine.text()
+    if line.startswith(("Not run", "Simulator exited")) or (
+            line.startswith(runBench.FINISHED) and bench.activeProcess is None
+            and not getattr(bench, "_cornerProcesses", [])):
+        break
 report["run"] = bench.statusLine.text()
 rawBefore = bench.lastNetlistPath.with_suffix(".raw").stat().st_mtime
 

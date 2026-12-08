@@ -336,7 +336,7 @@ def test_wiring_resistance_can_be_switched_off_in_the_panel(run):
 
 def test_app_simulates_the_extracted_cell_only_when_post_layout_is_on(run):
     assert "post-layout" not in run["before"]["status"]
-    assert run["post"]["status"].endswith("post-layout: inv")
+    assert "post-layout: inv" in run["post"]["status"]
     assert "post-layout" not in run["after"]["status"]
     assert "extracted from layout" in run["post"]["netlist"]
     assert "extracted from layout" not in run["before"]["netlist"]

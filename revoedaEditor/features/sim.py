@@ -1334,6 +1334,10 @@ def suggestedAnalysis(kind: str, deck: str = "") -> dict:
     return {"type": kind, "enabled": True, "params": params}
 
 
+FIRST_RUN_SAMPLES = 12  # Monte Carlo samples of a bench nobody has set up
+FIRST_RUN_SPREAD = True  # a first run also covers the corners and a short Monte Carlo
+
+
 def chosenAnalyses(deck: str) -> list[dict]:
     """The analyses a netlist is plainly drawn for, so a first run needs no
     setup: S-parameters between ports, a transient for a source that moves,
@@ -2599,6 +2603,14 @@ class SimMainWindow(QMainWindow):
     # Simulation Execution (External Xyce/Ngspice/VACASK or Built-in MNA)
     # ------------------------------------------------------------------
 
+    def _postLayoutNote(self) -> str:
+        """What the status line says of a run on extracted cells."""
+        if not self.postLayoutCheck.isChecked():
+            return ""
+        used = getattr(self, "postLayoutCells", [])
+        return (f", post-layout: {', '.join(used)}" if used
+                else ", post-layout: no extracted cell found")
+
     def chooseAnalyses(self) -> bool:
         """On a bench nobody has set up, pick the analyses from the
         schematic's sources. True when they were picked here."""
@@ -2612,6 +2624,13 @@ class SimMainWindow(QMainWindow):
             return False
         self._syncStateFromUi()
         self.benchState["analyses"] = chosenAnalyses(deck)
+        if FIRST_RUN_SPREAD and not self.benchState.get("conditionsChosen"):
+            # a first run shows the spread as well as the typical case: every
+            # corner the kit has, and a short Monte Carlo. Chosen once; what
+            # the user then sets is kept.
+            self.benchState["conditionsChosen"] = True
+            self.benchState["allCorners"] = True
+            self.benchState["monteCarlo"] = FIRST_RUN_SAMPLES
         if any(a["type"] == "sp" for a in self.benchState["analyses"]) \
                 and self.benchState.get("simulator", "Auto") == "Auto":
             self.benchState["simulator"] = "Ngspice"  # the one with S-parameters
@@ -2811,7 +2830,7 @@ class SimMainWindow(QMainWindow):
             text = "Complete: " + ", ".join(parts)
             if state["failed"]:
                 text += ", no result at " + ", ".join(state["failed"][:6])
-            self.statusLine.setText(text + note)
+            self.statusLine.setText(text + self._postLayoutNote() + note)
 
         def startNext() -> None:
             while waiting and len(self._cornerProcesses) < most:
@@ -3086,10 +3105,7 @@ class SimMainWindow(QMainWindow):
         status = f"Simulation complete: {ds.plotName}"
         if len(ds.runs) > 1:
             status += f", {len(ds.runs)} sweep points"
-        if self.postLayoutCheck.isChecked():
-            used = getattr(self, "postLayoutCells", [])
-            status += (f", post-layout: {', '.join(used)}" if used
-                       else ", post-layout: no extracted cell found")
+        status += self._postLayoutNote()
         try:
             if self.lastNetlistPath is not None and not deckHasSources(
                     self.lastNetlistPath.read_text(encoding="utf-8")):

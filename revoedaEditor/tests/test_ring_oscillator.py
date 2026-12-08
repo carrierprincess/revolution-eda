@@ -79,7 +79,7 @@ def test_the_ring_oscillates_rail_to_rail(run):
 
 def test_extracted_wiring_slows_the_ring_and_resistance_slows_it_more(run):
     before, post, capOnly = (run[k]["period"] for k in ("before", "post", "capOnly"))
-    assert run["post"]["status"].endswith("post-layout: ring5")
+    assert "post-layout: ring5" in run["post"]["status"]
     assert "post-layout" not in run["before"]["status"]
     assert before < capOnly < post
     assert post < 1.5 * before  # short wires: a slowdown, not a different circuit

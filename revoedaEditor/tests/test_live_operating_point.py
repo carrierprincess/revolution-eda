@@ -121,7 +121,7 @@ def test_dragging_with_the_middle_button_slides_the_schematic(trial):
 
 
 def test_the_operating_point_is_stamped_grayed_by_an_edit_and_solved_again(trial):
-    assert trial["run"].startswith("Simulation complete")
+    assert trial["run"].startswith(("Simulation complete", "Complete"))
     assert trial["status"].startswith("DC point on the drawing")
     assert any(label.startswith("vdd: 1.8") for label in trial["labels"])
     assert trial["overlaps"] == 0

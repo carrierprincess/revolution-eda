@@ -29,7 +29,8 @@ def test_the_example_ring_oscillator_runs_and_reports_from_the_command_line(tmp_
     done = launch(tmp_path, "--example", "sky130_pdk", "--run-testbench", "work/tb_ring5en")
     assert done.returncode == 0, done.stdout[-1500:] + done.stderr[-1500:]
     assert "Testbench: work/tb_ring5en" in done.stdout
-    assert "Status: Simulation complete" in done.stdout
+    # a first run covers the kit's corners as well as the typical case
+    assert "Status: Complete: 5 of 5 corner points" in done.stdout
     assert "Frequency of V(vout) = " in done.stdout  # it oscillates, and says how fast
 
 
