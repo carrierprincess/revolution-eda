@@ -111,3 +111,10 @@ def test_folded_rows_get_each_supplys_rails_strapped_into_one_piece(run):
     assert all(rails >= 2 for _net, rails in straps["straps"])
     assert straps["pieces"] == {"VGND": 1, "VPWR": 1}, straps
     assert straps["hits"] == [], straps
+
+
+def test_supplies_are_routed_on_wide_wire_where_it_fits_and_the_summary_says_which(run):
+    inv, nand = run["gates"]["inv"], run["gates"]["nand2"]
+    assert inv["wide"] == ["VDD", "VSS"] and inv["narrow"] == []
+    assert sorted(nand["wide"] + nand["narrow"]) == ["VDD", "VSS"]
+    assert inv["hits"] == [] and nand["hits"] == []

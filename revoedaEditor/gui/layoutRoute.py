@@ -13,6 +13,7 @@ rule check and by tracing that the two ends are now one net.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from dataclasses import dataclass, field
 
@@ -147,6 +148,13 @@ def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | Non
     names = [layer.name for layer in layers]
     if top in names:
         layers, vias = layers[:names.index(top) + 1], vias[:names.index(top)]
+    widen = float(getattr(options, "widen", 1.0) or 1.0) if options is not None else 1.0
+    if widen > 1.0 and layers:
+        # wider wire on the same search grid as plain wire, so pins are still met
+        pitch = options.pitch or min(layer.width + layer.space for layer in layers) / 2
+        options = dataclasses.replace(options, pitch=pitch)
+        layers = [dataclasses.replace(layer, width=float(-(-layer.width * widen // 10) * 10))
+                  for layer in layers]
     if len(layers) < 1:
         out.message = "This PDK names no wire layers to route on"
         return out
@@ -249,6 +257,7 @@ class Summary:
     failed: list = field(default_factory=list)   # (net name, why)
     skipped: list = field(default_factory=list)  # global nets, left alone
     supplies: list = field(default_factory=list)  # supply nets joined by a narrow wire
+    wide: list = field(default_factory=list)      # supply nets joined by wide wire only
     done: list = field(default_factory=list)     # nets that needed nothing
     moved: list = field(default_factory=list)    # (net, the net routed again to let it through)
     message: str = ""
@@ -304,8 +313,9 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
     Each net's pins are found on the layout; while they lie on more than one
     piece of metal, the nearest two pieces are joined with ``routeBetween``.
     Shorter nets go first. A route that breaks a rule or does not join its
-    ends is taken back. Supply nets go last, and get the same narrow wire as
-    a signal: enough to connect them, not to carry current. A net that could
+    ends is taken back. Supply nets go last, on wire ``supplyWiden`` times
+    the layer's width where that fits and plain width where it does not; the
+    summary says which. The width is a multiple, not sized for a current. A net that could
     not be routed gets further tries, each with one nearby routed net taken
     out first and routed again afterwards; what still fails is reported.
     """
@@ -338,6 +348,7 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
         return point, ""
 
     wired: set = set()  # nets that got a length of wire, not just a via
+    narrow: set = set()  # nets with a length of plain-width wire
 
     def routeNet(net):
         """Join the net's pieces one route at a time. Returns the number of
@@ -373,7 +384,20 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
                 first, second = second, first
             start, startLayer = reach(first)
             end, endLayer = reach(second)
-            outcome = routeBetween(scene, start, end, options, startLayer, endLayer)
+            outcome = None
+            if net in supplies and opt.supplyWiden > 1.0:
+                # a supply gets wide wire where wide wire fits
+                outcome = routeBetween(scene, start, end,
+                                       dataclasses.replace(opt, widen=opt.supplyWiden),
+                                       startLayer, endLayer)
+                if not outcome.ok:
+                    if outcome.items:
+                        scene.undoStack.undo()
+                    outcome = None
+            if outcome is None:
+                outcome = routeBetween(scene, start, end, options, startLayer, endLayer)
+                if outcome.ok and outcome.route is not None and outcome.route.length > 0:
+                    narrow.add(net)
             if not outcome.ok:
                 if outcome.items:
                     scene.undoStack.undo()
@@ -437,7 +461,7 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
     for net in counts:
         summary.routed += counts[net]
         if counts[net] and net in supplies and net in wired:
-            summary.supplies.append(net)
+            (summary.supplies if net in narrow else summary.wide).append(net)
     summary.failed = list(why.items())
     parts = [f"Route All: {summary.routed} connection(s) routed"]
     if summary.moved:
@@ -446,6 +470,8 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
     if summary.failed:
         parts.append(f"{len(summary.failed)} net(s) not routed: "
                      + ", ".join(name for name, _why in summary.failed))
+    if summary.wide:
+        parts.append("supplies on wide wire: " + ", ".join(sorted(summary.wide)))
     if summary.supplies:
         parts.append("supplies joined with signal-width wire: "
                      + ", ".join(sorted(summary.supplies)))

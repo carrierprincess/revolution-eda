@@ -139,8 +139,10 @@ Simulation needs `ngspice` on the path.
 - **Layout versus schematic.** Compares placed cells flat; no bipolar transistors or diodes.
 - **Routing.** One net at a time. A net that is blocked gets a few more tries, each with one
   nearby net taken out and routed again; it does not search further than that, and what still
-  fails is reported. Wires are the smallest legal width, the supplies included, so supplies are
-  connected but not sized for current, and antenna rules are checked only afterwards. Layout
+  fails is reported. Signal wires are the smallest legal width. Supplies get double-width wire
+  where it fits, plain width where it does not, and a strap across folded cell rows; none of
+  that is sized for a current, and vias on wide wire are still single cuts. Antenna rules are
+  checked only afterwards. Layout
   cells are matched to the schematic by instance name.
 - **Placement.** The order follows the wiring but is not optimized. Transistors get no shared
   diffusion, no matching and no symmetry; resistors and capacitors are only set side by side.

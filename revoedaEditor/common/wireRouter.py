@@ -56,6 +56,8 @@ class Options:
     limit: int = 3_000_000  # most states to open before giving up
     topLayer: str = ""      # route no higher than this layer; "": use them all
     ripUps: int = 4         # routed nets to try moving for each net that is blocked
+    widen: float = 1.0      # draw every wire this many times its layer's width
+    supplyWiden: float = 2.0  # Route All tries this on supply nets before plain width
 
 
 @dataclass

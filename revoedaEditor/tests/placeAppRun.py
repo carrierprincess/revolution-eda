@@ -178,6 +178,7 @@ for source in ("inv", "nand2"):
         "devices": placed.devices, "strips": placed.strips, "gates": placed.gates,
         "pins": sorted(placed.pins), "placedHits": sorted({v.rule for v in afterPlace}),
         "routed": wired.routed, "failed": wired.failed,
+        "wide": sorted(wired.wide), "narrow": sorted(wired.supplies),
         "hits": sorted({v.rule for v in afterRoute}), "lvs": gate._lvsPanel.summary.text()}
 
 # a second try: inside a closed frame, on one layer, the short net's straight
