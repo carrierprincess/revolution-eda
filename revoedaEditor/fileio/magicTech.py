@@ -509,29 +509,47 @@ def _cuts(region: list, across: tuple, up: tuple, grid: int) -> list:
 class _Tiles:
     """A square-cornered region as rectangles (each as wide as it can be,
     then as tall), with whole-number corners, and a way to ask what is at
-    a point."""
+    a point or in a box. The rectangles are kept in a grid of buckets, so a
+    question costs what is near it, not the whole region."""
 
     def __init__(self, boxes: list):
         self.boxes = boxes
-        self.rows = {}
+        self.size = 1
+        self.cells: dict = {}
+        if not boxes:
+            return
+        wide = max(box[2] for box in boxes) - min(box[0] for box in boxes)
+        high = max(box[3] for box in boxes) - min(box[1] for box in boxes)
+        # about one rectangle to a bucket, were they spread evenly
+        self.size = max(1, int(math.sqrt(max(1, wide) * max(1, high) / len(boxes))))
+        size, cells = self.size, self.cells
         for at, (left, bottom, right, top) in enumerate(boxes):
-            self.rows.setdefault(bottom, []).append(at)
-        self.starts = sorted(self.rows)
+            for column in range(left // size, (right - 1) // size + 1):
+                for row in range(bottom // size, (top - 1) // size + 1):
+                    cells.setdefault((column, row), []).append(at)
 
     def filled(self, x: float, y: float) -> bool:
-        for bottom in self.starts:
-            if bottom > y:
-                break
-            for at in self.rows[bottom]:
-                left, _b, right, top = self.boxes[at]
-                if left < x < right and y < top:
-                    return True
+        for at in self.cells.get((int(x // self.size), int(y // self.size)), ()):
+            left, bottom, right, top = self.boxes[at]
+            if left < x < right and bottom <= y < top:
+                return True
         return False
+
+    def over(self, left, bottom, right, top) -> list:
+        """The places in the list of the rectangles that overlap a box, in order."""
+        size, cells, boxes = self.size, self.cells, self.boxes
+        found = set()
+        for column in range(int(left // size), int((right - 1) // size) + 1):
+            for row in range(int(bottom // size), int((top - 1) // size) + 1):
+                for at in cells.get((column, row), ()):
+                    box = boxes[at]
+                    if box[0] < right and box[2] > left and box[1] < top and box[3] > bottom:
+                        found.add(at)
+        return sorted(found)
 
     def within(self, left, bottom, right, top) -> list:
         """The rectangles that overlap a box, from the top row down and left to right."""
-        found = [box for box in self.boxes
-                 if box[0] < right and box[2] > left and box[1] < top and box[3] > bottom]
+        found = [self.boxes[at] for at in self.over(left, bottom, right, top)]
         return sorted(found, key=lambda box: (-box[3], box[0]))
 
 
@@ -705,10 +723,10 @@ def _squares(region: list, border: int, size: int, gap: int, unit: int, limit: i
             arms.append(((left, bottom, right, top), True,
                          tiles.filled(right - .5, top + .5), tiles.filled(left + .5, bottom - .5)))
             continue
-        above = free(left, right, [(b[0], b[2]) for b in boxes
-                                   if b[1] == top and b[0] < right and b[2] > left])
-        below = free(left, right, [(b[0], b[2]) for b in boxes
-                                   if b[3] == bottom and b[0] < right and b[2] > left])
+        above = free(left, right, [(b[0], b[2]) for b in map(
+            boxes.__getitem__, tiles.over(left, top, right, top + 1)) if b[1] == top])
+        below = free(left, right, [(b[0], b[2]) for b in map(
+            boxes.__getitem__, tiles.over(left, bottom - 1, right, bottom)) if b[3] == bottom])
         for a0, a1 in above:
             for b0, b1 in below:
                 start, end = max(a0, b0), min(a1, b1)
@@ -736,6 +754,7 @@ def _squares(region: list, border: int, size: int, gap: int, unit: int, limit: i
         rest = _less(region, [_box(*(v * unit for v in arm[0])) for arm in arms])
     left = [tuple(round(v / unit) for v in box) for box in strips(rest)]
     groups, seen = [], set()
+    nearby = _Tiles(left)
     for start in range(len(left)):
         if start in seen:
             continue
@@ -745,7 +764,7 @@ def _squares(region: list, border: int, size: int, gap: int, unit: int, limit: i
             at = waiting.pop()
             group.append(left[at])
             a = left[at]
-            for other in range(len(left)):
+            for other in nearby.over(a[0] - 1, a[1] - 1, a[2] + 1, a[3] + 1):
                 b = left[other]
                 if other in seen:
                     continue

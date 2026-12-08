@@ -63,6 +63,7 @@ class gdsImporter:
         self._processedCells: set[str] = set()
         self._instanceCounters: dict[str, int] = {}
         self._safeNames: dict[str, str] = {}
+        self._cellItems: dict = {}
         # Merge mode: when a cell with the same name already exists in the
         # target library, append the imported shapes to its layout view
         # instead of creating a fresh cell. Instance names get re-offset so
@@ -100,12 +101,16 @@ class gdsImporter:
     def _cellItemFor(self, cellName: str):
         """Reuse the existing cell item in merge mode; otherwise create one."""
         cellName = self._safeCellName(cellName)
+        found = self._cellItems.get(cellName)  # a design places the same few cells over and over
+        if found is not None:
+            return found
         if self.mergeMode:
-            existing = libm.getCellItem(self._libItem, cellName)
-            if existing is not None:
-                return existing
-        return libb.createNewCellItem(
-            self._libItem, self._libItem.libraryPath.joinpath(cellName))
+            found = libm.getCellItem(self._libItem, cellName)
+        if found is None:
+            found = libb.createNewCellItem(
+                self._libItem, self._libItem.libraryPath.joinpath(cellName))
+        self._cellItems[cellName] = found
+        return found
 
     def _viewItemFor(self, cellItem):
         """Reuse the existing layout view item in merge mode.
@@ -193,7 +198,8 @@ class gdsImporter:
                         progress(self._written)
                 if need_comma:
                     file.write(",\n")
-                json.dump(record, file, cls=layenc.gdsImportEncoder, indent=4)
+                # one record to a line: quick to write, and still easy to compare
+                file.write(json.dumps(record, cls=layenc.gdsImportEncoder))
                 need_comma = True
             # Close the JSON array
             file.write("\n]")
