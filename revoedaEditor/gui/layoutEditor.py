@@ -371,6 +371,7 @@ class layoutEditor(edw.editorWindow):
     def routeWireClick(self, s):
         scene = self.centralW.scene
         scene.routeFrom = None
+        scene.messages["routeWire"] = "Route Wire: click the metal to start from"
         scene.editModes.setMode("routeWire")
         self.messageLine.setText(scene.messages["routeWire"])
 
@@ -379,10 +380,10 @@ class layoutEditor(edw.editorWindow):
         from revoedaEditor.gui import layoutPlace
         scene = self.centralW.scene
         summary = layoutPlace.placeRow(scene, settings)
-        self.messageLine.setText(summary.message)
         if summary.placed or summary.devices or summary.others:
             scene.rebuildFlylines()
             self.fitToWindow()
+        self.messageLine.setText(summary.message)  # last: fitting writes its own message
         return summary
 
     def routeAllClick(self, s):

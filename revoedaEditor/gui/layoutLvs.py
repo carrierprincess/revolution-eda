@@ -84,7 +84,21 @@ def schematicEditorFor(editor):
                 continue
             for k in range(cell.rowCount()):
                 if cell.child(k).text() == "schematic":
+                    area = getattr(getattr(mainW, "centralW", None), "mdiArea", None)
+                    front = area.activeSubWindow() if area is not None else None
+                    placed = [(sub, sub.isMaximized(), sub.geometry())
+                              for sub in (area.subWindowList() if area is not None else [])]
                     libView.openView(cell.child(k))
+                    # the schematic is opened to be read, not to work in: the
+                    # windows that were open keep their places, and the layout
+                    # keeps the front and with it the menus
+                    for sub, maximized, geometry in placed:
+                        if maximized:
+                            sub.showMaximized()
+                        elif sub.geometry() != geometry:
+                            sub.setGeometry(geometry)
+                    if front is not None and area.activeSubWindow() is not front:
+                        area.setActiveSubWindow(front)
                     return mainW.openViews.get(key)
     return None
 

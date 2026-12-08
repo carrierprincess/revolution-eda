@@ -2917,15 +2917,21 @@ class layoutScene(editorScene):
         """Route Wire mode: the first click picks the metal to start from,
         the second the net to reach. Returns the route's outcome, or None
         after the first click."""
+        def say(text):
+            # the mode's own message is what the line falls back to after
+            # every click, so the state of the route is kept there
+            self.messages["routeWire"] = text
+            self.editorWindow.messageLine.setText(text)
+
         start = getattr(self, "routeFrom", None)
         if start is None:
             self.routeFrom = QPoint(point)
-            self.editorWindow.messageLine.setText("Route Wire: click the net to reach")
+            say("Route Wire: click the net to reach")
             return None
         self.routeFrom = None
         from revoedaEditor.gui import layoutRoute
         outcome = layoutRoute.routeBetween(self, start, QPoint(point))
-        self.editorWindow.messageLine.setText(outcome.message)
+        say(f"{outcome.message}. Click the metal to start the next one")
         return outcome
 
     def highlightNetAtPoint(self, point) -> str | None:
