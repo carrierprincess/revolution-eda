@@ -175,7 +175,7 @@ def load_dotenv(dotenv_path=None, *args, **kwargs):
 # in os.environ BEFORE those imports execute.
 def _early_load_env():
     """Parse --project arg and load the correct .env before revoedaEditor imports."""
-    if len(sys.argv) > 1 and sys.argv[1] in ("drc", "lvs"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("drc", "lvs", "fill"):
         # a check from the command line names its own kit and needs no project
         for index, arg in enumerate(sys.argv):
             if arg == "--pdk" and index + 1 < len(sys.argv):
@@ -839,14 +839,15 @@ class revoedaApp(QApplication):
 
 
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] in ("drc", "lvs"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("drc", "lvs", "fill"):
         # a check on a file: no window, and the exit status is the verdict
         import revoedaEditor.checks.commandLine as commandLine
         sys.exit(commandLine.main(sys.argv[1:]))
     parser = argparse.ArgumentParser(
         description="RevoEDA",
         epilog="Checks without a window: 'revoeda drc LAYOUT' and "
-               "'revoeda lvs LAYOUT NETLIST' (each takes --help).")
+               "'revoeda lvs LAYOUT NETLIST'; density fill: 'revoeda fill LAYOUT -o FILE' "
+               "(each takes --help).")
     parser.add_argument(
         "--version",
         action="version",

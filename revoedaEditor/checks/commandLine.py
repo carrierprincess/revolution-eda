@@ -22,16 +22,17 @@
 #    Licensor: Revolution Semiconductor (Registered in the Netherlands)
 #
 
-"""Checks from the command line, with no window: design rules, and a layout
-against a netlist.
+"""Checks and fill from the command line, with no window: design rules, a
+layout against a netlist, and density fill.
 
     revoeda drc LAYOUT [--top CELL] [--pdk DIR] [--rule NAME ...] [--report FILE]
     revoeda lvs LAYOUT NETLIST [--top CELL] [--pdk DIR] [--report FILE]
+    revoeda fill LAYOUT --output FILE [--top CELL] [--pdk DIR] [--layer NAME ...]
 
 The layout is a GDS or OASIS file. The rules and the device extraction
 table are the kit's own, the same ones the layout editor runs. The exit
-status is 0 when the layout is clean or matches, 1 when it does not, and
-2 when the check could not be run.
+status is 0 when the layout is clean, matches, or was filled to within its
+density rules, 1 when not, and 2 when the command could not be run.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ import sys
 import time
 from pathlib import Path
 
-COMMANDS = ("drc", "lvs")
+COMMANDS = ("drc", "lvs", "fill")
 DRC_TABLE = Path("rules") / "drc_checks.json"
 LVS_TABLE = Path("rules") / "lvs_extract.json"
 
@@ -75,6 +76,17 @@ def _parser() -> argparse.ArgumentParser:
     common(lvs)
     lvs.add_argument("netlist", type=Path, help="SPICE netlist to compare with")
     lvs.add_argument("--subckt", help="sub-circuit to compare (default: the cell's name)")
+    fill = commands.add_parser(
+        "fill", help="add fill squares so every layer meets the kit's density rules")
+    common(fill)
+    fill.add_argument("--output", "-o", type=Path, required=True,
+                      help="GDS file to write: the layout with its fill in a cell of its own")
+    fill.add_argument("--layer", action="append", default=[],
+                      help="fill only this density layer (may be given more than once)")
+    fill.add_argument("--tile", type=float, help="side of a fill square in micrometers")
+    fill.add_argument("--gap", type=float, help="space between fill squares in micrometers")
+    fill.add_argument("--keep-away", type=float, dest="keepAway",
+                      help="distance from fill to anything drawn, in micrometers")
     return parser
 
 
@@ -237,6 +249,78 @@ def runLvs(args, out) -> int:
     return 0 if result.matched else 1
 
 
+def runFill(args, out) -> int:
+    import gdstk
+
+    import revoedaEditor.common.drcEngine as drc
+    import revoedaEditor.common.fillEngine as fillEngine
+    kit = _kit(args.pdk)
+    tablePath = kit / DRC_TABLE
+    if not tablePath.is_file():
+        raise CheckError(f"The kit at {kit} has no design rule table.")
+    table = drc.loadRuleTable(tablePath)
+    layers = fillEngine.fillLayers(table)
+    if not layers:
+        raise CheckError(f"The kit at {kit} has no density rules with a fill layer.")
+    unknown = [name for name in args.layer if name not in {layer.name for layer in layers}]
+    if unknown:
+        raise CheckError(f"The kit has no fill for {', '.join(unknown)}. It has: "
+                         + ", ".join(layer.name for layer in layers) + ".")
+    lib, top = _library(args.layout, args.top)
+    if any(cell.name == f"{top}_fill" for cell in lib.cells):
+        raise CheckError(f"{args.layout} already has a cell named {top}_fill.")
+    names = _layerNames()
+    numbers = {key: pair for pair, key in names.items()}
+    started = time.perf_counter()
+
+    def nm(value):
+        return None if value is None else value * 1000.0
+
+    results = fillEngine.fill(table, _shapes(lib, top, names), only=set(args.layer) or None,
+                              tile=nm(args.tile), gap=nm(args.gap), keepAway=nm(args.keepAway))
+    scale = 1e-9 / lib.unit
+    fillCell = gdstk.Cell(f"{top}_fill")
+    failing = 0
+    summary = []
+    for result in results:
+        layer = result.layer
+        number = numbers.get(layer.fillKey)
+        if number is None:
+            raise CheckError(f"The kit's layers do not list {layer.fillKey}.")
+        for x0, y0, x1, y1 in result.squares:
+            fillCell.add(gdstk.rectangle((x0 * scale, y0 * scale), (x1 * scale, y1 * scale),
+                                         layer=number[0], datatype=number[1]))
+        failing += result.short + result.over
+        note = ""
+        if result.short:
+            note += f"  {result.short} window(s) still under {layer.low:g}"
+        if result.over:
+            note += f"  {result.over} window(s) over {layer.high:g}"
+        if not args.quiet:
+            print(f"{layer.name}: {len(result.squares)} squares of {result.tile / 1000:g} um "
+                  f"on {layer.fillKey}, cover {result.before[0]:.2f} to {result.before[1]:.2f} "
+                  f"before and {result.after[0]:.2f} to {result.after[1]:.2f} after{note}",
+                  file=out)
+        summary.append({"layer": layer.name, "fillLayer": layer.fillKey,
+                        "squares": len(result.squares), "tile_um": result.tile / 1000.0,
+                        "pitch_um": result.pitch / 1000.0, "keepAway_um": result.keepAway / 1000.0,
+                        "coverBefore": list(result.before), "coverAfter": list(result.after),
+                        "windowsUnder": result.short, "windowsOver": result.over})
+    lib.add(fillCell)
+    next(cell for cell in lib.cells if cell.name == top).add(gdstk.Reference(fillCell))
+    lib.write_gds(str(args.output))
+    seconds = time.perf_counter() - started
+    total = sum(len(result.squares) for result in results)
+    verdict = "every window within its density rules" if not failing \
+        else f"{failing} window(s) outside the density rules"
+    print(f"Fill {top}: {total} squares on {len(results)} layers in cell {top}_fill, {verdict}. "
+          f"Wrote {args.output} ({seconds:.1f} s)", file=out)
+    _write(args.report, {"command": "fill", "cell": top, "layout": str(args.layout),
+                         "output": str(args.output), "withinRules": not failing,
+                         "layers": summary, "seconds": round(seconds, 3)})
+    return 1 if failing else 0
+
+
 def _withIncludes(path: Path, depth: int = 0) -> str:
     """A netlist with the files it includes written out in place."""
     lines = []
@@ -257,7 +341,7 @@ def main(argv: list[str] | None = None, out=None) -> int:
     out = out or sys.stdout
     args = _parser().parse_args(argv)
     try:
-        return runDrc(args, out) if args.command == "drc" else runLvs(args, out)
+        return {"drc": runDrc, "lvs": runLvs, "fill": runFill}[args.command](args, out)
     except CheckError as error:
         print(f"revoeda {args.command}: {error}", file=sys.stderr)
         return 2
