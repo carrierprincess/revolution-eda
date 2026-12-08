@@ -232,6 +232,15 @@ def defaultRevbenchData(libName: str = "", cellName: str = "",
 # ---------------------------------------------------------------------------
 
 
+def deckPath(path) -> str:
+    """A file path as a simulation deck carries it: forward slashes on every system.
+
+    SPICE readers take a backslash as the start of an escape or a line
+    continuation, so a Windows path written as it stands names no file.
+    """
+    return str(path).replace("\\", "/")
+
+
 @dataclass
 class _SpiceElem:
     kind: str
@@ -2404,7 +2413,7 @@ class SimMainWindow(QMainWindow):
 
         benchLibraries = self.benchState.get("modelLibraries", [])
         for mlib in benchLibraries:
-            headerCards.append(f'.INCLUDE "{mlib}"')
+            headerCards.append(f'.INCLUDE "{deckPath(mlib)}"')
         if not benchLibraries:
             # nothing chosen on the bench: use what the PDK or project
             # declares for this simulator
@@ -2414,16 +2423,17 @@ class SimMainWindow(QMainWindow):
             settings = simulatorModelSettings(flavor, self._projectDir(), str(corners[0]),
                                               statistical=seed is not None)
             for path, section in settings["libraries"]:
+                path = deckPath(path)
                 headerCards.append(
                     f'.LIB "{path}" {section}' if section else f'.INCLUDE "{path}"')
             if flavor == "Ngspice" and settings["osdi"]:
                 # compiled Verilog-A models must be loaded before the
                 # circuit is parsed
                 headerCards.append(".control")
-                headerCards.extend(f"pre_osdi {path}" for path in settings["osdi"])
+                headerCards.extend(f"pre_osdi {deckPath(path)}" for path in settings["osdi"])
                 headerCards.append(".endc")
         for inc in self.benchState.get("includePaths", []):
-            headerCards.append(f'.INCLUDE "{inc}"')
+            headerCards.append(f'.INCLUDE "{deckPath(inc)}"')
 
         for nd, v in (self.benchState.get("icSet", {}) or {}).items():
             headerCards.append(f".IC V({nd})={v}")

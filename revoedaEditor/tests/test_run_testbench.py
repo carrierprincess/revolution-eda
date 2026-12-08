@@ -42,3 +42,10 @@ def test_a_testbench_that_is_not_there_is_said_so_and_fails(tmp_path):
 def test_a_kit_the_build_does_not_have_is_refused(tmp_path):
     done = launch(tmp_path, "--example", "no_such_kit", "--run-testbench", "work/x")
     assert done.returncode == 2 and "no kit named no_such_kit" in done.stderr
+
+
+def test_a_deck_names_its_files_with_forward_slashes_on_every_system():
+    import revoedaEditor.features.sim as sim
+    assert sim.deckPath(r"C:\tools\revoeda\sky130_pdk/models/sky130.lib.spice") == \
+        "C:/tools/revoeda/sky130_pdk/models/sky130.lib.spice"
+    assert sim.deckPath(Path("/opt/kit/models.lib")) == "/opt/kit/models.lib"
