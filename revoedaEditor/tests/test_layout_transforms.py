@@ -445,3 +445,20 @@ def test_a_file_is_the_same_size_whatever_user_unit_is_asked_for(tmp_path):
         sizes[unit] = ((x2 - x1) * back.unit, (y2 - y1) * back.unit)
     for width, height in sizes.values():
         assert abs(width - 730e-9) < 1e-12 and abs(height - 170e-9) < 1e-12
+
+
+def test_every_kit_transistor_symbol_draws_a_line_to_its_body_pin():
+    # a body pin left beside a loose arrowhead reads as unconnected
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    cells = sorted(root.glob("sky130_pdk/sky130_fd_pr/*fet*/symbol.json")) + sorted(
+        root.glob("pdk_stubs/gf180mcu_stub/gf180mcu_fd_pr/*fet*/symbol.json"))
+    assert len(cells) >= 9
+    for path in cells:
+        items = [item for item in json.loads(path.read_text()) if isinstance(item, dict)]
+        (body,) = [item["st"] for item in items if item.get("type") == "pin" and item["nam"] == "B"]
+        ends = [point for item in items if item.get("type") == "line"
+                for point in (item["st"], item["end"])]
+        assert any(abs(x - body[0]) <= 2 and abs(y - body[1]) <= 2 for x, y in ends), path.parent.name
