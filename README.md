@@ -60,8 +60,8 @@ out, check it, extract it and simulate it in one window. It is written in Python
   <tr>
     <td colspan="2" valign="top">
       <img src="docs/assets/screenshots/waveforms.png" alt="Waveform viewer showing the ring oscillator running" />
-      <br /><strong>Simulate.</strong> The testbench runs in ngspice and plots in the built-in
-      waveform viewer, before or after layout.
+      <br /><strong>Simulate.</strong> Run (F7) picks the analyses from the schematic, runs
+      them at every corner, and plots and summarizes the results, before or after layout.
     </td>
   </tr>
   <tr>
@@ -82,41 +82,72 @@ out, check it, extract it and simulate it in one window. It is written in Python
 
 ## What works (December 2026)
 
+**Drawing**
+
 | Area | State |
 | --- | --- |
-| Schematic and symbol editors | Working. |
+| Schematic and symbol editors | Working. Drag with the middle mouse button to pan, in every editor. |
 | Layout editor | Working, with parametric cells, flylines and cross-probing to the schematic. |
 | Placement | **Create > Place From Schematic**: standard cells in folded, tapped rows with supply straps; transistors in n- and p-channel rows with shared diffusion, poly gate straps, and matched pairs mirrored on one axis. |
 | Wiring | **Create > Route Wire** routes between two clicks, with a preview and optional bend points. **Create > Route All From Schematic** routes every open net and retries blocked ones. |
+| Standard cells | SKY130: **File > Add Standard Cells** fetches foundry cells by name with layout, netlist and symbol. |
+| Tiny Tapeout | SKY130 analog tiles from a template or an imported project. A ring oscillator tile with a divide-by-1024 passes Tiny Tapeout's precheck. |
+
+**Checking**
+
+| Area | State |
+| --- | --- |
 | Checks while drawing | Spacing, width and shorts against the kit's rules. Off, notify or enforce. |
 | Design rule check | Built in; rules come from a table in the kit. |
 | Layout versus schematic | Built in, for transistors, resistors and capacitors. Mismatches are highlighted. |
 | Parasitic extraction | Built in: wiring resistance and capacitance, as a post-layout netlist. |
-| Simulation | ngspice from a testbench, before or after layout, per corner. Waveform viewer included. |
-| GDS import and export | Working. Layers the kit lacks are skipped on import and listed. |
-| Xschem import and export | **File > Import** reads xschem schematics and symbols into native views, hierarchy included. Simulation command blocks come in as netlist text. What cannot be carried over is counted in the import's report. The schematic editor's **File > Export Xschem Schematic** writes a schematic, its symbols and the schematics under it as `.sch` and `.sym` files. |
-| Checks from the command line | `revoeda drc LAYOUT` and `revoeda lvs LAYOUT NETLIST` run the kit's design rules, or compare a GDS or OASIS layout with a SPICE netlist, with no window. `--pdk` names the kit, `--report` writes the result as JSON, and the exit status is 0 for clean or matching, 1 for violations or a mismatch, and 2 when the check could not be run, so a script or a build can act on it. |
-| Density fill | **Check > Generate Fill** in the layout editor, and `revoeda fill LAYOUT -o FILE` from the command line, add fill squares to the layers that have a density rule and a fill layer in the kit, so that every window comes within the rule. The squares are sized and spaced from the layer's own width, space and area rules, keep their distance from what is drawn, and are held back beside large solid areas. They go in a cell of their own, `<cell>_fill`, placed once in the layout, so the fill is one item to select or delete, and generating again in the editor replaces it. It is a plain pattern made to pass the kit's rules, not a foundry's fill recipe, and it does not fill diffusion or poly. |
-| Dark by default | The application is dark on every desktop, whatever the system's own colors, so layouts and layer colors look the same to everyone. Options > Theme switches to light or to the desktop's own colors at once and remembers the choice; `REVOEDA_THEME` (`dark`, `light` or `system`) in the environment or a project's `.env` overrides it. |
-| RF port symbol | `analogLib/port` is a source with its own port number and reference impedance, so an S-parameter bench is drawn instead of typed. The starter project's `tb_atten` puts a 3 dB attenuator between two of them; Run Sim (F7) fills the S-Params and Smith tabs. Plot (F8) brings the last results back without running again. |
-| Run with no setup | Run Sim (F7) on a schematic chooses the analyses from its sources: a transient for a source that moves, a DC sweep of the input, a frequency sweep for an AC source, S-parameters between ports, and the operating point. The setup window leads with three steps (add an analysis with one press, Run, Show Results), states each analysis as a sentence, and holds corner, temperature and variables in a Conditions form. The waveform window shows a tab only for an analysis that has results. |
-| Results summary | The waveform window's Summary tab states what each analysis found: delay, rise and fall time, swing and frequency of a transient; switching threshold and peak gain of a DC sweep; gain, bandwidth and phase margin of a frequency sweep; S21, match, noise figure and stability of S-parameters; and the current and power drawn from each supply. A figure the run did not produce is left out. |
-| One simulation window | The setup and the results share one window: Run and its companions across the top, the conditions, analyses and outputs in a column on the left, and the plots and the Summary, Corners and Monte Carlo tabs filling the rest. A button folds the setup away. Buttons are icons that say what they do in a tooltip. |
-| Testbench from the command line | `revoeda --example sky130_pdk --run-testbench work/tb_ring5en` opens a kit's example, runs the testbench with no window, prints the status and the summary figures, and exits 0 when the simulation finished. |
-| Drag to pan | Holding the middle mouse button and dragging slides the drawing in the schematic, symbol and layout editors alike. |
-| Operating point on the drawing | After a run the DC voltage of each net is written on its wire, and beside each transistor its region (SAT, LIN, SUB or OFF) and drain current, colored by region. A cell's own schematic shows the block it was placed as. An edit grays the figures at once; with the Live DC switch on the testbench, the operating point is solved again half a second after the last edit and the figures come back up to date. |
-| Update check | Once a day at start-up the app reads one small release file from revoeda.com and shows a quiet banner when a newer release is out. Nothing about you or the machine is sent. Help > Check for Updates Automatically turns it off; Help > Check for Updates asks on the spot. |
-| Corners and temperatures | Tick "and every other corner" or name further temperatures in the setup window and a finished run is repeated at each point, several at a time. The Corners tab lays every figure of the summary side by side, one column a point, with the spread and where its ends fall. The IHP SG13G2 and SKY130 kits declare TT, FF, SS, SF and FS. |
-| Monte Carlo | Set a number of samples in the setup window and a finished run is repeated that many times with the kit's process variation drawn at random (a different seed each time, on the kit's statistical model sections). The Monte Carlo tab gives each figure as designed, then its mean, standard deviation, lowest and highest over the samples. The IHP SG13G2 kit declares its statistical sections; a kit that names none is said so, not run. |
-| Simulators shipped with a build | A build may carry simulators in a `simulators` folder beside the application, each described by a small JSON file (name, executable, arguments, libraries, netlist dialect, analyses). They appear in the simulator list with no change to the application; one marked preferred is used on Auto when it can run every analysis asked for. `REVOEDA_SIMULATOR_PATH` names further folders, or `none` to turn them off. |
-| Magic layout import and export | **File > Import** reads `.mag` layouts and the cells they place; the layout editor's **Export** menu writes them. Mask layers (implants, wells, contact cuts) are worked out both ways by the rules in the kit's own technology file. |
-| LEF and DEF | **File > Import** reads LEF cell abstracts (pins, blockages, outline) and DEF designs (placed cells, pins, wires and vias) as layouts. The layout editor's **Export** menu writes a layout as DEF: nets are found from the shapes, named from their text, and pick up the pins of placed cells they reach. |
-| CIF | **File > Import** reads CIF layouts and the layout editor's **Export** menu writes them, with layer names tied to mask layers by the kit's technology file. |
-| Standard cells | SKY130: **File > Add Standard Cells** fetches foundry cells by name with layout, netlist and symbol. |
-| Tiny Tapeout | SKY130 analog tiles from a template or an imported project. A ring oscillator tile with a divide-by-1024 passes Tiny Tapeout's precheck. |
-| Portable builds | Scripts for Linux and Windows. Untested on Windows. |
+| Density fill | **Check > Generate Fill** adds fill squares to the layers that have a density rule and a fill layer in the kit, sized and spaced from the layer's own rules. |
 
 The checks need no external layout tool.
+
+**Simulating**
+
+| Area | State |
+| --- | --- |
+| Run with no setup | Run Sim (F7) on a schematic chooses the analyses from its sources: a transient for a source that moves, a DC sweep of the input, a frequency sweep for an AC source, S-parameters between ports, and the operating point. Plot (F8) brings the last results back without running again. |
+| Corners and Monte Carlo by default | A first run is repeated at every corner the kit declares and, where the kit has statistical models, at twelve Monte Carlo samples. The Corners tab lays the figures side by side with their spread; the Monte Carlo tab gives mean, standard deviation, lowest and highest. Both are settings of the testbench afterwards. |
+| One simulation window | Setup and results share one window: Run across the top, conditions, analyses and outputs on the left, plots and the Summary, Corners and Monte Carlo tabs filling the rest. |
+| Results summary | The Summary tab states what each analysis found: delay, rise and fall time, swing and frequency of a transient; switching threshold and peak gain of a DC sweep; gain, bandwidth and phase margin of a frequency sweep; S21, match, noise figure and stability of S-parameters; and the current and power drawn from each supply. |
+| Operating point on the drawing | After a run the DC voltage of each net is written on its wire, and beside each transistor its region (SAT, LIN, SUB or OFF) and drain current. An edit grays the figures at once; with Live DC on, the operating point is solved again half a second after the last edit. |
+| RF | `analogLib/port` is a source with a port number and reference impedance, so an S-parameter bench is drawn instead of typed. Results fill the S-Params and Smith tabs, with noise figure. |
+| Before or after layout | A testbench runs on the schematic or on the extracted layout; the status line says which. |
+| Simulators | Packaged builds carry their own simulator, used by default. Running from source uses `ngspice` from the path. Further simulators can be added as a folder with a small JSON description; `REVOEDA_SIMULATOR_PATH` names where to look. A deck that names a missing model file is refused instead of run. |
+
+**Reading and writing other formats**
+
+| Format | State |
+| --- | --- |
+| GDS | Import and export. Layers the kit lacks are skipped on import and listed. |
+| Xschem | **File > Import** reads schematics and symbols into native views, hierarchy included; what cannot be carried over is counted in the import's report. **File > Export Xschem Schematic** writes a schematic, its symbols and the schematics under it. |
+| Magic | Reads and writes `.mag` layouts and the cells they place. Mask layers are worked out both ways by the rules in the kit's own technology file. |
+| LEF and DEF | Reads LEF cell abstracts and DEF designs as layouts; writes a layout as DEF with nets found from the shapes. |
+| CIF | Reads and writes, with layer names tied to mask layers by the kit's technology file. |
+
+**From the command line**
+
+| Command | What it does |
+| --- | --- |
+| `revoeda drc LAYOUT` | Runs the kit's design rules on a GDS or OASIS layout with no window. |
+| `revoeda lvs LAYOUT NETLIST` | Compares a layout with a SPICE netlist. |
+| `revoeda fill LAYOUT -o FILE` | Adds density fill. |
+| `revoeda --example sky130_pdk --run-testbench work/tb_amp` | Opens a kit's example, runs a testbench with no window, and prints the status and summary figures. |
+
+`--pdk` names the kit and `--report` writes the result as JSON. The exit status is 0 for clean,
+matching or finished, 1 for violations, a mismatch or a failed run, and 2 when a check could not
+be run.
+
+**The application**
+
+| Area | State |
+| --- | --- |
+| Dark by default | Dark on every desktop, so layer colors look the same to everyone. Options > Theme switches to light or to the desktop's colors; `REVOEDA_THEME` overrides it. |
+| Update check | Once a day at start-up the app reads one small release file from revoeda.com and shows a quiet banner when a newer release is out. Nothing about you or the machine is sent. Help > Check for Updates Automatically turns it off. |
+| Portable builds | Built for Linux and Windows on every release. Both were run on clean machines (Ubuntu 24.04, Windows Server 2022) through the SKY130 and IHP example testbenches. No macOS build. |
 
 ## Process kits
 
@@ -135,18 +166,21 @@ data.
     poetry install
     poetry run revoeda
 
-1. **File > Open Example** and pick a kit. Each opens a finished inverter with schematic,
-   layout and testbench; IHP and SKY130 also include `ring5`, a five-stage ring oscillator, and SKY130 adds `ring5en`, the same ring with an enable and an output buffer.
-2. **File > New Project** starts an empty project on any kit.
+1. **File > Open Example** and pick a kit. Each opens a finished design with schematic,
+   layout and testbench. SKY130 has `ring5en`, a five-stage ring oscillator with an enable and
+   an output buffer, and `tb_amp`, an amplifier between two 50 ohm ports. IHP has an inverter,
+   the ring oscillator and `tb_atten`, an attenuator between two ports.
+2. Press F7 on a testbench. It runs with no setup and fills the result tabs.
+3. **File > New Project** starts an empty project on any kit.
 
-Simulation needs `ngspice` on the path.
+Running from source needs `ngspice` on the path.
 
 ## Known gaps
 
 - **Scale.** Checked only on small cells: ten flip-flops (284 transistors) and a 4 x 4 SRAM array.
 - **Outside comparison.** One ring oscillator tile passes Tiny Tapeout's precheck. An earlier
   version failed it on a well-tap rule RevoEDA lacked; others like it may be missing.
-- **SKY130 rules.** 218 of 601 periphery rules. No fill generation.
+- **SKY130 rules.** 293 checks under 227 rule names, not the full periphery rule set.
 - **Tiny Tapeout.** SKY130 analog tiles only; none fabricated. No whole-tile layout versus schematic.
 - **Layout versus schematic.** Flat; no bipolar transistors or diodes.
 - **Routing.** One net at a time, with a few retries for a blocked net. Supply wires are not
@@ -154,7 +188,8 @@ Simulation needs `ngspice` on the path.
 - **Placement.** Not optimized. Diffusion is shared only between like single-finger devices.
   Matching is mirroring only: no common centroid, dummies or guard rings.
 - **Extraction.** Ideal diffusion, net-to-net coupling only, not compared with a reference.
-- **Simulation.** One process corner per run; no Monte Carlo.
+- **Simulation.** The SKY130 kit ships no statistical models, so Monte Carlo runs on IHP SG13G2 only.
+- **Builds.** No macOS build. The Windows build has had less use than the Linux one.
 
 ## License and origin
 
