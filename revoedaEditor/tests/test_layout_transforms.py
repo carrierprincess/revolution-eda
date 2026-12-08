@@ -462,3 +462,17 @@ def test_every_kit_transistor_symbol_draws_a_line_to_its_body_pin():
         ends = [point for item in items if item.get("type") == "line"
                 for point in (item["st"], item["end"])]
         assert any(abs(x - body[0]) <= 2 and abs(y - body[1]) <= 2 for x, y in ends), path.parent.name
+
+
+def test_exported_pins_carry_their_names():
+    # another tool reading the file must be able to tell which net a pin is
+    from PySide6.QtCore import QPoint
+    layer = odLayer_drw
+    pin = lshp.layoutPin(QPoint(100, 200), QPoint(300, 260), "VDD", lshp.layoutPin.pinDirs[2],
+                         lshp.layoutPin.pinTypes[0], layer)
+    library = gdsExporter("pins", [pin], Path("/tmp/pins_test.gds"))._buildLibrary()
+    (label,) = library.cells[0].labels
+    assert label.text == "VDD" and (label.layer, label.texttype) == (layer.gdsLayer, layer.datatype)
+    assert tuple(label.origin) == (200.0, 230.0)
+    (shape,) = library.cells[0].polygons
+    assert (shape.layer, shape.datatype) == (layer.gdsLayer, layer.datatype)

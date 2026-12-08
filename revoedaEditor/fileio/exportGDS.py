@@ -291,6 +291,16 @@ class gdsExporter:
             datatype=datatype,
         )
         parentCell.add(rect)
+        name = getattr(item, "pinName", "") if isinstance(item, lshp.layoutPin) else ""
+        if name:
+            # the pin's name as text on the pin's own layer, at its middle, so
+            # another tool reading the file knows which net the shape is
+            xs = [x for x, _y in transformed]
+            ys = [y for _x, y in transformed]
+            parentCell.add(gdstk.Label(
+                text=str(name),
+                origin=((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2),
+                layer=gdsLayer, texttype=datatype))
 
     def processPath(self, item, parentCell, offset: Tuple[float, float] = (0.0, 0.0),
                     frameItem=None):
