@@ -96,6 +96,7 @@ PURPOSES = {
     "revoedaEditor/fileio/importVeriloga.py": "Verilog-A module import into cellviews.",
     "revoedaEditor/fileio/importXschem.py": "Xschem schematic and symbol import into native schematic and symbol cellviews.",
     "revoedaEditor/fileio/exportXschem.py": "Native schematics and symbols written as xschem ``.sch`` and ``.sym`` files, hierarchy included.",
+    "revoedaEditor/checks/commandLine.py": "``revoeda drc`` and ``revoeda lvs``: the kit's design rules and layout-against-netlist comparison run on a layout file with no window, with a JSON report and an exit status for scripts.",
     "revoedaEditor/fileio/importMag.py": "Magic layout (``.mag``) reader: cells, placements and labels, turned into a mask-layer library through ``magicTech``.",
     "revoedaEditor/fileio/magicTech.py": "Magic technology file reader and the rule steps that turn the editor's drawn layers into mask layers and mask layers back into drawn ones.",
     "revoedaEditor/fileio/exportMag.py": "Magic layout (``.mag``) writer: a mask-layer library written one file per cell through ``magicTech``, with mask hints for what the drawn layers do not explain.",

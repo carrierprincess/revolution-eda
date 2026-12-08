@@ -175,6 +175,14 @@ def load_dotenv(dotenv_path=None, *args, **kwargs):
 # in os.environ BEFORE those imports execute.
 def _early_load_env():
     """Parse --project arg and load the correct .env before revoedaEditor imports."""
+    if len(sys.argv) > 1 and sys.argv[1] in ("drc", "lvs"):
+        # a check from the command line names its own kit and needs no project
+        for index, arg in enumerate(sys.argv):
+            if arg == "--pdk" and index + 1 < len(sys.argv):
+                os.environ["REVOEDA_PDK_PATH"] = str(Path(sys.argv[index + 1]).expanduser().resolve())
+            elif arg.startswith("--pdk="):
+                os.environ["REVOEDA_PDK_PATH"] = str(Path(arg[6:]).expanduser().resolve())
+        return
     if any(arg in ("-h", "--help", "--version") for arg in sys.argv[1:]):
         parser = argparse.ArgumentParser(description="RevoEDA")
         parser.add_argument("--version", action="version", version="RevoEDA 2.0.0")
@@ -831,7 +839,14 @@ class revoedaApp(QApplication):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="RevoEDA")
+    if len(sys.argv) > 1 and sys.argv[1] in ("drc", "lvs"):
+        # a check on a file: no window, and the exit status is the verdict
+        import revoedaEditor.checks.commandLine as commandLine
+        sys.exit(commandLine.main(sys.argv[1:]))
+    parser = argparse.ArgumentParser(
+        description="RevoEDA",
+        epilog="Checks without a window: 'revoeda drc LAYOUT' and "
+               "'revoeda lvs LAYOUT NETLIST' (each takes --help).")
     parser.add_argument(
         "--version",
         action="version",
