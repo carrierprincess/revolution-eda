@@ -45,9 +45,9 @@ def test_a_named_corner_picks_its_section_where_the_library_lists_one(tmp_path):
 
 def test_simulator_without_a_section_has_no_models(tmp_path):
     _write(tmp_path, {"Ngspice": {"modelLibraries": []}})
-    assert sim.simulatorModelSettings("Xyce", tmp_path) == {"libraries": [], "osdi": []}
+    assert sim.simulatorModelSettings("Xyce", tmp_path) == {"libraries": [], "osdi": [], "statistical": False}
 
 
 def test_unreadable_settings_file_is_ignored(tmp_path):
     (tmp_path / "modelLibSettings.json").write_text("{not json", encoding="utf-8")
-    assert sim.simulatorModelSettings("Ngspice", tmp_path) == {"libraries": [], "osdi": []}
+    assert sim.simulatorModelSettings("Ngspice", tmp_path) == {"libraries": [], "osdi": [], "statistical": False}
