@@ -286,6 +286,19 @@ def _gateContact(rules: dict, pin: QRectF, far: float | None = None,
     return shapes
 
 
+def schematicOrder(names: list, records: list) -> list:
+    """The names left to right as their instances stand in the schematic.
+
+    Instances at the same x keep the order they came in, and so does the
+    whole list when the schematic does not place every one of them.
+    """
+    at = {record.get("nam"): record.get("loc") for record in records
+          if record.get("type") == "sys" and record.get("loc")}
+    if any(name not in at for name in names):
+        return list(names)
+    return sorted(names, key=lambda name: at[name][0])
+
+
 def chainRow(names: list, ends: dict, kinds: dict) -> list:
     """Split a row of transistors into runs that can share diffusion.
 
@@ -543,8 +556,9 @@ def placeRow(scene, settings: dict | None = None, aspect: float = 1.0) -> Summar
                            and getattr(item.layer, "name", "") == "tap"
                            for item in scene.items())
             x0 = snap(right + margin) if right else 0.0
-            byKind = {kind: [n for n in rowOrder(list(devices), nets)
-                             if devices[n].polarity == kind] for kind in "np"}
+            byKind = {kind: schematicOrder(
+                [n for n in rowOrder(list(devices), nets) if devices[n].polarity == kind],
+                records) for kind in "np"}
             # each p-channel device above the n-channel one it shares most nets with
             where = {name: index for index, name in enumerate(byKind["n"])}
 

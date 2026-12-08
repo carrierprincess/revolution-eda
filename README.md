@@ -144,7 +144,8 @@ Simulation needs `ngspice` on the path.
   that is sized for a current, and vias on wide wire are still single cuts. Antenna rules are
   checked only afterwards. Layout
   cells are matched to the schematic by instance name.
-- **Placement.** The order follows the wiring but is not optimized. Transistors share a
+- **Placement.** Cells are ordered by their wiring and transistors left to right as the
+  schematic draws them; neither order is optimized, and only the schematic's x is used. Transistors share a
   contact only with a neighbor of the same cell and width that has one finger, the shared
   contact is always kept, and runs are found greedily, not as the longest possible. There is
   no matching and no symmetry; resistors and capacitors are only set side by side. Nothing is

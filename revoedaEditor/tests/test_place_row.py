@@ -143,3 +143,13 @@ def test_abutted_transistors_share_contacts_and_gate_pairs_share_poly(run):
     assert nand2["shared"] == 2 and nand2["gateStraps"] == 2
     assert nand4["shared"] == 6 and nand4["gateStraps"] == 4
     assert run["gates"]["inv"]["shared"] == 0 and run["gates"]["inv"]["gateStraps"] == 1
+
+
+def test_transistors_stand_left_to_right_as_the_schematic_draws_them():
+    records = [{"type": "sys", "nam": "M1", "loc": [500, 0]},
+               {"type": "sys", "nam": "M2", "loc": [200, 300]},
+               {"type": "sys", "nam": "M3", "loc": [200, 0]},
+               {"type": "scn", "st": [0, 0], "end": [10, 0]}]
+    assert lplace.schematicOrder(["M1", "M3", "M2"], records) == ["M3", "M2", "M1"]
+    # one instance the schematic does not place: the order is left alone
+    assert lplace.schematicOrder(["M1", "M9", "M2"], records) == ["M1", "M9", "M2"]
