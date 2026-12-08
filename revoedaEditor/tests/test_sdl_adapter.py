@@ -232,7 +232,8 @@ def _layoutEditorForPluginMenu(pluginsObj):
         "createPinAction", "createLabelAction", "createViaAction",
         "createPolygonAction", "multipartAction", "rulerAction",
         "delSelectedRulerAction", "delRulerAction", "renumberInstanceAction",
-        "exportGDSAction", "exportOASAction", "highlightNetAction",
+        "exportGDSAction", "exportOASAction", "exportMagAction",
+        "highlightNetAction",
         "routeWireAction", "routeAllAction", "placeRowAction",
         "clearNetHighlightsAction", "goUpAction", "goDownAction",
         "flattenAction", "makeCellAction",
@@ -299,7 +300,7 @@ def test_utilities_submenus_order_and_tools_layout(qapp, monkeypatch):
             editor.renumberInstanceAction
         ]
         assert editor.exportUtilitiesMenu.actions() == [
-            editor.exportGDSAction, editor.exportOASAction
+            editor.exportGDSAction, editor.exportOASAction, editor.exportMagAction
         ]
         toolsActions = [
             a for a in editor.menuTools.actions()

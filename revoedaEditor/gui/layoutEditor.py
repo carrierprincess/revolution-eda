@@ -42,6 +42,7 @@ import revoedaEditor.gui.layoutDrc as ldrc
 import revoedaEditor.gui.layoutLvs as llvs
 import revoedaEditor.gui.layoutPex as lpex
 import revoedaEditor.gui.layoutTinyTapeout as ltt
+import revoedaEditor.gui.layoutMagExport as lmag
 import revoedaEditor.gui.layoutWorkbench as lwb
 import revoedaEditor.gui.lsw as lsw
 import revoedaEditor.common.layoutShapes as lshp
@@ -127,6 +128,9 @@ class layoutEditor(edw.editorWindow):
         self.exportGDSAction = QAction("Export GDS", self)
         self.exportGDSAction.setToolTip("Export GDS from Layout")
         self.exportOASAction = QAction("Export OAS", self)
+        self.exportMagAction = QAction("Export Magic Layout (.mag)...", self)
+        self.exportMagAction.setToolTip(
+            "Write this layout and the cells it places as .mag files")
         self.exportGDSAction.setToolTip("Export OAS from Layout")
         self.sdlLoadAction = QAction("Load from Schematic...", self)
         self.sdlLoadAction.setToolTip("Create layout instances from schematic")
@@ -214,6 +218,7 @@ class layoutEditor(edw.editorWindow):
         self.exportUtilitiesMenu = QMenu("Export", self.menuUtilities)
         self.exportUtilitiesMenu.addAction(self.exportGDSAction)
         self.exportUtilitiesMenu.addAction(self.exportOASAction)
+        self.exportUtilitiesMenu.addAction(self.exportMagAction)
         self.menuUtilities.insertMenu(
             self.cellAccessMenu.menuAction(), self.exportUtilitiesMenu
         )
@@ -303,6 +308,7 @@ class layoutEditor(edw.editorWindow):
         self.createInstAction.triggered.connect(self.createInstClick)
         self.createRectAction.triggered.connect(self.createRectClick)
         self.exportGDSAction.triggered.connect(self.exportGDSClick)
+        self.exportMagAction.triggered.connect(lambda: lmag.exportMag(self))
         self.tinyTapeoutTileAction.triggered.connect(lambda: ltt.newTile(self))
         self.tinyTapeoutWriteAction.triggered.connect(lambda: ltt.writeSubmission(self))
         self.exportOASAction.triggered.connect(self.exportOASClick)

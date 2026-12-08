@@ -1,0 +1,72 @@
+#    “Commons Clause” License Condition v1.0
+#   #
+#    The Software is provided to you by the Licensor under the License, as defined
+#    below, subject to the following condition.
+#
+#    Without limiting other conditions in the License, the grant of rights under the
+#    License will not include, and the License does not grant to you, the right to
+#    Sell the Software.
+#
+#    For purposes of the foregoing, “Sell” means practicing any or all of the rights
+#    granted to you under the License to provide to third parties, for a fee or other
+#    consideration (including without limitation fees for hosting) a product or service whose value
+#    derives, entirely or substantially, from the functionality of the Software. Any
+#    license notice or attribution required by the License must also include this
+#    Commons Clause License Condition notice.
+#
+#   Add-ons and extensions developed for this software may be distributed
+#   under their own separate licenses.
+#
+#    Software: Revolution EDA
+#    License: Mozilla Public License 2.0
+#    Licensor: Revolution Semiconductor (Registered in the Netherlands)
+#
+"""Writes the open layout as Magic layout files, from the layout editor."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtWidgets import QFileDialog
+
+import revoedaEditor.fileio.exportMag as expmag
+import revoedaEditor.fileio.magicTech as mtech
+import revoedaEditor.gui.layoutTinyTapeout as ltt
+
+_lastTech: list = []  # the technology file picked last, kept for the session
+
+
+def techFile(parent) -> str | None:
+    """The kit's technology file: the one found, or the one the user picks."""
+    if _lastTech:
+        return _lastTech[0]
+    found = mtech.techFiles()
+    if len(found) == 1:
+        picked = str(found[0])
+    else:
+        start = str(found[0].parent) if found else str(Path.home())
+        picked, _ = QFileDialog.getOpenFileName(
+            parent, "Technology File (in the kit's libs.tech folder)", start,
+            "Technology file (*.tech)")
+    if picked:
+        _lastTech[:] = [picked]
+    return picked or None
+
+
+def exportMag(editor, folder=None, tech=None):
+    """Write the open layout and the cells it places as ``.mag`` files in a
+    folder. Returns the writer's report, or None when nothing was chosen."""
+    tech = tech or techFile(editor)
+    if not tech:
+        return None
+    if folder is None:
+        folder = QFileDialog.getExistingDirectory(
+            editor, "Folder for the .mag Files", str(editor.gdsExportDirObj))
+        if not folder:
+            return None
+    library, top = ltt.sceneLibrary(editor)
+    report = expmag.write(library, folder, tech)
+    for line in report.lines():
+        editor.logger.info(f"Magic layout export: {line}")
+    editor.logger.info(f"Magic layout export: top cell {top.name} in {folder}")
+    return report

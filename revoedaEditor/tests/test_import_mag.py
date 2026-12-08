@@ -320,3 +320,133 @@ def test_the_technology_file_is_looked_for_by_name(techFile, tmp_path, monkeypat
     path.write_text(path.read_text().replace("tech demo", "tech nowhere"))
     with pytest.raises(FileNotFoundError):
         impmag.library([path])
+
+
+# ---------------------------------------------------------------------------
+# writing
+
+IN = """
+cifinput
+style plain
+ scalefactor 10 nanometers
+ gridlimit 5
+ calma NWELL 64 20
+ calma DIFF 65 20
+ calma POLY 66 20
+ calma CONT 66 44
+ calma MET1 68 20
+ calma MET1TXT 68 5
+ calma MET1PIN 68 16
+ calma VIA1 68 44
+ calma MET2 69 20
+ calma TAPIMP 94 20
+ calma OUTLINE 235 4
+ calma UNUSED 81 *
+ ignore UNUSED
+ layer nwell NWELL
+ templayer gates POLY
+	and DIFF
+ layer nfet gates
+ layer ndiff DIFF
+	and-not POLY
+ templayer cuts CONT
+	and DIFF
+ layer ndc cuts
+	grow 55
+ layer metal1 MET1,MET1TXT,MET1PIN
+	labels MET1
+	labels MET1PIN port
+	labels MET1TXT text
+ layer via1 VIA1
+	grow 55
+ layer metal2 MET2
+ templayer edge OUTLINE
+	boundary
+end
+"""
+
+
+@pytest.fixture
+def bothWays(techFile):
+    with (techFile.parent / "demo-out.tech").open("a") as file:
+        file.write(IN)
+    return techFile
+
+
+def test_masks_are_turned_back_into_drawn_layers(bothWays):
+    tech = mtech.readTech(bothWays)
+    shapes = {(65, 20): [gdstk.rectangle((0, 0), (1000, 400))],
+              (66, 20): [gdstk.rectangle((450, -100), (550, 500))],
+              (66, 44): [gdstk.rectangle((100, 100), (250, 250))],
+              (68, 20): [gdstk.rectangle((0, 0), (400, 400))],
+              (68, 16): [gdstk.rectangle((0, 0), (400, 400)), gdstk.rectangle((50, 50), (150, 150))],
+              (235, 4): [gdstk.rectangle((0, 0), (1000, 400))],
+              (99, 0): [gdstk.rectangle((0, 0), (10, 10))]}
+    texts = [(68, 5, "A", 200, 200, 0), (68, 5, "A", 100, 100, 50.0), (68, 5, "note", 390, 390, 0)]
+    result = mtech.drawn(tech, tech.inputStyle(), shapes, texts)
+    assert boxes(result.paint["nfet"]) == [(450, 0, 550, 400)]
+    # the contact replaces the diffusion under it and keeps the metal over it
+    assert boxes(result.paint["ndc"]) == [(45, 45, 305, 305)]
+    assert not gdstk.boolean(result.paint["ndiff"], result.paint["ndc"], "and")
+    assert not gdstk.boolean(result.paint["metal1"], result.paint["ndc"], "and")
+    assert sum(p.area() for p in result.paint["metal1"]) == 400 * 400 - 260 * 260
+    assert result.boundary == (0, 0, 1000, 400)
+    # each text takes the pin shape centered on it; a text on no pin is a plain label
+    assert ("metal1", (0, 0, 400, 400), "A", True, 0) in result.labels
+    assert ("metal1", (50, 50, 150, 150), "A", True, 50.0) in result.labels
+    assert ("metal1", (390, 390, 390, 390), "note", False, 0) in result.labels
+    assert result.notes["mask layer the technology does not read: 99/0"] == 1
+
+
+def test_contacts_between_different_planes_stack(bothWays):
+    tech = mtech.readTech(bothWays)
+    assert tech.painted("ndiff", "ndc") == "ndc" and tech.painted("ndc", "metal1") == "ndc"
+    assert tech.painted("ndc", "via1") == ""  # both stay
+    assert tech.painted("poly" if "poly" in tech.types else "ndiff", "nfet") == "nfet"
+
+
+def test_a_written_layout_reads_back_the_same(bothWays, tmp_path):
+    import revoedaEditor.fileio.exportMag as expmag
+
+    library = gdstk.Library(unit=1e-6, precision=1e-9)
+    child = library.new_cell("child")
+    child.add(gdstk.rectangle((0, 0), (0.4, 0.4), layer=68, datatype=20),
+              gdstk.rectangle((0, 0), (0.4, 0.4), layer=68, datatype=16),
+              gdstk.Label("pin", (0.2, 0.2), layer=68, texttype=5, magnification=0.05))
+    top = library.new_cell("top")
+    top.add(gdstk.rectangle((0, 0), (1.0, 0.4), layer=65, datatype=20),
+            gdstk.rectangle((0.45, -0.1), (0.55, 0.5), layer=66, datatype=20),
+            gdstk.rectangle((0, 0), (1.0, 0.4), layer=235, datatype=4),
+            gdstk.rectangle((-0.5, -0.5), (1.5, 0.9), layer=94, datatype=20),
+            gdstk.Reference(child, (2.0, 0.0)),
+            gdstk.Reference(child, (3.0, 1.0), rotation=1.5707963267948966),
+            gdstk.Reference(child, (4.0, 0.0), x_reflection=True))
+    out = tmp_path / "written"
+    report = expmag.write(library, out, bothWays)
+    assert sorted(path.name for path in report.files) == ["child.mag", "top.mag"]
+    text = (out / "top.mag").read_text()
+    assert "<< nfet >>\nrect 90 0 110 80\n" in text
+    assert "use child  child_0\ntimestamp 0\ntransform 1 0 400 0 1 0\nbox 0 0 80 80\n" in text
+    assert "transform 0 -1 600 1 0 200\n" in text and "transform 1 0 800 0 -1 0\n" in text
+    assert "string FIXED_BBOX 0 0 200 80\n" in text
+    # the implant is wider than the rules would make it: the extra is kept as a hint
+    assert "string MASKHINTS_TAPIMP -100 -100 300 180\n" in text
+    pin = (out / "child.mag").read_text()
+    assert "flabel metal1 s 0 0 80 80 0 FreeSans 80 0 0 0 pin\nport 1 nsew\n" in pin
+
+    again, _report = impmag.library([out / "top.mag"], bothWays)
+    cells = {cell.name: cell for cell in again.cells}
+
+    def layers(cell):
+        found = {}
+        for polygon in cell.get_polygons():
+            found.setdefault((polygon.layer, polygon.datatype), []).append(polygon)
+        return found
+
+    before, after = layers(top), layers(cells["top"])
+    for key in ((65, 20), (68, 20), (68, 16), (235, 4), (94, 20)):
+        assert not gdstk.boolean(before[key], after[key], "xor", precision=1e-4), key
+    assert len(cells["top"].references) == 3
+    label = cells["child"].labels[0]
+    assert (label.text, label.layer, label.texttype) == ("pin", 68, 5)
+    assert label.magnification == pytest.approx(0.05)

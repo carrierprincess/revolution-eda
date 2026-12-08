@@ -100,6 +100,7 @@ class Tech:
     planeOf: dict = field(default_factory=dict)  # type -> plane
     contacts: dict = field(default_factory=dict)  # contact type -> the types it joins
     aliases: dict = field(default_factory=dict)
+    painting: dict = field(default_factory=dict)  # (layer there, layer painted) -> what results
     output: dict = field(default_factory=dict)  # style name -> Style
     input: dict = field(default_factory=dict)
     notes: Counter = field(default_factory=Counter)
@@ -130,6 +131,26 @@ class Tech:
                 found |= {contact for contact, joined in self.contacts.items()
                           if kind in joined}
         return found
+
+    def planesOf(self, kind: str) -> set:
+        """The planes a layer lives on: its own, and for a contact those of
+        the layers it joins."""
+        return {self.planeOf.get(kind)} | {self.planeOf.get(other)
+                                           for other in self.contacts.get(kind, ())}
+
+    def painted(self, there: str, new: str) -> str:
+        """What is left where one layer is painted over another on a plane
+        they share."""
+        result = self.painting.get((there, new))
+        if result:
+            return result
+        if new in self.contacts.get(there, ()):  # a contact keeps its own conductors
+            return there
+        if there in self.contacts and new in self.contacts \
+                and not self.planesOf(there) <= self.planesOf(new) \
+                and not self.planesOf(new) <= self.planesOf(there):
+            return ""  # contacts between different pairs of planes stack
+        return new
 
     def outputStyle(self, name: str = "") -> Style:
         if name:
@@ -246,6 +267,15 @@ def readTech(path) -> Tech:
         if len(words) >= 3 and words[0] in tech.types:
             tech.contacts[tech.types[words[0]]] = {
                 tech.types[name] for name in words[1:] if name in tech.types}
+    for words in sections.get("compose", []):
+        names = [tech.types.get(name) for name in words[1:4]]
+        if len(names) < 3 or None in names:
+            continue
+        if words[0] == "compose":  # either painted over the other gives the first
+            tech.painting[(names[1], names[2])] = names[0]
+            tech.painting[(names[2], names[1])] = names[0]
+        elif words[0] == "paint":
+            tech.painting[(names[0], names[1])] = names[2]
     _styles(sections.get("cifoutput", []), tech.output)
     _styles(sections.get("cifinput", []), tech.input)
     return tech
@@ -261,6 +291,17 @@ def kitFolders() -> list:
     found += [home / ".ciel", home / ".volare", home / "pdk", home / "pdks",
               Path("/usr/local/share/pdk"), Path("/usr/share/pdk"), Path("/foss/pdks")]
     return [folder for folder in found if folder.is_dir()]
+
+
+def techFiles() -> list:
+    """Every technology file in the kits installed in the usual places."""
+    found = []
+    for folder in kitFolders():
+        for kit in sorted(folder.iterdir()) if folder.is_dir() else []:
+            candidate = kit / "libs.tech" / "magic" / f"{kit.name}.tech"
+            if candidate.is_file() and candidate.resolve() not in [f.resolve() for f in found]:
+                found.append(candidate)
+    return found
 
 
 def findTech(name: str, folders=()) -> Path | None:
@@ -977,4 +1018,164 @@ def masks(tech: Tech, style: Style, paint: dict, labels: list = (), properties: 
                              int((box[0] + box[2]) / 2), int((box[1] + box[3]) / 2), height))
     for numbers, polygons in result.shapes.items():
         result.shapes[numbers] = _merged(polygons)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# drawn layers from masks
+
+@dataclass
+class Drawn:
+    paint: dict = field(default_factory=dict)  # drawn layer -> region, in nanometers
+    labels: list = field(default_factory=list)  # (layer, box, text, isPort, height)
+    boundary: tuple | None = None
+    notes: Counter = field(default_factory=Counter)
+
+
+def _numbers(listed: str):
+    return None if listed == "*" else {int(word) for word in listed.split(",") if word}
+
+
+def drawn(tech: Tech, style: Style, shapes: dict, texts: list = ()) -> Drawn:
+    """The editor's own layers for one cell's mask shapes: the opposite of
+    :func:`masks`, by the technology file's rules for reading masks.
+
+    ``shapes`` maps ``(layer, datatype)`` to polygons in nanometers and
+    ``texts`` are ``(layer, datatype, text, x, y, height)``.
+    """
+    result = Drawn()
+    table = []  # (layers, datatypes, name)
+    for word, rest in style.lines:
+        if word in ("calma", "gds") and len(rest) >= 3:
+            table.append((_numbers(rest[1]), _numbers(rest[2]), rest[0]))
+
+    def names(layer: int, datatype: int) -> list:
+        return [name for layers, datatypes, name in table
+                if (layers is None or layer in layers)
+                and (datatypes is None or datatype in datatypes)]
+
+    given: dict = {}
+    for (layer, datatype), polygons in shapes.items():
+        found = names(layer, datatype)
+        if not found:
+            result.notes[f"mask layer the technology does not read: {layer}/{datatype}"] += 1
+        for name in found:
+            given[name] = given.get(name, []) + list(polygons)
+    loose = given
+    given = {name: _merged(polygons) for name, polygons in given.items()}
+    made: dict = {}
+
+    def named(listed: str) -> list:
+        region = []
+        for word in listed.split(","):
+            if word in made:
+                region = _both(region, made[word])
+            if word in given:
+                region = _both(region, given[word])
+        return region
+
+    textTo: dict = {}  # mask layer name -> [(drawn layer, "", "text" or "port")]
+    order = []
+    current, temporary, now = None, True, []
+
+    def finish():
+        nonlocal now
+        if current is None:
+            return
+        if temporary:
+            made[current] = _both(made.get(current, []), now)
+            return
+        kind = tech.types.get(current)
+        if kind is None:
+            result.notes[f"layer not in the technology: {current}"] += 1
+            return
+        if not now:
+            return
+        for there in list(result.paint):
+            if there == kind or not (tech.planesOf(there) & tech.planesOf(kind)):
+                continue
+            shared = _common(result.paint[there], now)
+            if not shared:
+                continue
+            left = tech.painted(there, kind)
+            if not left:
+                continue
+            if left == there:
+                now = _less(now, shared)
+                continue
+            result.paint[there] = _less(result.paint[there], shared)
+            if left != kind:
+                now = _less(now, shared)
+                result.paint[left] = _both(result.paint.get(left, []), shared)
+        if kind not in result.paint:
+            order.append(kind)
+        result.paint[kind] = _both(result.paint.get(kind, []), now)
+
+    for word, rest in style.lines:
+        if word in ("layer", "templayer"):
+            finish()
+            current, temporary = rest[0], word == "templayer"
+            now = named(rest[1]) if len(rest) > 1 else []
+        elif current is None:
+            continue
+        elif word == "or":
+            now = _both(now, named(rest[0]))
+        elif word == "and":
+            now = _common(now, named(rest[0]))
+        elif word == "and-not":
+            now = _less(now, named(rest[0]))
+        elif word == "grow":
+            now = _grown(now, float(rest[0]))
+        elif word == "shrink":
+            now = _grown(now, -float(rest[0]))
+        elif word == "boundary":
+            bounds = _bounds(now)
+            if bounds:
+                result.boundary = tuple(round(value) for value in bounds)
+        elif word == "labels" and not temporary:
+            for name in rest[0].split(","):
+                textTo.setdefault(name, []).append((tech.types.get(current), (rest[1:] or [""])[0]))
+        elif word in ("copyup", "calma", "gds", "ignore", "options", "labels"):
+            pass
+        else:
+            result.notes[f"rule step not carried out: {word}"] += 1
+    finish()
+    result.paint = {kind: result.paint[kind] for kind in order if result.paint.get(kind)}
+
+    taken = set()
+    pins = {}  # drawn layer -> boxes of its pin shapes
+    for name, targets in textTo.items():
+        for kind, how in targets:
+            if how == "port" and name in loose:
+                for polygon in loose[name]:
+                    (left, bottom), (right, top) = polygon.bounding_box()
+                    pins.setdefault(kind, []).append(
+                        (round(left), round(bottom), round(right), round(top)))
+    for layer, datatype, text, x, y, height in texts:
+        targets = [target for name in names(layer, datatype) for target in textTo.get(name, [])]
+        targets = [target for target in targets if target[0]]
+        if not targets:
+            result.notes["text on a mask layer the technology reads no labels from: left out"] += 1
+            continue
+        # the layer that is really under the text, if any of them is
+        def at(kind: str) -> bool:
+            over = [kind] + [contact for contact, joined in tech.contacts.items()
+                             if kind in joined]
+            return any(gdstk.inside([(x, y)], result.paint[one])[0]
+                       for one in over if one in result.paint)
+
+        under = [kind for kind, _how in targets if at(kind)]
+        there = [kind for kind, _how in targets if kind in result.paint]
+        kind = (under or there or [targets[0][0]])[0]
+        # a pin shape belongs to the text at its middle; failing that, the
+        # smallest one around the text
+        around = [b for b in pins.get(kind, []) if b[0] <= x <= b[2] and b[1] <= y <= b[3]]
+        around.sort(key=lambda b: (abs((b[0] + b[2]) / 2 - x) + abs((b[1] + b[3]) / 2 - y) > 1,
+                                   (b[2] - b[0]) * (b[3] - b[1])))
+        box = next((b for b in around if (kind, b) not in taken), None)
+        if box is not None:
+            taken.add((kind, box))  # one text to a pin shape; a second stays a plain label
+        isPort = box is not None or (not around and any(
+            how == "port" for k, how in targets if k == kind))
+        result.labels.append((kind, box or (x, y, x, y), text, isPort, height))
     return result
