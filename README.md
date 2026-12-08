@@ -125,35 +125,17 @@ Simulation needs `ngspice` on the path.
 
 ## Known gaps
 
-- **Scale.** Checks have run only on small cells: a row of ten flip-flops (284 transistors) and
-  a 4 x 4 SRAM array.
-- **Outside comparison.** One ring oscillator tile passes both RevoEDA's rules and Tiny
-  Tapeout's precheck. An earlier version of it passed RevoEDA's rules and failed the precheck:
-  its flip-flops stood too far from a well tap, a rule RevoEDA did not have. That rule has been
-  added; others like it may be missing.
-- **SKY130 rules.** 215 of the 601 published periphery rules are covered. Rules for devices the
-  kit lacks, and for the inside of a memory core, are not. Density is checked; fill is not
-  generated.
-- **Tiny Tapeout.** SKY130 analog tiles only. No tile has entered a shuttle or been fabricated,
-  and there is no layout versus schematic for a whole tile.
-- **Layout versus schematic.** Compares placed cells flat; no bipolar transistors or diodes.
-- **Routing.** One net at a time. The preview is computed when the pointer rests, in the
-  window's own thread, so a large layout makes it lag. A net that is blocked gets a few more tries, each with one
-  nearby net taken out and routed again; it does not search further than that, and what still
-  fails is reported. Signal wires are the smallest legal width. Supplies get double-width wire
-  where it fits, plain width where it does not, and a strap across folded cell rows; none of
-  that is sized for a current, and vias on wide wire are still single cuts. Antenna rules are
-  checked only afterwards. Layout
-  cells are matched to the schematic by instance name.
-- **Placement.** Cells are ordered by their wiring and transistors left to right as the
-  schematic draws them; neither order is optimized, and only the schematic's x is used. Transistors share a
-  contact only with a neighbor of the same cell and width that has one finger, the shared
-  contact is always kept, and runs are found greedily, not as the longest possible. Matching
-  goes no further than mirroring a pair about one axis: no common centroid, no dummies, no
-  guard rings, and the wires of a pair are not routed to match; resistors and capacitors are
-  only set side by side. Nothing is placed to a given outline.
-- **Extraction.** Diffusion is treated as ideal, coupling capacitance is placed between whole
-  nets, and results have not been compared with a reference extractor.
+- **Scale.** Checked only on small cells: ten flip-flops (284 transistors) and a 4 x 4 SRAM array.
+- **Outside comparison.** One ring oscillator tile passes Tiny Tapeout's precheck. An earlier
+  version failed it on a well-tap rule RevoEDA lacked; others like it may be missing.
+- **SKY130 rules.** 215 of 601 periphery rules. No fill generation.
+- **Tiny Tapeout.** SKY130 analog tiles only; none fabricated. No whole-tile layout versus schematic.
+- **Layout versus schematic.** Flat; no bipolar transistors or diodes.
+- **Routing.** One net at a time, with a few retries for a blocked net. Supply wires are not
+  sized for current and use single-cut vias. Antenna rules are checked only afterwards.
+- **Placement.** Not optimized. Diffusion is shared only between like single-finger devices.
+  Matching is mirroring only: no common centroid, dummies or guard rings.
+- **Extraction.** Ideal diffusion, net-to-net coupling only, not compared with a reference.
 - **Simulation.** One process corner per run; no Monte Carlo.
 
 ## License and origin
