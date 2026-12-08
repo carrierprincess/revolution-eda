@@ -54,6 +54,8 @@ class Options:
     bendCost: float = 1.0   # in pitches
     wrongWay: float = 1.6   # length multiplier against a layer's direction
     limit: int = 3_000_000  # most states to open before giving up
+    topLayer: str = ""      # route no higher than this layer; "": use them all
+    ripUps: int = 4         # routed nets to try moving for each net that is blocked
 
 
 @dataclass

@@ -179,5 +179,58 @@ for source in ("inv", "nand2"):
         "pins": sorted(placed.pins), "placedHits": sorted({v.rule for v in afterPlace}),
         "routed": wired.routed, "failed": wired.failed,
         "hits": sorted({v.rule for v in afterRoute}), "lvs": gate._lvsPanel.summary.text()}
+
+# a second try: inside a closed frame, on one layer, the short net's straight
+# wire cuts the long net off; the long net gets through only if the short one
+# is taken out and routed again around it
+import revoedaEditor.common.wireRouter as wr  # noqa: E402
+import revoedaEditor.gui.layoutRoute as lroute  # noqa: E402
+
+for name in ("dot", "boxed"):
+    (work / name).mkdir(exist_ok=True)
+(work / "dot" / "layout.json").write_text(json.dumps(HEAD + [
+    rect(LI, -120, -120, 120, 120), label("P", 0, 0)]))
+dot = [item for item in sc.symbolItems("dot", "dot", [sc.Pin("P", "Input")], "")
+       if item.get("nam") != "SpiceIncludeLine"]
+(work / "dot" / "symbol.json").write_text(json.dumps(dot))
+px, py = next(item["st"] for item in dot if item.get("type") == "pin")
+boxedSchematic = [{"viewType": "schematic", "schemaVersion": "1.0"},
+                  {"snapGrid": [10, 10], "snapConnectDistance": 20}]
+boxedLayout = list(HEAD)
+spots = {"D1": ("short", 0, 0), "D2": ("short", 3000, 0),
+         "D3": ("long", 1500, -2000), "D4": ("long", 1500, 2000)}
+for number, (name, (netName, x, y)) in enumerate(spots.items()):
+    sx = number * 300
+    boxedSchematic += [
+        {"type": "sys", "lib": "work", "cell": "dot", "view": "symbol", "nam": name,
+         "ic": number + 1, "ld": {"@instName": [name, True], "@cellName": ["dot", False]},
+         "loc": [sx, 0], "ang": 0, "ign": 0, "fl": [1, 1]},
+        net((sx + px, py), -40, netName)]
+    boxedLayout.append({"type": "Inst", "lib": "work", "cell": "dot", "view": "layout",
+                        "nam": name, "ic": number + 1, "loc": [x, y], "top": [0, 0],
+                        "ang": 0, "fl": [1, 1]})
+boxedLayout += [rect(LI, -700, -5200, -500, 5200), rect(LI, 3500, -5200, 3700, 5200),
+                rect(LI, -700, -5200, 3700, -5000), rect(LI, -700, 5000, 3700, 5200)]
+(work / "boxed" / "schematic.json").write_text(json.dumps(boxedSchematic))
+(work / "boxed" / "layout.json").write_text(json.dumps(boxedLayout))
+libView.reworkDesignLibrariesView(libView.libraryModel.libraryDict)
+pump(1)
+cellItem = libm.getCellItem(libm.getLibItem(libView.libraryModel, "work"), "boxed")
+libView.openView(libm.getViewItem(cellItem, "layout"))
+pump(2)
+boxed = window.openViews.get(ddef.viewNameTuple("work", "boxed", "layout")).centralW.scene
+result["retry"] = {}
+for tries in (0, 4):
+    mark = boxed.undoStack.index()
+    outcome = lroute.routeAll(boxed, wr.Options(topLayer="li1", ripUps=tries))
+    hits, _checked, _seconds = ldrc.checkScene(boxed)
+    boxed.rebuildFlylines()
+    result["retry"][str(tries)] = {
+        "routed": outcome.routed, "failed": [name for name, _why in outcome.failed],
+        "moved": outcome.moved, "message": outcome.message,
+        "hits": sorted({v.rule for v in hits}), "flylines": len(boxed._flylines)}
+    if tries == 0:
+        while boxed.undoStack.index() > mark:
+            boxed.undoStack.undo()
 print("RESULT " + json.dumps(result), flush=True)
 os._exit(0)

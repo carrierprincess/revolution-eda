@@ -143,6 +143,10 @@ def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | Non
     """
     out = Outcome()
     layers, vias, paths, viaDefs = stack()
+    top = getattr(options, "topLayer", "") if options is not None else ""
+    names = [layer.name for layer in layers]
+    if top in names:
+        layers, vias = layers[:names.index(top) + 1], vias[:names.index(top)]
     if len(layers) < 1:
         out.message = "This PDK names no wire layers to route on"
         return out
@@ -246,7 +250,36 @@ class Summary:
     skipped: list = field(default_factory=list)  # global nets, left alone
     supplies: list = field(default_factory=list)  # supply nets joined by a narrow wire
     done: list = field(default_factory=list)     # nets that needed nothing
+    moved: list = field(default_factory=list)    # (net, the net routed again to let it through)
     message: str = ""
+
+
+def retryBlocked(blocked: list, near, swap, mark, back, tries: int = 4) -> list:
+    """Give each blocked net another try by moving one net that is in its way.
+
+    For a blocked net, ``near(net)`` lists the routed nets to try, closest
+    first. ``swap(net, other)`` takes ``other``'s wires out, routes ``net``
+    and routes ``other`` again, and says whether both came out whole; when
+    they did not, ``back(mark())`` restores what was there before. A net
+    that was moved once is not offered again, so two nets cannot keep pushing
+    each other aside. Returns ``(net, other)`` for each net that got through.
+    """
+    solved, used = [], set()
+    for net in blocked:
+        offered = [other for other in near(net) if other not in used][:max(0, tries)]
+        for other in offered:
+            before = mark()
+            if swap(net, other):
+                solved.append((net, other))
+                used.update((net, other))
+                break
+            back(before)
+    return solved
+
+
+def _undoTo(scene, mark: int) -> None:
+    while scene.undoStack.index() > mark:
+        scene.undoStack.undo()
 
 
 def _anchor(pin) -> tuple[QPoint, str]:
@@ -271,10 +304,13 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
     Each net's pins are found on the layout; while they lie on more than one
     piece of metal, the nearest two pieces are joined with ``routeBetween``.
     Shorter nets go first. A route that breaks a rule or does not join its
-    ends is taken back and the net reported. Supply nets go last, and get the
-    same narrow wire as a signal: enough to connect them, not to carry current.
+    ends is taken back. Supply nets go last, and get the same narrow wire as
+    a signal: enough to connect them, not to carry current. A net that could
+    not be routed gets further tries, each with one nearby routed net taken
+    out first and routed again afterwards; what still fails is reported.
     """
     summary = Summary()
+    opt = options or wr.Options()
     nets = scene.schematicNetPins()
     if not nets:
         summary.message = "Route All: no schematic found for this layout"
@@ -301,13 +337,12 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
                     shape.layer_name
         return point, ""
 
-    for net, pins in sorted(nets.items(),
-                            key=lambda entry: (entry[0] in supplies, span(entry[1]))):
-        pins = [pin for pin in pins if reach(pin)[1] in order]
-        if net.endswith("!"):
-            summary.skipped.append(net)
-            continue
-        joined, failed = 0, False
+    def routeNet(net):
+        """Join the net's pieces one route at a time. Returns the number of
+        routes made, why it stopped short ("" when it did not) and the items
+        drawn."""
+        pins = [pin for pin in nets[net] if reach(pin)[1] in order]
+        joined, drawn = 0, []
         for _attempt in range(len(pins)):
             islands = {}
             for pin in pins:
@@ -328,16 +363,70 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
             if not outcome.ok:
                 if outcome.items:
                     scene.undoStack.undo()
-                summary.failed.append((net, outcome.message))
-                failed = True
-                break
+                return joined, outcome.message, drawn
             joined += 1
-        summary.routed += joined
-        if joined and net in supplies:
-            summary.supplies.append(net)
-        if not joined and not failed:
+            drawn += outcome.items
+        return joined, "", drawn
+
+    drawn: dict = {}   # net -> the items its routes drew
+    counts: dict = {}  # net -> routes made
+    why: dict = {}     # net -> why it stopped short
+    for net in sorted(nets, key=lambda name: (name in supplies, span(nets[name]))):
+        if net.endswith("!"):
+            summary.skipped.append(net)
+            continue
+        counts[net], message, drawn[net] = routeNet(net)
+        if message:
+            why[net] = message
+        elif not counts[net]:
             summary.done.append(net)
+
+    def near(net):
+        """Routed nets, the ones whose wires lie closest to this net's pins first."""
+        points = [reach(pin)[0] for pin in nets[net]]
+        x1, x2 = min(p.x() for p in points), max(p.x() for p in points)
+        y1, y2 = min(p.y() for p in points), max(p.y() for p in points)
+
+        def gap(other):
+            best = None
+            for item in drawn[other]:
+                box = item.sceneBoundingRect()
+                dx = max(x1 - box.right(), box.left() - x2, 0.0)
+                dy = max(y1 - box.bottom(), box.top() - y2, 0.0)
+                best = dx + dy if best is None else min(best, dx + dy)
+            return best
+        return sorted((other for other in drawn if other != net and drawn[other]
+                       and other not in why), key=gap)
+
+    def swap(net, other):
+        """Take ``other``'s wires out, route ``net``, then route ``other``
+        again. True when both end up whole; the routes drawn are recorded."""
+        partCount, partItems = counts[net], drawn[net]
+        scene.deleteListUndoStack(list(drawn[other]))
+        made, message, items = routeNet(net)
+        if message:
+            return False
+        again, message, otherItems = routeNet(other)
+        if message:
+            return False
+        counts[net], drawn[net] = partCount + made, partItems + items
+        counts[other], drawn[other] = again, otherItems
+        return True
+
+    for net, moved in retryBlocked(list(why), near, swap, scene.undoStack.index,
+                                   lambda mark: _undoTo(scene, mark), opt.ripUps):
+        del why[net]
+        summary.moved.append((net, moved))
+
+    for net in counts:
+        summary.routed += counts[net]
+        if counts[net] and net in supplies:
+            summary.supplies.append(net)
+    summary.failed = list(why.items())
     parts = [f"Route All: {summary.routed} connection(s) routed"]
+    if summary.moved:
+        parts.append("made room for " + ", ".join(
+            f"{net} by routing {other} again" for net, other in summary.moved))
     if summary.failed:
         parts.append(f"{len(summary.failed)} net(s) not routed: "
                      + ", ".join(name for name, _why in summary.failed))

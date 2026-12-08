@@ -93,3 +93,12 @@ def test_transistors_are_placed_tapped_and_routed_to_match_the_schematic(run, ce
     assert {"VDD", "VSS", "Y"} <= set(gate["pins"])
     assert gate["placedHits"] == [] and gate["hits"] == [] and gate["failed"] == []
     assert gate["lvs"].startswith(f"Layout matches schematic: {devices} device(s), {nets} net(s)")
+
+
+def test_a_blocked_net_gets_through_once_the_net_in_its_way_is_routed_again(run):
+    without, withTries = run["retry"]["0"], run["retry"]["4"]
+    assert without["failed"] == ["long"] and without["routed"] == 1 and without["flylines"] == 1
+    assert withTries["failed"] == [] and withTries["routed"] == 2
+    assert withTries["moved"] == [["long", "short"]]
+    assert withTries["hits"] == [] and withTries["flylines"] == 0
+    assert "made room for long by routing short again" in withTries["message"]
