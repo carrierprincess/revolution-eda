@@ -376,3 +376,22 @@ def test_the_built_in_engine_says_what_it_cannot_run_instead_of_running_somethin
     assert bench._runWithBuiltinEngine(deck) is None
     assert "S-parameter analysis is not in the built-in engine" in bench.statusLine.text()
     assert bench.plotWindow is None
+
+
+def test_two_close_tones_read_out_their_third_order_products():
+    t = np.linspace(0.0, 1e-6, 20001)[:-1]  # whole cycles of every tone below
+    # tones at 100 and 110 MHz, products 60 dB under them at 90 and 120 MHz
+    y = sum(a * np.sin(2 * math.pi * fr * t) for a, fr in (
+        (0.1, 100e6), (0.1, 110e6), (1e-4, 90e6), (1e-4, 120e6)))
+    text = plot.measureSpectrum(*plot.spectrumOf(t, y))
+    assert "tones=100 MHz and 110 MHz" in text
+    assert "each=-20.00 dBV" in text
+    assert "IM3=-60.0 dBc at 90 MHz and 120 MHz" in text
+    assert "output IP3=10.00 dBV" in text  # -20 dBV plus half of 60 dB
+
+
+def test_a_tone_and_its_harmonic_are_not_taken_for_a_two_tone_test():
+    t = np.linspace(0.0, 20e-9, 4001)[:-1]
+    y = 0.6 * np.sin(2 * math.pi * 1e9 * t) + 0.5 * np.sin(2 * math.pi * 2e9 * t)
+    text = plot.measureSpectrum(*plot.spectrumOf(t, y))
+    assert text.startswith("fundamental=1 GHz") and "IM3" not in text

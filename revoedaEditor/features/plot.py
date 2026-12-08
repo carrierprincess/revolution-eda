@@ -795,10 +795,40 @@ def spectrumOf(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return np.fft.rfftfreq(count, (even[-1] - even[0]) / (count - 1)), amplitude
 
 
+def _twoToneText(f: np.ndarray, amplitude: np.ndarray) -> str:
+    """Third-order intermodulation, when the spectrum is of two close tones
+    of about the same size: the products beside them, and the output level
+    at which they would catch the tones up."""
+    tops = [k for k in range(2, len(amplitude) - 2)
+            if amplitude[k] > amplitude[k - 1] and amplitude[k] >= amplitude[k + 1]]
+    tops.sort(key=lambda k: -amplitude[k])
+    if len(tops) < 2:
+        return ""
+    low, high = sorted(tops[:2])
+    gap = high - low
+    # two tones of a test sit close together; a tone and its harmonic do not
+    if amplitude[tops[1]] < 0.5 * amplitude[tops[0]] or gap < 4 or gap > 0.25 * low:
+        return ""
+    below, above = low - gap, high + gap
+    if below < 2 or above + 2 >= len(amplitude):
+        return ""
+    product = max(float(np.max(amplitude[below - 1:below + 2])),
+                  float(np.max(amplitude[above - 1:above + 2])))
+    tone = float(min(amplitude[low], amplitude[high]))
+    im3 = 20.0 * math.log10(max(product, 1e-30) / tone)
+    level = 20.0 * math.log10(tone)
+    return (f"tones={_eng(float(f[low]), 'Hz')} and {_eng(float(f[high]), 'Hz')}  "
+            f"each={level:.2f} dBV  IM3={im3:.1f} dBc at {_eng(float(f[below]), 'Hz')} "
+            f"and {_eng(float(f[above]), 'Hz')}  output IP3={level - im3 / 2.0:.2f} dBV")
+
+
 def measureSpectrum(f: np.ndarray, amplitude: np.ndarray) -> str:
     """The strongest tone, and the distortion its harmonics add up to."""
     if len(f) < 4 or float(np.max(amplitude[1:], initial=0.0)) <= 0:
         return ""
+    twoTone = _twoToneText(f, amplitude)
+    if twoTone:
+        return twoTone
     peak = 1 + int(np.argmax(amplitude[1:]))
     parts = [f"fundamental={_eng(float(f[peak]), 'Hz')}",
              f"amplitude={_eng(float(amplitude[peak]), 'V')}"]
