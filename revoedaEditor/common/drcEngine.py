@@ -17,6 +17,7 @@ them, so a corner-to-corner gap is measured along the diagonal.
 
 from __future__ import annotations
 
+import bisect
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -774,17 +775,34 @@ def densityViolations(table: dict, check: dict, regions: dict) -> list:
             at.append(high - window)  # the last window ends on the far edge
         return at
 
-    def within(polys, low, high, axis):
-        cut = gdstk.slice(polys, [low, high], "x" if axis == 0 else "y", precision=_PRECISION)
-        return cut[1] if len(cut) == 3 else []
+    xs, ys = starts(x0, x1), starts(y0, y1)
+    # Cut the layer once along every edge of every window, so that each
+    # window is a whole number of cells, and add the cells up. Cutting the
+    # layer again for each window took time that grew with their number.
+    xcuts = sorted({float(v) for at in xs for v in (at, at + window)})
+    ycuts = sorted({float(v) for at in ys for v in (at, at + window)})
+    polys = regions[check["layer"]].polys
+    area = np.zeros((len(xcuts) + 1, len(ycuts) + 1))
+    if polys:
+        for i, strip in enumerate(gdstk.slice(polys, xcuts, "x", precision=_PRECISION)):
+            if not strip:
+                continue
+            for j, piece in enumerate(gdstk.slice(strip, ycuts, "y", precision=_PRECISION)):
+                if piece:
+                    area[i, j] = sum(abs(p.area()) for p in piece)
+    total = np.zeros((area.shape[0] + 1, area.shape[1] + 1))
+    total[1:, 1:] = area.cumsum(0).cumsum(1)
+
+    def cell(cuts, at):
+        return bisect.bisect_left(cuts, float(at)) + 1  # strip k lies between cut k-1 and cut k
 
     out, lo, hi = [], check.get("min"), check.get("max")
-    polys = regions[check["layer"]].polys
-    for wx in starts(x0, x1):
-        column = within(polys, wx, wx + window, 0) if polys else []
-        for wy in starts(y0, y1):
-            area = sum(abs(p.area()) for p in within(column, wy, wy + window, 1)) if column else 0.0
-            density = area / (window * window)
+    for wx in xs:
+        i0, i1 = cell(xcuts, wx), cell(xcuts, wx + window)
+        for wy in ys:
+            j0, j1 = cell(ycuts, wy), cell(ycuts, wy + window)
+            inside = total[i1, j1] - total[i0, j1] - total[i1, j0] + total[i0, j0]
+            density = inside / (window * window)
             box = [(wx, wy), (wx + window, wy), (wx + window, wy + window), (wx, wy + window)]
             if lo is not None and density < float(lo) - 1e-9:
                 out.append((box, density, float(lo)))
