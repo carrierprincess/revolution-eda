@@ -287,7 +287,7 @@ def _vpulse_symbol() -> list[dict]:
         _line(5, -6, 5, 6),
         _line(5, 6, 10, 6),
         _line(0, 20, 0, 40),
-        _pin("PLUS", 0, -40, "Output", "Signal"),
+        _pin("PLUS", 0, -40, "Inout", "Signal"),
         _pin("MINUS", 0, 40, "Inout", "Ground"),
         _attr("pinOrder", "PLUS,MINUS"),
         _attr(

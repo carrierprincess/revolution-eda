@@ -609,7 +609,7 @@ class schematicEditor(edw.editorWindow):
     def closeEvent(self, event):
         try:
             if self._lockHeld:
-                self.centralW.scene.saveSchematic(self.file)
+                self.saveIfChanged(self.centralW.scene.saveSchematic, self.file)
             if self.parentEditor is not None:
                 self.parentEditor.centralW.scene.reloadScene()
                 parentScene = self.parentEditor.centralW.scene

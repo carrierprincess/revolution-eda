@@ -163,7 +163,7 @@
             0
         ],
         "nam": "T",
-        "pd": "In",
+        "pd": "Inout",
         "pt": "Signal",
         "loc": [
             0.0,
@@ -182,7 +182,7 @@
             200
         ],
         "nam": "S",
-        "pd": "In",
+        "pd": "Inout",
         "pt": "Signal",
         "loc": [
             0.0,
@@ -220,7 +220,7 @@
             0
         ],
         "nam": "B",
-        "pd": "In",
+        "pd": "Input",
         "pt": "Signal",
         "loc": [
             0.0,

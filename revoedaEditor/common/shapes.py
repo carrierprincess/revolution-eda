@@ -2141,7 +2141,7 @@ class schematicPin(symbolShape):
 
         polygons = {
             "Input": [(-hh, -hh), (hh, -hh), (hw, 0), (hh, hh), (-hh, hh)],
-            "Output": [(-hw, 0), (-hh, -hh), (hh, -hh), (hh, hh), (-hh, hh)],
+            "Output": [(-hh, -hh), (hh, -hh), (hw, 0), (hh, hh), (-hh, hh)],
             "Inout": [(-hw, 0), (-hh, -hh), (hh, -hh), (hw, 0), (hh, hh),
                       (-hh, hh)]
         }

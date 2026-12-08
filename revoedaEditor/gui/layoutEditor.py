@@ -1075,7 +1075,7 @@ class layoutEditor(edw.editorWindow):
     def closeEvent(self, event):
         try:
             if not getattr(self, '_isPcellPreview', False) and self._lockHeld:
-                self.centralW.scene.saveLayoutCell(self.file)
+                self.saveIfChanged(self.centralW.scene.saveLayoutCell, self.file)
             if self.parentEditor is not None:
                 self.parentEditor.centralW.scene.reloadScene()
             cellViewNameTuple = ddef.viewNameTuple(

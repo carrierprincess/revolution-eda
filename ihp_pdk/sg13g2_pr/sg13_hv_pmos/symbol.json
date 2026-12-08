@@ -185,7 +185,7 @@
             0
         ],
         "nam": "G",
-        "pd": "In",
+        "pd": "Input",
         "pt": "Signal",
         "loc": [
             0.0,
@@ -223,7 +223,7 @@
             0
         ],
         "nam": "B",
-        "pd": "In",
+        "pd": "Inout",
         "pt": "Signal",
         "loc": [
             0.0,

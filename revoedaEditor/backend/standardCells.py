@@ -128,7 +128,7 @@ def symbolItems(cellName: str, subcircuit: str, pins: list[Pin], spiceFile: str)
     top = [p for p in pins if p.use == "Power"]
     bottom = [p for p in pins if p.use == "Ground"]
     half = 10 * max(2, len(left), len(right))
-    wide = 10 * max(4, 2 * len(top), 2 * len(bottom))
+    wide = 10 * max(4, 4 * len(top), 4 * len(bottom))
 
     def line(x1, y1, x2, y2):
         return {"type": "line", "st": [x1, y1], "end": [x2, y2], "loc": [0, 0], "ang": 0,
@@ -146,9 +146,10 @@ def symbolItems(cellName: str, subcircuit: str, pins: list[Pin], spiceFile: str)
     placed = []
 
     def side(group, fixed, along, horizontal):
-        start = -10 * (len(group) - 1)
+        pitch = 40 if horizontal else 20
+        start = -(pitch // 2) * (len(group) - 1)
         for index, pin in enumerate(group):
-            offset = start + 20 * index
+            offset = start + pitch * index
             x, y = (offset, fixed) if horizontal else (fixed, offset)
             inner = (x, along) if horizontal else (along, y)
             items.append(line(x, y, *inner))
@@ -170,8 +171,8 @@ def symbolItems(cellName: str, subcircuit: str, pins: list[Pin], spiceFile: str)
               {"type": "attr", "nam": "SpiceIncludeLine", "def": spiceFile},
               {"type": "attr", "nam": "SpiceNetlistLine", "def": f"@instName %pinOrder {subcircuit}"},
               {"type": "attr", "nam": "lvsNetlistLine", "def": f"@instName %pinOrder {subcircuit}"},
-              label("@instName", "[@instName]", "X1", -wide + 4, -half - 14, 9),
-              label("@cellName", "[@cellName]", cellName, -wide + 4, half + 4, 8)]
+              label("@instName", "[@instName]", "X1", wide + 4, -half - 14, 9),
+              label("@cellName", "[@cellName]", cellName, wide + 4, half + 4, 8)]
     return items
 
 

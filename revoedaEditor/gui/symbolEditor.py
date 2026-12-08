@@ -267,7 +267,7 @@ class symbolEditor(edw.editorWindow):
         """
         try:
             if self._lockHeld:
-                self.centralW.scene.saveSymbolCell(self.file)
+                self.saveIfChanged(self.centralW.scene.saveSymbolCell, self.file)
             if self.parentEditor is not None:
                 self.parentEditor.centralW.scene.reloadScene()
             cellViewNameTuple = ddef.viewNameTuple(self.libName, self.cellName,

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 import pathlib
 import shutil
@@ -1372,6 +1373,29 @@ class editorWindow(QMainWindow):
 
     def closeWindow(self):
         self.close()
+
+    @staticmethod
+    def saveIfChanged(save, file) -> bool:
+        """Save through ``save(path, markClean)`` and replace ``file`` only when
+        the saved records differ from the ones already in it. True if replaced."""
+        file = pathlib.Path(file)
+        side = file.with_name(file.name + ".closing")
+        try:
+            save(side, False)
+            if not side.is_file():
+                save(file, True)
+                return True
+            try:
+                same = (json.loads(side.read_text(encoding="utf-8"))
+                        == json.loads(file.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                same = False
+            if same:
+                return False
+            side.replace(file)
+            return True
+        finally:
+            side.unlink(missing_ok=True)
 
     def closeEvent(self, event):
         cellViewTuple = ddef.viewNameTuple(self.libName, self.cellName, self.viewName)
