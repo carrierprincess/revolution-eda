@@ -128,7 +128,7 @@ Simulation needs `ngspice` on the path.
 - **Scale.** Checked only on small cells: ten flip-flops (284 transistors) and a 4 x 4 SRAM array.
 - **Outside comparison.** One ring oscillator tile passes Tiny Tapeout's precheck. An earlier
   version failed it on a well-tap rule RevoEDA lacked; others like it may be missing.
-- **SKY130 rules.** 215 of 601 periphery rules. No fill generation.
+- **SKY130 rules.** 218 of 601 periphery rules. No fill generation.
 - **Tiny Tapeout.** SKY130 analog tiles only; none fabricated. No whole-tile layout versus schematic.
 - **Layout versus schematic.** Flat; no bipolar transistors or diodes.
 - **Routing.** One net at a time, with a few retries for a blocked net. Supply wires are not
