@@ -129,8 +129,35 @@ if ends:
     log["wireClicks"] = [(p.x(), p.y(), view.mapFromScene(p).x(), view.mapFromScene(p).y(), view.viewport().width(), view.viewport().height()) for p in ends[1:]]
     print("PART " + json.dumps(log), file=sys.stderr, flush=True)
     log["pathsAfterWire"] = len(tops("layoutPath")); shot("routewire")
+    log["wirePaths"] = log["pathsAfterWire"] - (before - log["undoRemoved"])
     v, checked, _ = ldrc.checkScene(scene); log["hitsAfterWire"] = sorted({x.rule for x in v})
     log["lvsAfterWire"] = lvsText()
+
+    # 4b. the same wire again, by way of a bend point, looking before drawing
+    scene.undoStack.undo(); pump(0.5)
+    view.fitInView(area, Qt.AspectRatioMode.KeepAspectRatio); pump(0.5)
+    from PySide6.QtCore import QPoint
+    bend = QPoint(min(ends[1].x(), ends[2].x()) - 1200, (ends[1].y() + ends[2].y()) // 2)
+    log["bendOnMetal"] = lroute.metalAt(scene, bend)
+    def spot(point): return view.viewport().mapToGlobal(view.mapFromScene(point))
+    def hover(point):
+        target = spot(point); xdo("mousemove", target.x() - 3, target.y()); xdo("mousemove", target.x(), target.y()); pump(1.5)
+    menu(editor, editor.menuCreate, editor.routeWireAction, "routewire")
+    click(spot(ends[1])); pump(0.5)
+    hover(ends[2])
+    log["previewBoxes"] = len(scene._routeGhostItems); log["previewMessage"] = editor.messageLine.text()
+    log["previewDrew"] = len(tops("layoutPath")); shot("preview")
+    click(spot(bend)); pump(0.8)
+    log["bendMessage"] = editor.messageLine.text(); log["bendMarks"] = len(scene._routeBendItems)
+    hover(ends[2])
+    log["bendPreviewBoxes"] = len(scene._routeGhostItems); shot("bendpreview")
+    click(spot(ends[2])); pump(1.0)
+    log["bendRouteMessage"] = editor.messageLine.text()
+    log["bendLeft"] = [len(scene._routeGhostItems), len(scene._routeBendItems)]
+    farLeft = min((i.sceneBoundingRect().left() for i in tops("layoutPath")), default=0)
+    log["bendReached"] = farLeft <= bend.x() + 200
+    v, checked, _ = ldrc.checkScene(scene); log["hitsAfterBend"] = sorted({x.rule for x in v})
+    log["lvsAfterBend"] = lvsText(); shot("bendroute")
 
 print("RESULT " + json.dumps(log), flush=True)
 # 5. the path tool: Create > Path, accept its dialog with a click, two clicks on the canvas

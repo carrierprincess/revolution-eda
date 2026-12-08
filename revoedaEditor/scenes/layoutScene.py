@@ -11,7 +11,7 @@ from typing import Any, ClassVar, Dict, List, Union, Optional
 import orjson
 import shiboken6
 from quantiphy import Quantity
-from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -380,6 +380,13 @@ class layoutScene(editorScene):
         """
         # Get the current mouse position
         self.mouseMoveLoc = self.snapToGrid(event.scenePos().toPoint())
+        if self.editModes.routeWire and getattr(self, "routeFrom", None) is not None:
+            self._routePreviewLater()
+        elif getattr(self, "_routeGhostItems", None) or getattr(self, "_routeBendItems", None):
+            # the mode was left with a preview up
+            self.clearRoutePreview()
+            self.routeThrough = []
+            self._showRouteBends()
         # Call the parentW class's mouseMoveEvent method
         super().mouseMoveEvent(event)
 
@@ -2923,16 +2930,93 @@ class layoutScene(editorScene):
             self.messages["routeWire"] = text
             self.editorWindow.messageLine.setText(text)
 
+        from revoedaEditor.gui import layoutRoute
+        self.clearRoutePreview()
         start = getattr(self, "routeFrom", None)
         if start is None:
             self.routeFrom = QPoint(point)
+            self.routeThrough = []
             say("Route Wire: click the net to reach")
             return None
+        if not layoutRoute.metalAt(self, QPoint(point)):
+            # a click on nothing is a point the wire must pass
+            self.routeThrough.append(QPoint(point))
+            self._showRouteBends()
+            say(f"Route Wire: {len(self.routeThrough)} bend point(s); click the net to reach")
+            return None
         self.routeFrom = None
-        from revoedaEditor.gui import layoutRoute
-        outcome = layoutRoute.routeBetween(self, start, QPoint(point))
+        through, self.routeThrough = tuple(getattr(self, "routeThrough", ())), []
+        self._showRouteBends()
+        outcome = layoutRoute.routeBetween(self, start, QPoint(point), through=through)
         say(f"{outcome.message}. Click the metal to start the next one")
         return outcome
+
+    def _overlayBox(self, box: QRectF, color: QColor, dashed: bool = True):
+        pen = QPen(color)
+        pen.setWidth(2)
+        pen.setCosmetic(True)
+        if dashed:
+            pen.setStyle(Qt.PenStyle.DashLine)
+        ghost = QGraphicsRectItem(box)
+        ghost.setPen(pen)
+        ghost.setBrush(QColor(color.red(), color.green(), color.blue(), 70))
+        ghost.setZValue(1e9)
+        ghost.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        ghost.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, False)
+        self.addOverlayItem(ghost)
+        return ghost
+
+    def _showRouteBends(self) -> None:
+        """Mark the bend points clicked so far."""
+        for mark in getattr(self, "_routeBendItems", []):
+            if shiboken6.isValid(mark) and mark.scene() is self:
+                self.removeOverlayItem(mark)
+        self._routeBendItems = [
+            self._overlayBox(QRectF(point.x() - 60, point.y() - 60, 120, 120),
+                             QColor(255, 255, 255), dashed=False)
+            for point in getattr(self, "routeThrough", [])]
+
+    def clearRoutePreview(self) -> None:
+        """Take the undrawn route off the canvas."""
+        for ghost in getattr(self, "_routeGhostItems", []):
+            if shiboken6.isValid(ghost) and ghost.scene() is self:
+                self.removeOverlayItem(ghost)
+        self._routeGhostItems = []
+
+    def previewRouteTo(self, point) -> object | None:
+        """Route Wire mode, a start already clicked: show the route a click
+        at ``point`` would draw, without drawing it. Returns the outcome, or
+        None when there is nothing to show (no start, or no metal there)."""
+        from revoedaEditor.gui import layoutRoute
+        self.clearRoutePreview()
+        start = getattr(self, "routeFrom", None)
+        if start is None or not self.editModes.routeWire \
+                or not layoutRoute.metalAt(self, QPoint(point)):
+            return None
+        outcome = layoutRoute.routeBetween(
+            self, start, QPoint(point), through=tuple(getattr(self, "routeThrough", ())),
+            draw=False)
+        colors = {name: getattr(pathDef.layer, "pcolor", None)
+                  for name, pathDef in layoutRoute.stack()[2].items()}
+        for name, x1, y1, x2, y2 in outcome.ghost:
+            color = colors.get(name)
+            self._routeGhostItems.append(self._overlayBox(
+                QRectF(x1, y1, x2 - x1, y2 - y1),
+                color if isinstance(color, QColor) else QColor(255, 255, 0)))
+        self.editorWindow.messageLine.setText(
+            outcome.message + (". Click to draw it" if outcome.ok else ""))
+        return outcome
+
+    def _routePreviewLater(self) -> None:
+        """Preview once the pointer has rested: a route is too slow to
+        compute on every move."""
+        timer = getattr(self, "_routePreviewTimer", None)
+        if timer is None:
+            timer = self._routePreviewTimer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(250)
+            timer.timeout.connect(lambda: self.previewRouteTo(self.mouseMoveLoc))
+        timer.start()
 
     def highlightNetAtPoint(self, point) -> str | None:
         """Highlight every member of the net under ``point`` (scene coords).

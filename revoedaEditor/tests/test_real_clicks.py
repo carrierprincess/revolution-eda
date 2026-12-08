@@ -70,3 +70,20 @@ def test_the_path_tool_starts_on_the_metal_under_the_pointer(run):
     assert run["pathsDrawn"] == 1
     layer, width, net = run["handPath"][0]
     assert layer == "li1" and width == 170.0 and net in ("VDD", "VSS")
+
+
+def test_resting_the_pointer_on_the_net_shows_the_route_without_drawing_it(run):
+    assert run["previewBoxes"] >= 1
+    assert run["previewMessage"].startswith("Route: ") and "Click to draw it" in run["previewMessage"]
+    # nothing was drawn by looking
+    assert run["previewDrew"] == run["pathsAfterWire"] - run["wirePaths"]
+
+
+def test_a_click_on_nothing_is_a_bend_point_the_wire_then_passes(run):
+    assert run["bendOnMetal"] is False
+    assert run["bendMessage"] == "Route Wire: 1 bend point(s); click the net to reach"
+    assert run["bendMarks"] == 1 and run["bendPreviewBoxes"] >= 1
+    assert run["bendRouteMessage"].startswith("Route: ") and "next one" in run["bendRouteMessage"]
+    assert run["bendReached"] and run["bendLeft"] == [0, 0]
+    assert run["hitsAfterBend"] == []
+    assert run["lvsAfterBend"].startswith("Layout matches schematic: 4 device(s), 6 net(s)")

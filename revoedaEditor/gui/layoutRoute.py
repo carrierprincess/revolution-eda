@@ -36,6 +36,7 @@ class Outcome:
     route: wr.Result | None = None
     violations: list = field(default_factory=list)
     joined: bool = False
+    ghost: list = field(default_factory=list)  # (layer name, x1, y1, x2, y2), undrawn
 
 
 def _process():
@@ -135,12 +136,68 @@ def _groupAt(labeled: list, groups: list, order: dict, x: float, y: float, only:
     return best[1], best[0], label
 
 
+def _legs(layers, vias, foreign, own, cuts, start, through, targets, options,
+          cutSpace: dict) -> wr.Result:
+    """One route from ``start`` by way of each point of ``through`` to the
+    targets. Every leg sees the legs before it as its own net's metal."""
+    own = {name: list(boxes) for name, boxes in own.items()}
+    cuts = {name: list(boxes) for name, boxes in cuts.items()}
+    byName = {via.name: (index, via) for index, via in enumerate(vias)}
+    stops = [{layer.name: [(point.x() - 5, point.y() - 5, point.x() + 5, point.y() + 5)]
+              for layer in layers} for point in through] + [targets]
+    total = wr.Result()
+    for number, goal in enumerate(stops):
+        leg = wr.route(layers, vias, foreign, own, start, goal, options, cuts)
+        if not leg.ok:
+            if number < len(through):
+                leg.message = f"bend point {number + 1} cannot be reached"
+            return leg
+        for name, x1, y1, x2, y2, width in leg.segments:
+            own.setdefault(name, []).append(
+                (min(x1, x2) - width / 2, min(y1, y2) - width / 2,
+                 max(x1, x2) + width / 2, max(y1, y2) + width / 2))
+        for name, x1, y1, x2, y2 in leg.landings:
+            own.setdefault(name, []).append((x1, y1, x2, y2))
+        for name, x, y in leg.vias:
+            index, via = byName[name]
+            grow = via.cut / 2 + cutSpace.get(name, 0.0)
+            cuts.setdefault(name, []).append((x - grow, y - grow, x + grow, y + grow))
+            for layerIndex, pad in ((index, via.lowerPad), (index + 1, via.upperPad)):
+                own.setdefault(layers[layerIndex].name, []).append(
+                    (x - pad / 2, y - pad / 2, x + pad / 2, y + pad / 2))
+        total.segments += leg.segments
+        total.vias += leg.vias
+        total.landings += leg.landings
+        total.opened += leg.opened
+        total.end = leg.end
+        if leg.end:
+            start = (leg.end[1], leg.end[2], leg.end[0])
+    total.ok = True
+    total.length = sum(abs(x2 - x1) + abs(y2 - y1)
+                       for _n, x1, y1, x2, y2, _w in total.segments)
+    used = ", ".join(dict.fromkeys(segment[0] for segment in total.segments)) or start[2]
+    total.message = f"Routed {total.length:g} long on {used} with {len(total.vias)} via(s)"
+    return total
+
+
+def metalAt(scene, point: QPoint) -> bool:
+    """True when metal of a wire layer lies under the point."""
+    layers = stack()[0]
+    order = {layer.name: index for index, layer in enumerate(layers)}
+    tops = [item for item in scene.items() if item.parentItem() is None]
+    groups = conn.analyzeLayoutItems(tops, touchTolerance=1.0)[0]
+    return _groupAt([], groups, order, point.x(), point.y())[0] is not None
+
+
 def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | None = None,
-                 firstLayer: str = "", secondLayer: str = "") -> Outcome:
+                 firstLayer: str = "", secondLayer: str = "", through: tuple = (),
+                 draw: bool = True) -> Outcome:
     """Draw a wire from the metal at ``first`` to the net at ``second``.
 
     A layer name picks the metal of that layer at the point; without one the
-    highest wire layer there is taken.
+    highest wire layer there is taken. The wire passes each point of
+    ``through`` in turn. With ``draw`` off nothing is added to the layout:
+    the outcome's ``ghost`` holds the boxes the route would draw.
     """
     out = Outcome()
     layers, vias, paths, viaDefs = stack()
@@ -205,13 +262,31 @@ def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | Non
         if shape.layer_name in order:
             targets.setdefault(shape.layer_name, []).append(_box(shape.footprint))
 
-    route = wr.route(layers, vias, foreign, own,
-                     (first.x(), first.y(), layers[startLayer].name), targets, options, cuts)
+    cutSpace = {name: float(viaDef.minSpacing) * dbu for name, viaDef in viaDefs.items()}
+    route = _legs(layers, vias, foreign, own, cuts,
+                  (first.x(), first.y(), layers[startLayer].name), through, targets, options,
+                  cutSpace)
     out.route = route
     if not route.ok:
         out.message = "Route: " + route.message
         return out
 
+    if not draw:
+        pads = {via.name: (layers[index].name, via.lowerPad, layers[index + 1].name,
+                           via.upperPad) for index, via in enumerate(vias)}
+        for name, x1, y1, x2, y2, width in route.segments:
+            out.ghost.append((name, min(x1, x2) - width / 2, min(y1, y2) - width / 2,
+                              max(x1, x2) + width / 2, max(y1, y2) + width / 2))
+        for name, x, y in route.vias:
+            lower, lowerPad, upper, upperPad = pads[name]
+            out.ghost.append((lower, x - lowerPad / 2, y - lowerPad / 2,
+                              x + lowerPad / 2, y + lowerPad / 2))
+            out.ghost.append((upper, x - upperPad / 2, y - upperPad / 2,
+                              x + upperPad / 2, y + upperPad / 2))
+        out.ghost += list(route.landings)
+        out.ok = True
+        out.message = "Route: " + route.message[len("Routed "):]
+        return out
     items = []
     for name, x1, y1, x2, y2, width in route.segments:
         path = lshp.layoutPath(

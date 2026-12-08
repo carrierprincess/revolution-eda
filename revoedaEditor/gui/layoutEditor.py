@@ -371,6 +371,9 @@ class layoutEditor(edw.editorWindow):
     def routeWireClick(self, s):
         scene = self.centralW.scene
         scene.routeFrom = None
+        scene.routeThrough = []
+        scene.clearRoutePreview()
+        scene._showRouteBends()
         scene.messages["routeWire"] = "Route Wire: click the metal to start from"
         scene.editModes.setMode("routeWire")
         self.messageLine.setText(scene.messages["routeWire"])

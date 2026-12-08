@@ -70,6 +70,7 @@ class Result:
     vias: list = field(default_factory=list)
     # (layer name, x1, y1, x2, y2): metal a via needs beyond its own pad
     landings: list = field(default_factory=list)
+    end: tuple = ()  # (layer name, x, y) where the route stops
     opened: int = 0
     length: float = 0.0
 
@@ -298,6 +299,7 @@ def route(layers: list, vias: list, foreign: dict, own: dict, start: tuple,
                        float(ys[(state // nx) % ny])))
         state = int(parent[state])
     points.reverse()
+    result.end = (layers[points[-1][0]].name, points[-1][1], points[-1][2])
 
     run = [points[0]]
     for point in points[1:]:
