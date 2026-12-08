@@ -37,8 +37,6 @@ def _data_arg(src_rel: str, dst_rel: str) -> str:
 
 def _common_pyinstaller_flags() -> list[str]:
     flags = [
-        "--noconfirm",
-        "--clean",
         "--windowed",
         f"--paths={REPO_ROOT}",
         _data_arg("defaultPDK", "defaultPDK"),
@@ -103,6 +101,34 @@ def _common_pyinstaller_flags() -> list[str]:
     return flags
 
 
+# The machine's own copies of these must be the ones loaded. Its graphics
+# drivers are built against them, and an older copy carried in the package
+# stops the drivers from loading, so no window can open.
+LEFT_TO_THE_MACHINE = ("libstdc++.so", "libgcc_s.so")
+
+
+def _build(kind: str, name: str, dist: Path, work: Path, spec_dir: Path,
+           flags: list[str], entry: str) -> None:
+    """Write the build description, leave out what the machine supplies, build."""
+    subprocess.run([sys.executable, "-m", "PyInstaller.utils.cliutils.makespec", kind,
+                    f"--name={name}", f"--specpath={spec_dir}", *flags, entry],
+                   cwd=REPO_ROOT, check=True)
+    spec = spec_dir / f"{name}.spec"
+    text = spec.read_text(encoding="utf-8")
+    marker = "pyz = PYZ("
+    if text.count(marker) != 1:
+        raise SystemExit(f"{spec} is not laid out as expected; cannot filter its libraries")
+    if platform.system() == "Linux":
+        text = text.replace(marker, (
+            f"a.binaries = [entry for entry in a.binaries\n"
+            f"              if not entry[0].rpartition('/')[2].startswith({LEFT_TO_THE_MACHINE!r})]\n"
+            + marker))
+        spec.write_text(text, encoding="utf-8")
+    subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+                    f"--distpath={dist}", f"--workpath={work}", str(spec)],
+                   cwd=REPO_ROOT, check=True)
+
+
 def build_portable(mode: str = "both") -> list[Path]:
     dist_dir = REPO_ROOT / "dist"
     build_dir = REPO_ROOT / "build" / "pyinstaller"
@@ -122,19 +148,8 @@ def build_portable(mode: str = "both") -> list[Path]:
 
     if mode in ("onedir", "both"):
         bundle_name = f"revoeda-{APP_VERSION}-{sys_tag}-{arch_tag}-portable"
-        cmd = [
-            sys.executable,
-            "-m",
-            "PyInstaller",
-            "--onedir",
-            "--name=revoeda",
-            f"--distpath={dist_dir / 'onedir'}",
-            f"--workpath={build_dir / 'onedir'}",
-            f"--specpath={spec_dir}",
-            *base_flags,
-            entry,
-        ]
-        subprocess.run(cmd, cwd=REPO_ROOT, check=True)
+        _build("--onedir", "revoeda", dist_dir / "onedir", build_dir / "onedir",
+               spec_dir, base_flags, entry)
         folder = dist_dir / "onedir" / "revoeda"
         if platform.system() == "Windows":
             zip_out = dist_dir / f"{bundle_name}.zip"
@@ -151,19 +166,8 @@ def build_portable(mode: str = "both") -> list[Path]:
 
     if mode in ("onefile", "both"):
         exe_stem = f"revoeda-{APP_VERSION}-{sys_tag}-{arch_tag}"
-        cmd = [
-            sys.executable,
-            "-m",
-            "PyInstaller",
-            "--onefile",
-            f"--name={exe_stem}",
-            f"--distpath={dist_dir}",
-            f"--workpath={build_dir / 'onefile'}",
-            f"--specpath={spec_dir}",
-            *base_flags,
-            entry,
-        ]
-        subprocess.run(cmd, cwd=REPO_ROOT, check=True)
+        _build("--onefile", exe_stem, dist_dir, build_dir / "onefile",
+               spec_dir, base_flags, entry)
         suffix = ".exe" if platform.system() == "Windows" else ""
         exe_out = dist_dir / f"{exe_stem}{suffix}"
         if platform.system() != "Windows" and exe_out.is_file():
