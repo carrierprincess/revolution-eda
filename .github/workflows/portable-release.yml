@@ -68,9 +68,11 @@ jobs:
             mkdir -p simulators
             tar -xzf fetched-simulators.tar.gz -C simulators
             rm fetched-simulators.tar.gz
-            ls simulators
+            # the build is worthless without one: stop if the bundle did not land where the app looks
+            ls simulators/*.json
           else
-            echo "No simulator bundle for ${{ matrix.label }}; this build ships none."
+            echo "No simulator bundle for ${{ matrix.label }}."
+            exit 1
           fi
 
       - name: Build portable executables (onefile + portable archive)
