@@ -107,8 +107,9 @@ def test_pin_on_wire_body_is_connected(scene):
 
 def test_shorted_outputs(scene):
     _addNet(scene, 0, 0, 200, 0)
-    _addPin(scene, QPoint(0, 0), "o1", "Output")
-    _addPin(scene, QPoint(200, 0), "o2", "Output")
+    # two of the cell's own input pins both drive the net
+    _addPin(scene, QPoint(0, 0), "i1", "Input")
+    _addPin(scene, QPoint(200, 0), "i2", "Input")
     violations = _runViolations(scene)
     assert len(_violationsOf(violations, "shortedOutputs")) == 1
 
@@ -337,3 +338,51 @@ def test_a_stale_symbol_is_reported_when_the_schematic_is_checked(scene, tmp_pat
         "Pin Y is on the schematic but not on the symbol.",
         "Pin Z is on the symbol but not on the schematic."]
     assert [len(v.markers) for v in sorted(found, key=lambda v: v.message)] == [1, 0]
+
+
+# --- findings that are not faults ---------------------------------------------
+
+def test_a_cell_output_pin_on_an_instance_output_is_not_a_short(scene):
+    first = _addPinnedSymbol(scene, "I1", QPoint(300, 300))  # held: the scene keeps no Python reference
+    _addNet(scene, 340, 310, 400, 310)
+    _addNet(scene, 400, 310, 500, 310)
+    _addPin(scene, QPoint(500, 310), "OUT", "Output")
+    assert _violationsOf(_runViolations(scene), "shortedOutputs") == []
+    second = _addPinnedSymbol(scene, "I2", QPoint(300, 400))
+    _addNet(scene, 340, 410, 400, 410)
+    _addNet(scene, 400, 410, 400, 310)
+    found = _violationsOf(_runViolations(scene), "shortedOutputs")
+    assert len(found) == 1 and "I1/Y" in found[0].message and "I2/Y" in found[0].message
+    assert first.scene() is second.scene() is scene
+
+
+def test_a_wire_end_resting_on_another_wire_is_not_dangling(scene):
+    _addNet(scene, 0, 0, 200, 0)
+    _addNet(scene, 100, 0, 100, 80)
+    _addPin(scene, QPoint(0, 0), "a", "Input")
+    _addPin(scene, QPoint(200, 0), "b", "Output")
+    found = _violationsOf(_runViolations(scene), "danglingWireEnd")
+    assert [v.markers[0].center().toTuple() for v in found] == [(100.0, 80.0)]
+
+
+def test_plain_crossings_are_not_checked_unless_asked_for():
+    import revoedaEditor.checks.schematic as schk
+
+    assert "crossoverNoJunction" not in schk.defaultRuleIds()
+    assert "crossoverNoJunction" in {rule.ruleId for rule in schk.SCHEMATIC_RULES}
+    assert len(schk.defaultRuleIds()) == len(schk.SCHEMATIC_RULES) - 1
+
+
+def test_no_kit_symbol_pin_is_off_the_grid():
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    files = [p for p in root.glob("**/symbol.json")
+             if not {"build", "dist", ".git"} & set(p.relative_to(root).parts)
+             and any(kit in p.parts for kit in ("sky130_pdk", "pdk_stubs"))]
+    assert len(files) > 20
+    for path in files:
+        for item in json.loads(path.read_text()):
+            if isinstance(item, dict) and item.get("type") == "pin":
+                assert all(value % 10 == 0 for value in item["st"]), (path.parent.name, item["nam"])

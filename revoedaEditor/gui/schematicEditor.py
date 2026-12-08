@@ -78,9 +78,8 @@ class schematicEditor(edw.editorWindow):
         self.majorGrid = self.MAJOR_GRID_DEFAULT
         self.snapGrid = self.SNAP_GRID_DEFAULT
         self.snapTuple = (self.snapGrid, self.snapGrid)
-        # Schematic check rules applied by Check -> View Errors; all on by default.
-        self.enabledCheckRules = {rule.ruleId for rule in
-                                  schk.SCHEMATIC_RULES}
+        # Schematic check rules applied by Check -> View Errors.
+        self.enabledCheckRules = schk.defaultRuleIds()
         self.symbolViews = ["symbol"]  # only symbol can be instantiated in schematic
         self._schematicContextMenu()
 

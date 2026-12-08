@@ -170,10 +170,10 @@ def nandN(count):
         high = "Y" if i == 1 else f"n{i - 1}"
         items += [fet("pfet_01v8", f"MP{i}", i, x, -160, "1.36"),
                   stub(x - 80, -160, x - 120, -160, f"A{i}"), stub(x + 80, -280, x + 80, -310, "VDD"),
-                  stub(x + 80, -40, x + 80, -10, "Y"), stub(x + 79, -160, x + 110, -160, "VDD"),
+                  stub(x + 80, -40, x + 80, -10, "Y"), stub(x + 80, -160, x + 110, -160, "VDD"),
                   fet("nfet_01v8", f"MN{i}", count + i, x, 300, "0.68"),
                   stub(x - 80, 300, x - 120, 300, f"A{i}"), stub(x + 80, 180, x + 80, 150, high),
-                  stub(x + 80, 420, x + 80, 450, low), stub(x + 79, 300, x + 110, 300, "VSS"),
+                  stub(x + 80, 420, x + 80, 450, low), stub(x + 80, 300, x + 110, 300, "VSS"),
                   {"type": "scp", "st": [x - 120, -160], "pn": f"A{i}", "pd": "Input",
                    "pt": "Signal", "ang": 0, "fl": [1.0, 1.0]}]
     items += [{"type": "scp", "st": [380, -10], "pn": "Y", "pd": "Output", "pt": "Signal",
@@ -203,7 +203,7 @@ def ota():
                    "ld": {"@instName": [name, True], "@w": [w, True], "@l": ["0.15", True],
                           "@m": ["1", True]}, "loc": [x, y], "ang": 0, "ign": 0, "fl": [1, 1]},
                   stub(x - 80, y, x - 120, y, gate), stub(x + 80, y - 120, x + 80, y - 150, upper),
-                  stub(x + 80, y + 120, x + 80, y + 150, lower), stub(x + 79, y, x + 110, y, body)]
+                  stub(x + 80, y + 120, x + 80, y + 150, lower), stub(x + 80, y, x + 110, y, body)]
     for pin, x, y, way, kind in (("inp", 180, 300, "Input", "Signal"), ("inn", 480, 300, "Input", "Signal"),
                                  ("bias", 330, 700, "Input", "Signal"), ("out", 680, 150, "Output", "Signal"),
                                  ("VDD", 380, -310, "Inout", "Power"), ("VSS", 530, 850, "Inout", "Ground")):

@@ -102,18 +102,38 @@ def checkUnconnectedNets(netSet: Set[snet.schematicNet],
                          pinPoints: Set[QPoint],
                          snapDist: int) -> Set[QPoint]:
     """
-    Return dangling net endpoints: ends where no other net terminates and no
-    pin sits within snap distance.
+    Return dangling net endpoints: ends where no other net terminates, no
+    pin sits within snap distance, and no other net passes through.
     """
     endCount = Counter()
+    spans = []
     for netItem in netSet:
-        endCount.update(netItem.sceneEndPoints)
+        ends = netItem.sceneEndPoints
+        endCount.update(ends)
+        if len(ends) == 2:
+            spans.append((ends[0], ends[1]))
+
+    def onAnotherWire(point: QPoint) -> bool:
+        # an end resting on the middle of an axis-parallel wire is a T joint
+        for first, second in spans:
+            if point == first or point == second:
+                continue
+            if (first.x() == second.x() == point.x()
+                    and min(first.y(), second.y()) < point.y() < max(first.y(), second.y())):
+                return True
+            if (first.y() == second.y() == point.y()
+                    and min(first.x(), second.x()) < point.x() < max(first.x(), second.x())):
+                return True
+        return False
+
     dangling = set()
     for point, count in endCount.items():
         if count > 1:
             continue
         if any((point - pinPoint).manhattanLength() <= snapDist
                for pinPoint in pinPoints):
+            continue
+        if onAnotherWire(point):
             continue
         dangling.add(point)
     return dangling
@@ -296,7 +316,11 @@ def _ruleShortedOutputs(context: schematicCheckContext) -> List[checkViolation]:
     outputsByGroup = defaultdict(list)
     for pin in context.pins:
         group = context.pinGroupOf.get(pin.item)
-        if group is not None and pin.direction == "Output":
+        if group is None:
+            continue
+        onInstance = isinstance(pin.item.parentItem(), schematicSymbol)
+        # drivers of a net: an instance's output, or the cell's own input pin
+        if pin.direction == ("Output" if onInstance else "Input"):
             outputsByGroup[group].append(pin)
     violations = []
     for pins in outputsByGroup.values():
@@ -305,7 +329,7 @@ def _ruleShortedOutputs(context: schematicCheckContext) -> List[checkViolation]:
         names = ", ".join(pin.owner for pin in pins)
         violations.append(checkViolation(
             "shortedOutputs", checkSeverity.ERROR,
-            f"Shorted output pins: {names}.",
+            f"More than one driver on a net: {names}.",
             [_pointMarker(pin.point) for pin in pins]))
     return violations
 
@@ -520,7 +544,8 @@ SCHEMATIC_RULES: List[schematicCheckRule] = [
         checkSeverity.ERROR, _ruleSymbolPinMismatch),
     schematicCheckRule(
         "shortedOutputs", "Shorted output pins",
-        "Flags two or more Output pins driving the same net.",
+        "Flags a net driven by more than one instance output or cell "
+        "input pin.",
         checkSeverity.ERROR, _ruleShortedOutputs),
     schematicCheckRule(
         "netNameConflict", "Net name conflicts",
@@ -554,6 +579,14 @@ SCHEMATIC_RULES: List[schematicCheckRule] = [
 ]
 
 _RULES_BY_ID = {rule.ruleId: rule for rule in SCHEMATIC_RULES}
+
+# Rules that are offered but not switched on until asked for. Wires that
+# cross without a junction dot are ordinary drafting, not a fault.
+OFF_BY_DEFAULT = frozenset({"crossoverNoJunction"})
+
+
+def defaultRuleIds() -> Set[str]:
+    return {rule.ruleId for rule in SCHEMATIC_RULES} - OFF_BY_DEFAULT
 
 
 def runChecks(context: schematicCheckContext,
