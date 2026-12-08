@@ -52,6 +52,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMdiSubWindow,
     QMenu,
     QMessageBox,
     QPlainTextEdit,
@@ -71,6 +72,7 @@ import revoedaEditor.backend.dataDefinitions as ddef
 import revoedaEditor.backend.libBackEnd as libb
 import revoedaEditor.backend.libraryMethods as libm
 import revoedaEditor.backend.bundledSimulators as bundled
+from revoedaEditor.gui import iconButtons
 from revoedaEditor.features import plot as revplot
 from revoedaEditor.netlisting.spectreNetlist import spectreNetlist
 from revoedaEditor.netlisting.vacaskNetlist import vacaskNetlist
@@ -1525,12 +1527,20 @@ class SimMainWindow(QMainWindow):
 
     def _buildCentralGrid(self) -> None:
         # Outer splitter allows AI Terminal to dock cleanly on the right/bottom
-        self.mainSplitter = QSplitter(Qt.Orientation.Horizontal, self)
-        self.setCentralWidget(self.mainSplitter)
+        # One window: the steps across the top, the setup in a column on the
+        # left, and the results of the run filling the rest once there are any.
+        central = QWidget(self)
+        whole = QVBoxLayout(central)
+        whole.setContentsMargins(4, 4, 4, 4)
+        whole.addWidget(self._buildFlowStrip())
+        self.mainSplitter = QSplitter(Qt.Orientation.Horizontal, central)
+        whole.addWidget(self.mainSplitter, 1)
+        self.setCentralWidget(central)
 
         gridContainer = QWidget()
+        self.setupPane = gridContainer
         outerVSplit = QSplitter(Qt.Orientation.Vertical, gridContainer)
-        topHSplit = QSplitter(Qt.Orientation.Horizontal)
+        topHSplit = QSplitter(Qt.Orientation.Vertical)
         botHSplit = QSplitter(Qt.Orientation.Horizontal)
 
         topHSplit.addWidget(self._buildConditions())
@@ -1551,14 +1561,11 @@ class SimMainWindow(QMainWindow):
         self.analysesTable.itemDoubleClicked.connect(lambda _: self.editSelectedAnalysis())
         anLay.addWidget(self.analysesTable, 1)
         anBtnRow = QHBoxLayout()
-        for label, fn in (
-            ("Change...", self.editSelectedAnalysis),
-            ("Remove", self.deleteSelectedAnalysis),
-        ):
-            btn = QPushButton(label)
-            btn.clicked.connect(fn)
-            anBtnRow.addWidget(btn)
         anBtnRow.addStretch()
+        anBtnRow.addWidget(iconButtons.iconButton(
+            "pencil", "Change the selected analysis", self.editSelectedAnalysis, size=26))
+        anBtnRow.addWidget(iconButtons.iconButton(
+            "trash-2", "Remove the selected analysis", self.deleteSelectedAnalysis, size=26))
         anLay.addLayout(anBtnRow)
         topHSplit.addWidget(anGroup)
 
@@ -1577,14 +1584,12 @@ class SimMainWindow(QMainWindow):
         )
         outLay.addWidget(self.outputsTable, 1)
         outBtnRow = QHBoxLayout()
-        for label, fn in (
-            ("+ Add Output", self.addOutputRow),
-            ("Remove", lambda: self._deleteSelectedRow(self.outputsTable)),
-        ):
-            btn = QPushButton(label)
-            btn.clicked.connect(fn)
-            outBtnRow.addWidget(btn)
         outBtnRow.addStretch()
+        outBtnRow.addWidget(iconButtons.iconButton(
+            "plus", "Add a signal or expression to plot", self.addOutputRow, size=26))
+        outBtnRow.addWidget(iconButtons.iconButton(
+            "trash-2", "Remove the selected output",
+            lambda: self._deleteSelectedRow(self.outputsTable), size=26))
         outLay.addLayout(outBtnRow)
         topHSplit.addWidget(outGroup)
 
@@ -1633,24 +1638,15 @@ class SimMainWindow(QMainWindow):
 
         for index, share in enumerate((2, 5, 5)):  # conditions, what to run, what to plot
             topHSplit.setStretchFactor(index, share)
-        topHSplit.setSizes([280, 620, 620])
+        topHSplit.setSizes([300, 220, 220])
         outerVSplit.addWidget(topHSplit)
         outerVSplit.addWidget(botHSplit)
         # variables and sweeps are for later runs: out of the way until asked for
         self.advancedPanes = botHSplit
-        self.advancedToggle = QPushButton("Variables, Sweeps And Corners")
-        self.advancedToggle.setCheckable(True)
-        self.advancedToggle.setFlat(True)
-        self.advancedToggle.toggled.connect(botHSplit.setVisible)
         botHSplit.setVisible(False)
         lay = QVBoxLayout(gridContainer)
-        lay.setContentsMargins(4, 4, 4, 4)
-        lay.addWidget(self._buildFlowStrip())
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(outerVSplit, 1)
-        toggleRow = QHBoxLayout()
-        toggleRow.addWidget(self.advancedToggle)
-        toggleRow.addStretch()
-        lay.addLayout(toggleRow)
         self.mainSplitter.addWidget(gridContainer)
 
     def _buildConditions(self) -> QWidget:
@@ -1675,12 +1671,13 @@ class SimMainWindow(QMainWindow):
         column.addLayout(self.conditionsForm)
         self.variablesForm = QFormLayout()  # one field for each design variable
         column.addLayout(self.variablesForm)
-        add = QPushButton("+ Variable")
-        add.setToolTip("A name the schematic's values may use, such as vdd in a source's voltage")
-        add.clicked.connect(self.addVariableField)
+        add = iconButtons.iconButton(
+            "plus", "Add a design variable: a name the schematic's values may use, "
+            "such as vdd in a source's voltage", self.addVariableField, size=26)
         row = QHBoxLayout()
-        row.addWidget(add)
+        row.addWidget(QLabel("Design variables"))
         row.addStretch()
+        row.addWidget(add)
         column.addLayout(row)
         column.addStretch(1)
         group.setMinimumWidth(250)
@@ -1736,42 +1733,44 @@ class SimMainWindow(QMainWindow):
             label.setProperty("step", True)
             return label
 
-        row.addWidget(step("1"))
-        self.addButton = QPushButton("+ Add Analysis")
-        self.addButton.setMinimumHeight(34)
-        self.addButton.setToolTip(
-            "The analyses are chosen from the schematic by themselves; add another here")
-        menu = QMenu(self.addButton)
-        self.quickButtons = {}
-        for kind in QUICK_ANALYSES:
-            action = menu.addAction(ANALYSIS_NAMES[kind])
-            action.triggered.connect(lambda _=False, k=kind: self.addQuickAnalysis(k))
-            self.quickButtons[kind] = action
-        self.addButton.setMenu(menu)
-        row.addWidget(self.addButton)
-        row.addSpacing(10)
-        row.addWidget(step("2"))
-        self.runButton = QPushButton("\u25B6  Run  (F7)")
+        self.runButton = QPushButton("  Run")
+        self.runButton.setIcon(iconButtons.icon("play", "#ffffff"))
         self.runButton.setMinimumHeight(34)
-        self.runButton.setMinimumWidth(110)
+        self.runButton.setMinimumWidth(96)
+        self.runButton.setToolTip("Run the simulation (F7). The analyses are chosen from the "
+                                  "schematic unless you have picked your own.")
         self.runButton.setStyleSheet(
             "QPushButton { background: #2e9e5b; color: white; font-weight: bold;"
             " border-radius: 5px; padding: 4px 14px; }"
             "QPushButton:hover { background: #37b468; }")
         self.runButton.clicked.connect(self.netlistAndRun)
         row.addWidget(self.runButton)
-        self.stopButton = QPushButton("Stop")
-        self.stopButton.clicked.connect(self.stopSimulation)
+        self.stopButton = iconButtons.iconButton("square", "Stop the run", self.stopSimulation)
         row.addWidget(self.stopButton)
-        row.addSpacing(10)
-        row.addWidget(step("3"))
-        self.plotButton = QPushButton("Show Results  (F8)")
-        self.plotButton.setMinimumHeight(34)
-        self.plotButton.clicked.connect(self.plotLastResults)
+        menu = QMenu(self)
+        self.quickButtons = {}
+        for kind in QUICK_ANALYSES:
+            action = menu.addAction(ANALYSIS_NAMES[kind])
+            action.triggered.connect(lambda _=False, k=kind: self.addQuickAnalysis(k))
+            self.quickButtons[kind] = action
+        self.addButton = iconButtons.iconButton(
+            "plus", "Add an analysis to the ones chosen from the schematic", menu=menu)
+        row.addWidget(self.addButton)
+        self.plotButton = iconButtons.iconButton(
+            "chart-line", "Show the results of the last run again (F8)", self.plotLastResults)
         row.addWidget(self.plotButton)
-        row.addStretch(1)
+        row.addSpacing(12)
         self.statusLine.setStyleSheet("font-weight: bold;")
-        column.addWidget(self.statusLine)  # what happened, under the steps
+        row.addWidget(self.statusLine, 1)  # what happened, beside the buttons
+        self.advancedToggle = iconButtons.iconButton(
+            "sliders-horizontal", "Variables, sweeps and corners as tables",
+            lambda shown: self.advancedPanes.setVisible(shown), checkable=True)
+        row.addWidget(self.advancedToggle)
+        self.setupToggle = iconButtons.iconButton(
+            "panel-left", "Show or fold away the setup",
+            lambda shown: self.showSetup(shown), checkable=True)
+        self.setupToggle.setChecked(True)
+        row.addWidget(self.setupToggle)
         return strip
 
     def addQuickAnalysis(self, kind: str) -> None:
@@ -3008,7 +3007,9 @@ class SimMainWindow(QMainWindow):
                 if pIt is None or pIt.checkState() == Qt.CheckState.Checked:
                     plotExprs.append(expr)
 
-        status = f"Simulation complete: {ds.plotName} ({len(ds.runs)} run(s))"
+        status = f"Simulation complete: {ds.plotName}"
+        if len(ds.runs) > 1:
+            status += f", {len(ds.runs)} sweep points"
         if self.postLayoutCheck.isChecked():
             used = getattr(self, "postLayoutCells", [])
             status += (f", post-layout: {', '.join(used)}" if used
@@ -3068,19 +3069,50 @@ class SimMainWindow(QMainWindow):
         """The one waveform window of this bench: plots, calculator, log and
         netlist all live in it. Made the first time it is wanted."""
         if self._livePlotWindow() is None:
-            self.plotWindow = revplot.WaveformPlotWindow(parent=None)
+            self.plotWindow = revplot.WaveformPlotWindow(parent=self)
+            # a pane of this window, beside the setup, not a window of its own
+            self.plotWindow.setWindowFlags(Qt.WindowType.Widget)
+            self.plotWindow.setEmbedded(True)
+            self.plotWindow.setVisible(False)
+            self.mainSplitter.addWidget(self.plotWindow)
+            self.mainSplitter.setStretchFactor(0, 0)
+            self.mainSplitter.setStretchFactor(1, 1)
             if self.lastDataset is not None:
                 self.plotWindow.dataset = self.lastDataset
         return self.plotWindow
 
     def _showPlotWindow(self) -> revplot.WaveformPlotWindow:
+        """Show the results beside the setup and bring this window forward."""
+        first = not self.plotWindow.isVisibleTo(self)
+        self.plotWindow.setVisible(True)
         host = getattr(self.appMainW, "registerWorkspaceWindow", None)
         if callable(host):
-            host(self.plotWindow)
+            host(self)
         else:
-            self.plotWindow.show()
-            self.plotWindow.raise_()
+            self.show()
+            self.raise_()
+        if first:
+            # room for the plots: a tile among the editors is too narrow
+            frame = self.parentWidget()
+            area = frame.parentWidget() if isinstance(frame, QMdiSubWindow) else None
+            if area is not None:
+                wide, tall = area.width(), area.height()
+                if frame.width() < min(1400, wide) or frame.height() < min(760, tall):
+                    frame.showNormal()
+                    frame.setGeometry(0, 0, min(wide, max(1400, int(wide * 0.9))),
+                                      min(tall, max(760, int(tall * 0.85))))
+            elif self.width() < 1400:
+                self.resize(1400, max(self.height(), 800))
+            self.mainSplitter.setSizes([440, max(700, self.width() - 440)])
         return self.plotWindow
+
+    def showSetup(self, shown: bool) -> None:
+        """Fold the setup away to give the results the whole window, or bring it back."""
+        if getattr(self, "setupPane", None) is None:
+            return  # still being built
+        self.setupPane.setVisible(shown)
+        if self.setupToggle.isChecked() != shown:
+            self.setupToggle.setChecked(shown)
 
     def backAnnotateToSchematic(self) -> int:
         if self.lastDataset is None or not self.lastDataset.dcOpVoltages:

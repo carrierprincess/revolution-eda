@@ -70,6 +70,7 @@ from PySide6.QtWidgets import (
 from quantiphy import Quantity
 
 import revoedaEditor.connectivity as conn
+from revoedaEditor.gui import iconButtons
 
 FEATURE_NAME = "plot"
 FEATURE_CONFIG: dict = {
@@ -1638,24 +1639,28 @@ class WaveformPlotWindow(QMainWindow):
         leftPanel = QWidget()
         leftLay = QVBoxLayout(leftPanel)
         leftLay.setContentsMargins(2, 2, 2, 2)
-        leftLay.addWidget(QLabel("Signals & Expressions:"))
+        leftLay.addWidget(QLabel("Signals"))
         self.signalList = QListWidget()
         self.signalList.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
         leftLay.addWidget(self.signalList, 1)
 
         exprRow = QHBoxLayout()
         self.exprInput = QLineEdit()
-        self.exprInput.setPlaceholderText("Add expression, e.g. db20(v('out'))")
-        addExprBtn = QPushButton("+")
-        addExprBtn.setFixedWidth(30)
+        self.exprInput.setPlaceholderText("Expression to add")
+        addExprBtn = iconButtons.iconButton("plus", "Add this expression to the plot", size=26)
+        plotSelBtn = iconButtons.iconButton(
+            "chart-line", "Plot the selected signals (or double-click one)", size=26)
+        newTabBtn = iconButtons.iconButton(
+            "square-plus", "Plot the selected signals in a tab of their own", size=26)
         exprRow.addWidget(self.exprInput, 1)
         exprRow.addWidget(addExprBtn)
         leftLay.addLayout(exprRow)
-
-        plotSelBtn = QPushButton("Plot Selected")
-        newTabBtn = QPushButton("Plot in New Tab")
-        leftLay.addWidget(plotSelBtn)
-        leftLay.addWidget(newTabBtn)
+        selRow = QHBoxLayout()
+        selRow.addStretch()
+        selRow.addWidget(plotSelBtn)
+        selRow.addWidget(newTabBtn)
+        leftLay.addLayout(selRow)
+        leftPanel.setMinimumWidth(180)  # room for a signal name and the expression field
         mainSplit.addWidget(leftPanel)
 
         # Right tabbed plot area
@@ -1901,28 +1906,25 @@ class WaveformPlotWindow(QMainWindow):
         """The calculator, along the bottom of the window: an expression, a
         few functions to wrap it in, and its value at the right."""
         row = QHBoxLayout()
-        row.addWidget(QLabel("Calc:"))
         self.calcEdit = QLineEdit()
-        self.calcEdit.setPlaceholderText("e.g. db20(v('out')) — Enter for the value")
+        self.calcEdit.setPlaceholderText("Calculate, e.g. db20(v('out')): Enter for the value")
         self.calcEdit.returnPressed.connect(self.evaluateCalc)
         self.calcEdit.setMinimumWidth(200)  # room to type in when the window is narrow
         row.addWidget(self.calcEdit, 2)
         # one button holds the functions, so the strip fits a narrow window
         # and nothing is pushed out of sight
-        self.measureButton = QPushButton("Measure")
-        self.measureButton.setToolTip(
-            "Work a figure out for the selected signal, or for the expression typed here")
-        menu = QMenu(self.measureButton)
+        menu = QMenu(self)
         known = set(SignalCalculator.FUNCTIONS)
         for label, function in self.CALC_BUTTONS:
             if function in known:
                 menu.addAction(label).triggered.connect(
                     lambda _=False, name=function: self._wrapCalc(name))
-        self.measureButton.setMenu(menu)
+        self.measureButton = iconButtons.iconButton(
+            "ruler", "Measure: work a figure out for the selected signal, or for the "
+            "expression typed here", menu=menu, size=28)
         row.addWidget(self.measureButton)
-        plotButton = QPushButton("Plot")
-        plotButton.setToolTip("Add the expression to the plot")
-        plotButton.clicked.connect(self.plotCalc)
+        plotButton = iconButtons.iconButton(
+            "chart-line", "Add the expression to the plot", self.plotCalc, size=28)
         row.addWidget(plotButton)
         self.calcResult = QLabel("")
         self.calcResult.setMinimumWidth(120)
@@ -2016,36 +2018,65 @@ class WaveformPlotWindow(QMainWindow):
         toolsMenu.addAction(calcAct)
 
         tb = QToolBar("Plot Controls", self)
+        tb.setMovable(False)
         self.addToolBar(tb)
-        tb.addAction(openAct)
+        tb.addWidget(iconButtons.iconButton(
+            "folder-open", "Open a simulation results file (Ctrl+O)", self.openDataFileDialog))
+        exportMenu = QMenu(self)
+        for action in (expPngAct, expSvgAct, expCsvAct):
+            exportMenu.addAction(action)
+        tb.addWidget(iconButtons.iconButton(
+            "image-down", "Export the plot as a picture or its data as a table",
+            menu=exportMenu))
         tb.addSeparator()
 
         self.modeCombo = QComboBox()
         self.modeCombo.addItems(["Combined Plot", "Stacked Subplots"])
+        self.modeCombo.setToolTip("All signals on one plot, or each on its own")
         self.modeCombo.currentIndexChanged.connect(lambda _: self._replotActiveTab())
         tb.addWidget(self.modeCombo)
 
-        self.logXCheck = QCheckBox("Log X")
-        self.logYCheck = QCheckBox("Log Y")
-        self.gridCheck = QCheckBox("Grid")
+        # the switches themselves; the toolbar shows them as icons and a menu
+        self.logXCheck = QCheckBox("Log X", self)
+        self.logYCheck = QCheckBox("Log Y", self)
+        self.gridCheck = QCheckBox("Grid", self)
         self.gridCheck.setChecked(True)
-        self.cursorsCheck = QCheckBox("Cursors")
-        self.darkCheck = QCheckBox("Dark Theme")
+        self.cursorsCheck = QCheckBox("Cursors", self)
+        self.darkCheck = QCheckBox("Dark Theme", self)
         # dark plots unless the application was put on a light theme
         self.darkCheck.setChecked(self.palette().window().color().lightness() < 128)
+        for chk in (self.logXCheck, self.logYCheck, self.gridCheck, self.cursorsCheck,
+                    self.darkCheck):
+            chk.hide()
 
-        for chk in (self.logXCheck, self.logYCheck, self.gridCheck):
+        axesMenu = QMenu(self)
+        for chk, label in ((self.logXCheck, "Logarithmic X axis"),
+                           (self.logYCheck, "Logarithmic Y axis"), (self.gridCheck, "Grid")):
             chk.toggled.connect(lambda _: self._replotActiveTab())
-            tb.addWidget(chk)
+            action = axesMenu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(chk.isChecked())
+            action.toggled.connect(chk.setChecked)
+            chk.toggled.connect(action.setChecked)
+        tb.addWidget(iconButtons.iconButton(
+            "settings-2", "Axes: logarithmic scales and the grid", menu=axesMenu))
 
         self.cursorsCheck.toggled.connect(self._toggleCursors)
-        tb.addWidget(self.cursorsCheck)
+        self.cursorButton = iconButtons.iconButton(
+            "crosshair", "Cursors: two markers to read values and differences",
+            self.cursorsCheck.setChecked, checkable=True)
+        self.cursorsCheck.toggled.connect(self.cursorButton.setChecked)
+        tb.addWidget(self.cursorButton)
         self.darkCheck.toggled.connect(self._toggleTheme)
         # the plots follow Options > Theme; no second switch here
 
-        fitBtn = QPushButton("Auto-Fit")
-        fitBtn.clicked.connect(self._autoFitActiveTab)
-        tb.addWidget(fitBtn)
+        tb.addWidget(iconButtons.iconButton(
+            "maximize", "Fit the plot to its data", self._autoFitActiveTab))
+
+    def setEmbedded(self, embedded: bool) -> None:
+        """Shown as a pane of another window: its menu bar would be a second
+        one inside that window, and everything in it is on the toolbar."""
+        self.menuBar().setVisible(not embedded)
 
     def setDataset(self, dataset: SimulationDataset,
                    initialExpressions: list[str] | None = None) -> None:
@@ -2104,8 +2135,9 @@ class WaveformPlotWindow(QMainWindow):
     def _useDataset(self, dataset: SimulationDataset) -> None:
         """Make a result the one the signal list and the calculator work on."""
         self.dataset = dataset
-        self.setWindowTitle("RevoEDA — Waveform Viewer"
-                            + (f" ({dataset.title})" if str(dataset.title or "").strip() else ""))
+        # the name of the results file, not the folders it is in
+        name = Path(str(dataset.title or "").strip()).name
+        self.setWindowTitle("RevoEDA — Waveform Viewer" + (f" — {name}" if name else ""))
         self.signalList.clear()
         for sig in dataset.signalNames():
             self.signalList.addItem(sig)

@@ -59,7 +59,12 @@ def test_the_window_leads_with_add_run_and_show(qtbot):
     bench = sim.SimMainWindow()
     qtbot.addWidget(bench)
     assert list(bench.quickButtons) == list(sim.QUICK_ANALYSES)
-    assert "F7" in bench.runButton.text() and "F8" in bench.plotButton.text()
+    # Run is the one button with a word on it; the rest are icons that say
+    # what they do, and their key, in a tooltip
+    assert bench.runButton.text().strip() == "Run" and "F7" in bench.runButton.toolTip()
+    for button in (bench.stopButton, bench.addButton, bench.plotButton, bench.setupToggle):
+        assert not button.text() and not button.icon().isNull() and button.toolTip()
+    assert "F8" in bench.plotButton.toolTip()
     assert bench.advancedPanes.isHidden()  # variables and sweeps wait until asked for
     bench._refreshUiFromState()
     rows = bench.analysesTable.rowCount()
@@ -169,3 +174,16 @@ def test_a_monte_carlo_sample_is_netlisted_with_a_seed_and_the_statistical_model
             sim.simulatorModelSettings("Ngspice", bench._projectDir(), "TT")["libraries"])
             if sec != usual)
         assert f" {section}" in sample and f" {section}\n" not in plain
+
+
+def test_the_results_open_inside_the_setup_window_not_in_one_of_their_own(qtbot):
+    bench = sim.SimMainWindow()
+    qtbot.addWidget(bench)
+    window = bench._wavePlotWindow()
+    assert window.parentWidget() is bench.mainSplitter and not window.isWindow()
+    assert bench.mainSplitter.indexOf(window) == 1  # to the right of the setup
+    assert window.menuBar().isHidden()  # no second menu bar inside the window
+    bench.setupToggle.setChecked(False)  # the results can have the whole window
+    assert bench.setupPane.isHidden()
+    bench.setupToggle.setChecked(True)
+    assert not bench.setupPane.isHidden()
