@@ -89,6 +89,8 @@ jobs:
           echo "Testing standalone binary: $EXE"
           "$EXE" --version
           "$EXE" --project "$RUNNER_TEMP/smoke_proj" --smoke-test
+          # a stability run only passes on the simulator the package ships
+          "$EXE" --example sky130_pdk --run-testbench work/tb_loop
 
       - name: Upload portable release artifacts
         uses: actions/upload-artifact@v4
