@@ -241,6 +241,21 @@ def deckPath(path) -> str:
     return str(path).replace("\\", "/")
 
 
+_DECK_FILE = re.compile(
+    r'''^\s*(?:\.lib|\.include|\.inc|pre_osdi)\s+(?:"([^"]+)"|'([^']+)'|(\S+))''',
+    re.IGNORECASE | re.MULTILINE)
+
+
+def missingDeckFiles(deck: str) -> list[str]:
+    """The files a deck names by full path that are not on this machine."""
+    missing = []
+    for found in _DECK_FILE.finditer(deck):
+        name = next(group for group in found.groups() if group)
+        if Path(name).is_absolute() and not Path(name).is_file() and name not in missing:
+            missing.append(name)
+    return missing
+
+
 @dataclass
 class _SpiceElem:
     kind: str
@@ -2602,6 +2617,14 @@ class SimMainWindow(QMainWindow):
         exe, args, rawOut, environment = self._simulatorCommand(self.lastNetlistPath, flavor)
         if not exe:
             self._runWithBuiltinEngine(self.lastNetlistPath)
+            return
+
+        missing = missingDeckFiles(self.lastNetlistPath.read_text(encoding="utf-8"))
+        if missing:
+            # a simulator may carry on without the file, on models of its own,
+            # and hand back figures for a different circuit
+            self.statusLine.setText(
+                f"Not run: the deck names a model file that is not there: {missing[0]}")
             return
 
         self.statusLine.setText(f"Running {Path(exe).name} on {self.lastNetlistPath.name}...")

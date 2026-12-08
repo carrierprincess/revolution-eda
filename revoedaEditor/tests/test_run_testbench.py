@@ -49,3 +49,14 @@ def test_a_deck_names_its_files_with_forward_slashes_on_every_system():
     assert sim.deckPath(r"C:\tools\revoeda\sky130_pdk/models/sky130.lib.spice") == \
         "C:/tools/revoeda/sky130_pdk/models/sky130.lib.spice"
     assert sim.deckPath(Path("/opt/kit/models.lib")) == "/opt/kit/models.lib"
+
+
+def test_a_deck_that_names_a_model_file_that_is_not_there_is_caught(tmp_path):
+    import revoedaEditor.features.sim as sim
+    there = tmp_path / "models.lib"
+    there.write_text("* models\n")
+    gone = tmp_path / "gone.lib"
+    deck = (f'.LIB "{there.as_posix()}" tt\n.include "{gone.as_posix()}"\n'
+            f".control\npre_osdi {tmp_path.as_posix()}/gone.osdi\n.endc\n"
+            '.include "beside_the_deck.inc"\n* .lib "/a/comment.lib" tt\nR1 a 0 1k\n')
+    assert sim.missingDeckFiles(deck) == [gone.as_posix(), f"{tmp_path.as_posix()}/gone.osdi"]
