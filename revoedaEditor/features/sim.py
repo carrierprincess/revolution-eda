@@ -1007,7 +1007,7 @@ class _AnalysisDialog(QDialog):
         form = QFormLayout()
 
         self.typeCombo = QComboBox()
-        self.typeCombo.addItems(["tran", "ac", "dc", "op", "noise", "hb"])
+        self.typeCombo.addItems(["tran", "ac", "dc", "op", "sp", "noise", "hb"])
         self.typeCombo.setCurrentText(str(data.get("type", "tran")))
         form.addRow("Analysis Type:", self.typeCombo)
 
@@ -1022,6 +1022,8 @@ class _AnalysisDialog(QDialog):
         self.field4 = QLineEdit(str(p.get("fstop", p.get("step", p.get("harmonics", "1G")))))
         self.uicCheck = QCheckBox("Use Initial Conditions (UIC)")
         self.uicCheck.setChecked(bool(p.get("uic", False)))
+        self.noiseCheck = QCheckBox("Noise figure as well")
+        self.noiseCheck.setChecked(bool(p.get("noise", True)))
 
         self.lbl1 = QLabel()
         self.lbl2 = QLabel()
@@ -1032,6 +1034,7 @@ class _AnalysisDialog(QDialog):
         form.addRow(self.lbl3, self.field3)
         form.addRow(self.lbl4, self.field4)
         form.addRow("", self.uicCheck)
+        form.addRow("", self.noiseCheck)
         layout.addLayout(form)
 
         buttons = QDialogButtonBox(
@@ -1048,9 +1051,10 @@ class _AnalysisDialog(QDialog):
         p = initParams or {}
         self.field1.setVisible(kind != "op")
         self.field2.setVisible(kind not in ("op",))
-        self.field3.setVisible(kind in ("tran", "ac", "dc", "noise"))
-        self.field4.setVisible(kind in ("ac", "dc", "noise"))
+        self.field3.setVisible(kind in ("tran", "ac", "dc", "noise", "sp"))
+        self.field4.setVisible(kind in ("ac", "dc", "noise", "sp"))
         self.uicCheck.setVisible(kind == "tran")
+        self.noiseCheck.setVisible(kind == "sp")
         self.lbl1.setVisible(self.field1.isVisible())
         self.lbl2.setVisible(self.field2.isVisible())
         self.lbl3.setVisible(self.field3.isVisible())
@@ -1064,6 +1068,16 @@ class _AnalysisDialog(QDialog):
                 self.field1.setText("1n")
                 self.field2.setText("100n")
                 self.field3.setText("0")
+        elif kind == "sp":
+            # the ports are the sources that carry "portnum" in the schematic
+            self.lbl1.setText("Sweep Type (DEC/LIN/OCT):")
+            self.lbl2.setText("Points per Decade/Sweep:")
+            self.lbl3.setText("Start Freq (Hz):")
+            self.lbl4.setText("Stop Freq (Hz):")
+            self.field1.setText(str(p.get("sweepType", "DEC")))
+            self.field2.setText(str(p.get("points", "20")))
+            self.field3.setText(str(p.get("fstart", "10Meg")))
+            self.field4.setText(str(p.get("fstop", "10G")))
         elif kind == "ac":
             self.lbl1.setText("Sweep Type (DEC/LIN/OCT):")
             self.lbl2.setText("Points per Decade/Sweep:")
@@ -1126,6 +1140,14 @@ class _AnalysisDialog(QDialog):
                 "points": self.field2.text().strip() or "20",
                 "fstart": self.field3.text().strip() or "1k",
                 "fstop": self.field4.text().strip() or "1G",
+            }
+        elif kind == "sp":
+            params = {
+                "sweepType": self.field1.text().strip().upper() or "DEC",
+                "points": self.field2.text().strip() or "20",
+                "fstart": self.field3.text().strip() or "10Meg",
+                "fstop": self.field4.text().strip() or "10G",
+                "noise": self.noiseCheck.isChecked(),
             }
         elif kind == "dc":
             params = {
@@ -2054,6 +2076,11 @@ class SimMainWindow(QMainWindow):
                     analysisCards.append(".PRINT DC FORMAT=RAW V(*)")
             elif kind == "op":
                 analysisCards.append(".OP")
+            elif kind == "sp":
+                analysisCards.append(
+                    f".SP {p.get('sweepType', 'DEC')} {p.get('points', '20')} "
+                    f"{p.get('fstart', '10Meg')} {p.get('fstop', '10G')}"
+                    + (" 1" if p.get("noise", True) else ""))
             elif kind == "noise":
                 analysisCards.append(
                     f".NOISE V({p.get('output', 'out')}) {p.get('source', 'V1')} "
@@ -2223,8 +2250,16 @@ class SimMainWindow(QMainWindow):
         ]
         runnable = [an for an in enabledAnalyses
                     if an.get("type", "tran") in ("tran", "ac", "dc", "op")]
+        if not runnable and enabledAnalyses:
+            # running something else in its place would show a wrong result
+            names = {"sp": "S-parameter", "noise": "Noise", "hb": "Harmonic balance"}
+            kind = enabledAnalyses[0].get("type", "")
+            self.statusLine.setText(
+                f"{names.get(kind, kind)} analysis is not in the built-in engine. "
+                "Choose Ngspice as the simulator to run it.")
+            return None
         if not runnable:
-            runnable = enabledAnalyses[:1] or [{
+            runnable = [{
                 "type": "tran",
                 "params": {"tstep": "1n", "tstop": "100n", "uic": False},
             }]
@@ -2328,7 +2363,8 @@ class SimMainWindow(QMainWindow):
         # whatever order the simulator wrote them in
         first = next((an.get("type", "tran") for an in self.benchState.get("analyses", [])
                       if an.get("enabled", True)), "tran")
-        lead = {"tran": "Waves", "ac": "Bode", "dc": "DC", "op": "Op Point"}.get(first)
+        lead = {"tran": "Waves", "ac": "Bode", "dc": "DC", "op": "Op Point",
+                "sp": "S-Params"}.get(first)
         results.sort(key=lambda ds: revplot.WaveformPlotWindow.kindOf(ds) != lead)
         window = self._wavePlotWindow()
         window.beginResults()

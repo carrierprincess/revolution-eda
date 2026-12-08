@@ -39,6 +39,9 @@ def transfer():
             "v-sweep": vin, "V(out)": 1.8 / (1 + np.exp((vin - 0.9) * 25))})])
 
 
+FIXED = ["Waves", "Spectrum", "DC", "Bode", "S-Params", "Smith", "Op Point"]
+
+
 def titles(window):
     return [window.tabs.tabText(index) for index in range(window.tabs.count())]
 
@@ -46,7 +49,7 @@ def titles(window):
 def test_the_window_opens_with_its_tabs_and_says_how_to_fill_them(qtbot):
     window = plot.WaveformPlotWindow()
     qtbot.addWidget(window)
-    assert titles(window) == ["Waves", "Spectrum", "DC", "Bode", "Op Point"]
+    assert titles(window) == FIXED
     assert "transient" in window.fixedTabs["Waves"].readout.text()
     assert "AC analysis" in window.fixedTabs["Bode"].readout.text()
 
@@ -56,7 +59,7 @@ def test_each_result_goes_to_the_tab_for_its_analysis_and_the_others_stay(qtbot)
     qtbot.addWidget(window)
     for dataset in (transfer(), twoPole(), transient()):
         window.setDataset(dataset)
-    assert titles(window) == ["Waves", "Spectrum", "DC", "Bode", "Op Point"]
+    assert titles(window) == FIXED
     assert window.currentPlotTab() is window.fixedTabs["Waves"]
     assert len(window.fixedTabs["Waves"].curves) == 2
     assert len(window.fixedTabs["DC"].curves) == 1
@@ -70,7 +73,7 @@ def test_a_new_run_replaces_its_own_tab_and_adds_none(qtbot):
     qtbot.addWidget(window)
     window.setDataset(transient())
     window.setDataset(transient(), initialExpressions=["V(out)"])
-    assert titles(window) == ["Waves", "Spectrum", "DC", "Bode", "Op Point"]
+    assert titles(window) == FIXED
     assert len(window.fixedTabs["Waves"].curves) == 1
 
 
@@ -78,10 +81,10 @@ def test_the_fixed_tabs_do_not_close(qtbot):
     window = plot.WaveformPlotWindow(transient())
     qtbot.addWidget(window)
     window._closeTab(0)
-    window._closeTab(4)
-    assert titles(window) == ["Waves", "Spectrum", "DC", "Bode", "Op Point"]
+    window._closeTab(6)
+    assert titles(window) == FIXED
     window.plotExpressionsInTab(["V(in)"], title="mine", newTab=True)
-    window._closeTab(5)
+    window._closeTab(7)
     assert titles(window)[-1] == "Op Point"
 
 
@@ -279,3 +282,97 @@ def test_the_built_in_engine_runs_every_enabled_analysis_into_one_window(qtbot, 
     assert window.opTable.rowCount() >= 2
     assert bench.lastLogText.count("completed") == 3
     assert "AC Analysis" in bench.statusLine.text() and "Transient" in bench.statusLine.text()
+
+
+def twoPort(gain=4.0, reverse=0.05):
+    """A matched amplifier whose input match worsens with frequency."""
+    f = np.logspace(7, 10, 31)
+    s11 = 0.5 * (f / 1e10) * np.exp(1j * 0.4)
+    s22 = np.full(len(f), 0.1 + 0.0j)
+    return plot.SimulationDataset(title="lna", plotName="SP Analysis", isComplex=True, runs=[
+        plot.SweepRun(indepName="frequency", indepUnit="Hz", plotName="SP Analysis", vectors={
+            "frequency": f.astype(complex), "v(p1)": np.ones(len(f), dtype=complex),
+            "S_1_1": s11, "S_1_2": np.full(len(f), reverse + 0j),
+            "S_2_1": gain / (1 + 1j * f / 1e9), "S_2_2": s22,
+            "NF": (1.5 + f / 1e10).astype(complex), "NFmin": (1.2 + f / 1e10).astype(complex),
+            "SOpt": np.full(len(f), 0.2 + 0.1j)})])
+
+
+def test_s_parameters_go_to_their_tab_and_the_smith_chart(qtbot):
+    window = plot.WaveformPlotWindow()
+    qtbot.addWidget(window)
+    window.setDataset(twoPort())
+    assert window.currentPlotTab() is window.fixedTabs["S-Params"]
+    # four S-parameters in the top panel, NF and NFmin under them
+    assert len(window.fixedTabs["S-Params"].curves) == 6
+    # the reflections and the best noise match, not the gains
+    assert [name for name, _c, _q in window.fixedTabs["Smith"].curves] == ["S_1_1", "S_2_2", "SOpt"]
+    assert not window.fixedTabs["Bode"].curves
+
+
+def test_s_parameter_readout_gives_gain_match_noise_and_stability():
+    lines = plot.measureSParams(twoPort().runs[0])
+    assert "S21 max=12.04 dB at 10 MHz" in lines[0]
+    assert "S22 min=-20.00 dB" in lines[0]
+    assert "NF min=1.50 dB at 10 MHz" in lines[1] and "NFmin min=1.20 dB" in lines[1]
+    assert "unconditionally stable" in lines[1]
+
+
+def test_a_two_port_with_strong_feedback_is_called_out():
+    lines = plot.measureSParams(twoPort(gain=10.0, reverse=0.5).runs[0])
+    assert "can oscillate" in lines[1]
+    k = plot.stabilityFactor(plot.sParameters(twoPort(gain=10.0, reverse=0.5).runs[0]))
+    assert float(np.min(k)) < 1.0
+
+
+def test_stability_factor_of_a_known_two_port():
+    s = {(1, 1): np.array([0.3 + 0j]), (2, 2): np.array([0.4 + 0j]),
+         (2, 1): np.array([2.0 + 0j]), (1, 2): np.array([0.1 + 0j])}
+    # delta = 0.12 - 0.2 = -0.08; K = (1 - 0.09 - 0.16 + 0.0064) / 0.4
+    assert plot.stabilityFactor(s)[0] == pytest.approx(1.891)
+    assert plot.stabilityFactor({(1, 1): s[(1, 1)]}) is None
+
+
+def test_reflections_read_as_impedances():
+    assert plot.impedanceText(0j) == "50 + j0 ohm"
+    assert plot.impedanceText(1 / 3 + 0j) == "100 + j0 ohm"
+    assert plot.impedanceText(1j) == "0 + j50 ohm"
+    assert plot.impedanceText(-1j) == "0 - j50 ohm"
+    assert plot.impedanceText(1 + 0j) == "open"
+
+
+def test_the_smith_grid_stays_inside_the_rim():
+    for x, y in plot.smithGrid():
+        keep = ~np.isnan(x)
+        assert np.all(x[keep] ** 2 + y[keep] ** 2 <= 1.0 + 1e-6)
+    # the r = 1 circle passes through the center of the chart
+    x, y = plot.smithGrid()[2 + plot.SMITH_VALUES.index(1.0)]
+    assert np.min(np.hypot(x, y)) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_the_bench_writes_an_s_parameter_card(qtbot):
+    dialog = sim._AnalysisDialog({"type": "sp", "enabled": True, "params": {
+        "sweepType": "DEC", "points": "10", "fstart": "10Meg", "fstop": "10G", "noise": True}})
+    qtbot.addWidget(dialog)
+    made = dialog.toAnalysisDict()
+    assert made["type"] == "sp" and made["params"]["noise"] is True
+    assert made["params"]["fstart"] == "10Meg"
+    bench = sim.SimMainWindow()
+    qtbot.addWidget(bench)
+    bench.benchState["analyses"] = [made]
+    bench._refreshUiFromState()
+    deck = bench._appendSpiceControlCards("* t\nR1 a 0 50\n", "Ngspice", 27.0)
+    assert ".SP DEC 10 10Meg 10G 1" in deck
+
+
+def test_the_built_in_engine_says_what_it_cannot_run_instead_of_running_something_else(
+        qtbot, tmp_path):
+    bench = sim.SimMainWindow()
+    qtbot.addWidget(bench)
+    bench.benchState["analyses"] = [{"type": "sp", "enabled": True, "params": {}}]
+    bench._refreshUiFromState()
+    deck = tmp_path / "rc.cir"
+    deck.write_text(RC_DECK, encoding="utf-8")
+    assert bench._runWithBuiltinEngine(deck) is None
+    assert "S-parameter analysis is not in the built-in engine" in bench.statusLine.text()
+    assert bench.plotWindow is None

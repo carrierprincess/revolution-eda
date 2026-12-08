@@ -814,6 +814,103 @@ def measureSpectrum(f: np.ndarray, amplitude: np.ndarray) -> str:
     return "  ".join(parts)
 
 
+def sParameters(run: "SweepRun") -> dict[tuple[int, int], np.ndarray]:
+    """The S-parameters in a result, by (to port, from port)."""
+    found = {}
+    for name, vec in run.vectors.items():
+        match = re.fullmatch(r"s_(\d+)_(\d+)", name.lower())
+        if match:
+            found[(int(match.group(1)), int(match.group(2)))] = np.asarray(vec, dtype=complex)
+    return found
+
+
+def _named(run: "SweepRun", wanted: str) -> np.ndarray | None:
+    for name, vec in run.vectors.items():
+        if name.lower() == wanted:
+            return np.asarray(vec)
+    return None
+
+
+def stabilityFactor(s: dict[tuple[int, int], np.ndarray]) -> np.ndarray | None:
+    """Rollett's K of a two-port: above one, with a determinant inside the
+    unit circle, no passive load or source can make it oscillate."""
+    if not all(key in s for key in ((1, 1), (1, 2), (2, 1), (2, 2))):
+        return None
+    delta = s[(1, 1)] * s[(2, 2)] - s[(1, 2)] * s[(2, 1)]
+    through = np.maximum(2.0 * np.abs(s[(1, 2)] * s[(2, 1)]), 1e-30)
+    return (1.0 - np.abs(s[(1, 1)]) ** 2 - np.abs(s[(2, 2)]) ** 2 + np.abs(delta) ** 2) / through
+
+
+def measureSParams(run: "SweepRun") -> list[str]:
+    """Gain, match, noise figure and stability of a swept two-port."""
+    s, f = sParameters(run), run.x
+
+    def db(vec):
+        return 20.0 * np.log10(np.maximum(np.abs(vec), 1e-30))
+
+    def at(index):
+        return _eng(float(f[index]), "Hz")
+
+    lines, parts = [], []
+    if (2, 1) in s:
+        gain = db(s[(2, 1)])
+        top = int(np.argmax(gain))
+        parts.append(f"S21 max={gain[top]:.2f} dB at {at(top)}")
+    for key, name in (((1, 1), "S11"), ((2, 2), "S22")):
+        if key in s:
+            match = db(s[key])
+            best = int(np.argmin(match))
+            parts.append(f"{name} min={match[best]:.2f} dB at {at(best)}")
+    if parts:
+        lines.append("  ".join(parts))
+    parts = []
+    for wanted, name in (("nf", "NF"), ("nfmin", "NFmin")):
+        vec = _named(run, wanted)
+        if vec is not None and len(vec) == len(f):
+            values = np.real(vec)
+            best = int(np.argmin(values))
+            parts.append(f"{name} min={values[best]:.2f} dB at {at(best)}")
+    k = stabilityFactor(s)
+    if k is not None and len(k):
+        delta = np.abs(s[(1, 1)] * s[(2, 2)] - s[(1, 2)] * s[(2, 1)])
+        worst = int(np.argmin(k))
+        stable = bool(np.all(k > 1.0) and np.all(delta < 1.0))
+        parts.append(f"K min={k[worst]:.3g} at {at(worst)} "
+                     + ("(unconditionally stable over the sweep)" if stable
+                        else "(can oscillate with some load or source)"))
+    if parts:
+        lines.append("  ".join(parts))
+    return lines
+
+
+SMITH_VALUES = (0.2, 0.5, 1.0, 2.0, 5.0)
+
+
+def smithGrid() -> list[tuple[np.ndarray, np.ndarray]]:
+    """The lines of a Smith chart in the reflection plane: the rim, the
+    real axis, circles of constant resistance and arcs of constant reactance."""
+    turn = np.linspace(0.0, 2.0 * math.pi, 361)
+    lines = [(np.cos(turn), np.sin(turn)), (np.array([-1.0, 1.0]), np.array([0.0, 0.0]))]
+    for r in SMITH_VALUES:
+        radius = 1.0 / (1.0 + r)
+        lines.append((r / (1.0 + r) + radius * np.cos(turn), radius * np.sin(turn)))
+    for x in SMITH_VALUES:
+        for sign in (1.0, -1.0):
+            px = 1.0 + np.cos(turn) / x
+            py = sign * (1.0 / x + np.sin(turn) / x)
+            inside = px * px + py * py <= 1.0 + 1e-9
+            lines.append((np.where(inside, px, np.nan), np.where(inside, py, np.nan)))
+    return lines
+
+
+def impedanceText(gamma: complex, z0: float = 50.0) -> str:
+    """The impedance a reflection coefficient stands for."""
+    if abs(1.0 - gamma) < 1e-12:
+        return "open"
+    z = z0 * (1.0 + gamma) / (1.0 - gamma)
+    return f"{z.real:.4g} {'+' if z.imag >= 0 else '-'} j{abs(z.imag):.4g} ohm"
+
+
 def spectrumDataset(dataset: "SimulationDataset", expressions: list[str]) -> "SimulationDataset":
     """The spectra of some signals of a transient result, as a result of its own."""
     made = SimulationDataset(title=dataset.title, plotName="Spectrum")
@@ -843,7 +940,8 @@ class _PlotTab(QWidget):
     ``kind`` says what the tab shows and so how it is drawn and measured:
     ``wave`` (against time), ``bode`` (gain over phase, from a complex
     response), ``spectrum`` (amplitudes in dB against frequency) or
-    ``sweep`` (anything else)."""
+    ``sparam`` (S-parameters in dB over noise figure), ``smith``
+    (reflections on a Smith chart) or ``sweep`` (anything else)."""
 
     def __init__(self, dataset: SimulationDataset, darkTheme: bool = True,
                  stackedMode: bool = False, parent=None, kind: str = "sweep"):
@@ -891,6 +989,9 @@ class _PlotTab(QWidget):
         fgColor = "#e2e8f0" if self.darkTheme else "#1e293b"
         indepLabel = self.dataset.runs[0].indepName
         indepUnit = self.dataset.runs[0].indepUnit
+        if self.kind == "smith":
+            self._plotSmith(expressions, palette, fgColor)
+            return
 
         def decibels(vec):
             return 20.0 * np.log10(np.maximum(np.abs(vec), 1e-30))
@@ -908,6 +1009,13 @@ class _PlotTab(QWidget):
             panels = [("Gain (dB)", lambda vec, expr="": decibels(vec), expressions),
                       ("Phase (deg)", lambda vec, expr="": np.rad2deg(np.unwrap(np.angle(vec))),
                        expressions)]
+        elif self.kind == "sparam":
+            logX = True
+            panels = [("|S| (dB)", lambda vec, expr="": decibels(vec), expressions)]
+            noise = [name for name in self.dataset.runs[0].vectors
+                     if name.lower() in ("nf", "nfmin")]
+            if noise:
+                panels.append(("Noise figure (dB)", lambda vec, expr="": np.real(vec), noise))
         elif self.kind == "spectrum":
             logX = False  # harmonics sit at even steps
             panels = [("Amplitude (dBV)", lambda vec, expr="": decibels(vec), expressions)]
@@ -987,11 +1095,68 @@ class _PlotTab(QWidget):
             # the numerical floor far below the tones is of no interest
             top = max(float(np.max(curve.yData)) for _n, curve, _c in self.curves)
             self.primaryPlot.setYRange(top - 140.0, top + 5.0, padding=0)
+        if self.kind == "sparam":
+            measured = measureSParams(self.dataset.runs[0])
         self.readout.setText("\n".join(measured))
         self.readout.setVisible(bool(measured))
 
         if self.cursorsVisible:
             self._installCursors()
+
+    def _plotSmith(self, expressions: list[str], palette, fgColor: str) -> None:
+        """Reflection coefficients on a Smith chart, read out as impedances
+        where the sweep is half way through."""
+        p = self.graphicsWidget.addPlot()
+        self.primaryPlot = p
+        p.setAspectLocked(True)
+        p.hideAxis("bottom")
+        p.hideAxis("left")
+        p.setMouseEnabled(x=True, y=True)
+        gridPen = pg.mkPen(color=fgColor, width=1)
+        gridPen.setColor(QColor(fgColor))
+        faint = QColor(fgColor)
+        faint.setAlpha(70)
+        for index, (gx, gy) in enumerate(smithGrid()):
+            pen = pg.mkPen(color=QColor(fgColor) if index == 0 else faint, width=1)
+            p.plot(gx, gy, pen=pen, connect="finite")
+        for r in (0.0,) + SMITH_VALUES:
+            label = pg.TextItem(f"{r:g}", color=faint, anchor=(0.5, 0.0))
+            label.setPos((r - 1.0) / (r + 1.0), 0.0)
+            p.addItem(label)
+        legend = p.addLegend(offset=(12, 12))
+        measured: list[str] = []
+        counter = 0
+        for expr in expressions:
+            for run in self.dataset.runs:
+                try:
+                    res = SignalCalculator(run).evaluate(expr)
+                except Exception:
+                    continue
+                if np.ndim(res) == 0 or len(res) != len(run.x) or len(res) == 0:
+                    continue
+                gamma = np.asarray(res, dtype=complex)
+                color = QColor(palette[counter % len(palette)])
+                traceName = f"{expr} [{run.label}]" if run.label else expr
+                curve = p.plot(np.real(gamma), np.imag(gamma), pen=pg.mkPen(color=color, width=2.0),
+                               name=traceName)
+                middle = len(gamma) // 2
+                dot = pg.ScatterPlotItem([gamma[middle].real], [gamma[middle].imag], size=9,
+                                         brush=pg.mkBrush(color), pen=pg.mkPen(None))
+                p.addItem(dot)
+                idx = len(self.curves)
+                self.curves.append((traceName, curve, color))
+                self._bindLegendClick(legend, curve, idx)
+                counter += 1
+                if len(measured) < 4:
+                    measured.append(
+                        f"{traceName} at {_eng(float(run.x[middle]), 'Hz')}:  "
+                        f"|G|={abs(gamma[middle]):.3f} at {math.degrees(np.angle(gamma[middle])):.1f} deg"
+                        f"  Z={impedanceText(complex(gamma[middle]))}")
+        p.setRange(xRange=(-1.08, 1.08), yRange=(-1.08, 1.08), padding=0)
+        if measured:
+            measured.append("Impedances are for 50 ohm ports. The dot on each trace is the frequency read out.")
+        self.readout.setText("\n".join(measured))
+        self.readout.setVisible(bool(measured))
 
     def _bindLegendClick(self, legend: pg.LegendItem,
                          curve: pg.PlotDataItem, curveIdx: int) -> None:
@@ -1273,6 +1438,10 @@ class WaveformPlotWindow(QMainWindow):
         ("DC", "sweep", "Run a DC sweep to see transfer curves here."),
         ("Bode", "bode",
          "Run an AC analysis to see gain and phase, bandwidth and phase margin here."),
+        ("S-Params", "sparam",
+         "Run an S-parameter analysis to see gain, match, noise figure and stability here."),
+        ("Smith", "smith",
+         "Run an S-parameter analysis to see the port reflections on a Smith chart here."),
     )
 
     def _buildFixedTabs(self) -> None:
@@ -1301,6 +1470,8 @@ class WaveformPlotWindow(QMainWindow):
         run = dataset.primaryRun
         if run is None or len(run.x) <= 1:
             return "Op Point"  # a single point is not a curve
+        if sParameters(run):
+            return "S-Params"
         name = run.indepName.lower()
         if "time" in name:
             return "Waves"
@@ -1480,6 +1651,16 @@ class WaveformPlotWindow(QMainWindow):
             self.tabs.setCurrentWidget(self.opTable)
             return
         exprs = list(initialExpressions or [])
+        if title == "S-Params":
+            ports = sorted(sParameters(dataset.runs[0]))
+            names = {(int(a), int(b)): name for name in dataset.runs[0].vectors
+                     for a, b in re.findall(r"^s_(\d+)_(\d+)$", name.lower())}
+            exprs = exprs or [names[key] for key in ports]
+            smith = self.fixedTabs["Smith"]
+            smith.dataset = smith.source = dataset
+            smith._activeExpressions = [names[key] for key in ports if key[0] == key[1]] + [
+                name for name in dataset.runs[0].vectors if name.lower() == "sopt"]
+            self._draw(smith)
         if not exprs:
             # voltages first: a current on the same axis flattens them
             names = dataset.signalNames()
@@ -1640,11 +1821,13 @@ class WaveformPlotWindow(QMainWindow):
         if not path:
             return
         try:
-            ds = loadSimulationFile(path)
+            results = loadSimulationResults(path)
         except Exception as exc:
             QMessageBox.critical(self, "Load Error", f"Could not read {path}:\n{exc}")
             return
-        self.setDataset(ds)
+        self.beginResults()
+        for ds in reversed(results):  # the file's first analysis ends up in front
+            self.setDataset(ds)
 
     def openCalculatorDialog(self) -> None:
         """The calculator is the strip along the bottom: go to it."""
