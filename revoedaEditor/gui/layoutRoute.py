@@ -212,6 +212,18 @@ def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | Non
         options = dataclasses.replace(options, pitch=pitch)
         layers = [dataclasses.replace(layer, width=float(-(-layer.width * widen // 10) * 10))
                   for layer in layers]
+    columns = 2 if options is not None and getattr(options, "doubleCuts", False) else 1
+    if columns > 1:
+        # a via of two cuts side by side: the router sees one cut as wide as both
+        wider = []
+        for via in vias:
+            viaDef = viaDefs[via.name]
+            span = via.cut + (columns - 1) * (via.cut + float(viaDef.minSpacing) * float(_process().dbu))
+            span = float(-(-span // 10) * 10)
+            wider.append(dataclasses.replace(
+                via, cut=span, lowerPad=via.lowerPad + span - via.cut,
+                upperPad=via.upperPad + span - via.cut, columns=columns))
+        vias = wider
     if len(layers) < 1:
         out.message = "This PDK names no wire layers to route on"
         return out
@@ -295,7 +307,7 @@ def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | Non
         path.name = label
         items.append(path)
     for name, x, y in route.vias:
-        items.append(ltools.singleVia(viaDefs[name], x, y))
+        items.append(ltools.singleVia(viaDefs[name], x, y, columns))
     for name, x1, y1, x2, y2 in route.landings:
         items.append(lshp.layoutRect(QPoint(round(x1), round(y1)), QPoint(round(x2), round(y2)),
                                      paths[name].layer))
@@ -337,6 +349,7 @@ class Summary:
     skipped: list = field(default_factory=list)  # global nets, left alone
     supplies: list = field(default_factory=list)  # supply nets joined by a narrow wire
     wide: list = field(default_factory=list)      # supply nets joined by wide wire only
+    singleCut: list = field(default_factory=list)  # supply nets with a one-cut via on wide wire
     done: list = field(default_factory=list)     # nets that needed nothing
     moved: list = field(default_factory=list)    # (net, the net routed again to let it through)
     message: str = ""
@@ -428,6 +441,7 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
 
     wired: set = set()  # nets that got a length of wire, not just a via
     narrow: set = set()  # nets with a length of plain-width wire
+    oneCut: set = set()  # nets with a single-cut via on wide wire
 
     def routeNet(net):
         """Join the net's pieces one route at a time. Returns the number of
@@ -466,10 +480,15 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
             outcome = None
             if net in supplies and opt.supplyWiden > 1.0:
                 # a supply gets wide wire where wide wire fits
-                outcome = routeBetween(scene, start, end,
-                                       dataclasses.replace(opt, widen=opt.supplyWiden),
-                                       startLayer, endLayer)
-                if not outcome.ok:
+                for double in (True, False):
+                    outcome = routeBetween(
+                        scene, start, end,
+                        dataclasses.replace(opt, widen=opt.supplyWiden, doubleCuts=double),
+                        startLayer, endLayer)
+                    if outcome.ok:
+                        if not double and outcome.route is not None and outcome.route.vias:
+                            oneCut.add(net)
+                        break
                     if outcome.items:
                         scene.undoStack.undo()
                     outcome = None
@@ -550,7 +569,9 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
         parts.append(f"{len(summary.failed)} net(s) not routed: "
                      + ", ".join(name for name, _why in summary.failed))
     if summary.wide:
-        parts.append("supplies on wide wire: " + ", ".join(sorted(summary.wide)))
+        parts.append("supplies on wide wire: " + ", ".join(
+            net + (" (single cuts)" if net in oneCut else "") for net in sorted(summary.wide)))
+    summary.singleCut = sorted(oneCut)
     if summary.supplies:
         parts.append("supplies joined with signal-width wire: "
                      + ", ".join(sorted(summary.supplies)))

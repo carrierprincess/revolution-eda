@@ -92,19 +92,22 @@ def viaBetween(layerA, layerB):
     return None
 
 
-def singleVia(viaDef, x: float, y: float):
-    """One cut of a via definition centered on a point.
+def singleVia(viaDef, x: float, y: float, columns: int = 1):
+    """A via of a via definition centered on a point: one cut, or
+    ``columns`` cuts side by side.
 
-    It is an array of one: a via on its own is neither saved with the cell
-    nor written to GDS.
+    It is an array even of one: a via on its own is neither saved with the
+    cell nor written to GDS.
     """
     dbu = _process().dbu
     width = round(float(viaDef.minWidth) * dbu)
     height = round(float(viaDef.minHeight) * dbu)
     gap = round(float(viaDef.minSpacing) * dbu)
     array = lshp.layoutViaArray(
-        QPoint(0, 0), lshp.layoutVia(QPoint(0, 0), viaDef, width, height), gap, gap, 1, 1)
-    array.setPos(QPoint(round(x - width / 2), round(y - height / 2)))
+        QPoint(0, 0), lshp.layoutVia(QPoint(0, 0), viaDef, width, height), gap, gap,
+        columns, 1)
+    span = columns * width + (columns - 1) * gap
+    array.setPos(QPoint(round(x - span / 2), round(y - height / 2)))
     return array
 
 

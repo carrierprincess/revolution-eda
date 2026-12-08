@@ -181,3 +181,11 @@ def test_an_amplifiers_pairs_are_mirrored_about_one_axis_and_it_routes_clean(run
     assert ota["lvs"].startswith("Layout matches schematic: 5 device(s), 8 net(s)")
     # logic gets no pairs
     assert run["gates"]["nand4"]["matched"] == [] and run["gates"]["inv"]["matched"] == []
+
+
+def test_a_wide_wire_over_other_metal_gets_two_cuts_in_each_via_on_full_pads(run):
+    hop = run["hop"]
+    assert hop["ok"], hop
+    assert hop["cuts"] == [[2, 1], [2, 1]]
+    assert hop["widths"] == [280.0, 340.0]  # twice the plain width on both layers
+    assert hop["hits"] == []

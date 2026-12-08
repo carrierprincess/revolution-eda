@@ -132,7 +132,7 @@ Simulation needs `ngspice` on the path.
 - **Tiny Tapeout.** SKY130 analog tiles only; none fabricated. No whole-tile layout versus schematic.
 - **Layout versus schematic.** Flat; no bipolar transistors or diodes.
 - **Routing.** One net at a time, with a few retries for a blocked net. Supply wires are not
-  sized for current and use single-cut vias. Antenna rules are checked only afterwards.
+  sized for current; their vias get two cuts only where two fit. Antenna rules are checked only afterwards.
 - **Placement.** Not optimized. Diffusion is shared only between like single-finger devices.
   Matching is mirroring only: no common centroid, dummies or guard rings.
 - **Extraction.** Ideal diffusion, net-to-net coupling only, not compared with a reference.

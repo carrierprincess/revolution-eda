@@ -312,6 +312,33 @@ for tries in (0, 4):
         while boxed.undoStack.index() > mark:
             boxed.undoStack.undo()
 
+# a wide wire over a wall of other metal: its two vias get two cuts each
+from PySide6.QtCore import QPoint  # noqa: E402
+
+(work / "hop").mkdir(exist_ok=True)
+(work / "hop" / "layout.json").write_text(json.dumps(list(HEAD) + [
+    {"type": "Inst", "lib": "work", "cell": "dot", "view": "layout", "nam": name, "ic": number,
+     "loc": [x, 0], "top": [0, 0], "ang": 0, "fl": [1, 1]}
+    for number, (name, x) in enumerate((("D1", 0), ("D2", 5000)), 1)]
+    + [rect(LI, 2400, -6000, 2600, 6000)]))
+libView.reworkDesignLibrariesView(libView.libraryModel.libraryDict)
+pump(1)
+cellItem = libm.getCellItem(libm.getLibItem(libView.libraryModel, "work"), "hop")
+libView.openView(libm.getViewItem(cellItem, "layout"))
+pump(2)
+hopScene = window.openViews.get(ddef.viewNameTuple("work", "hop", "layout")).centralW.scene
+hopped = lroute.routeBetween(hopScene, QPoint(0, 0), QPoint(5000, 0),
+                             wr.Options(widen=2.0, doubleCuts=True))
+pump(0.5)
+hits, _checked, _seconds = ldrc.checkScene(hopScene)
+arrays = [item for item in hopScene.items()
+          if item.parentItem() is None and isinstance(item, lshp.layoutViaArray)]
+result["hop"] = {"ok": hopped.ok, "message": hopped.message,
+                 "cuts": sorted([item._xnum, item._ynum] for item in arrays),
+                 "widths": sorted({item.width for item in hopped.items
+                                   if isinstance(item, lshp.layoutPath)}),
+                 "hits": sorted({v.rule for v in hits})}
+
 # folded rows of cells with supply rails: each supply's rails are strapped together
 M1, M1TEXT = index("met1", "drawing"), index("met1", "label")
 

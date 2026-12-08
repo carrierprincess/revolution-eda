@@ -43,6 +43,7 @@ class Via:
     cut: float       # side of the cut
     lowerPad: float  # side of the metal the via needs on the layer below
     upperPad: float  # ... and on the layer above
+    columns: int = 1  # cuts side by side; the sizes above then span them all
 
 
 @dataclass
@@ -58,6 +59,7 @@ class Options:
     ripUps: int = 4         # routed nets to try moving for each net that is blocked
     widen: float = 1.0      # draw every wire this many times its layer's width
     supplyWiden: float = 2.0  # Route All tries this on supply nets before plain width
+    doubleCuts: bool = False  # two cuts side by side in every via
 
 
 @dataclass
@@ -335,7 +337,12 @@ def route(layers: list, vias: list, foreign: dict, own: dict, start: tuple,
             for which, (index, side) in enumerate(((lower, sides[lower][0]),
                                                    (lower + 1, sides[lower][1]))):
                 pad = vias[lower].lowerPad if index == lower else vias[lower].upperPad
-                if side > pad + 1e-9 and not onOwn[lower][which][row, column]:
+                if vias[lower].columns > 1:
+                    # cuts side by side reach past a wire: metal under them all
+                    side = max(side, pad)
+                    result.landings.append((layers[index].name, x - side / 2, y - side / 2,
+                                            x + side / 2, y + side / 2))
+                elif side > pad + 1e-9 and not onOwn[lower][which][row, column]:
                     result.landings.append((layers[index].name, x - side / 2, y - side / 2,
                                             x + side / 2, y + side / 2))
             run = [point]
