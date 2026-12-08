@@ -156,6 +156,7 @@ class SweepRun:
     indepName: str = "time"
     indepUnit: str = "s"
     vectors: dict[str, np.ndarray] = field(default_factory=dict)
+    plotName: str = ""  # the analysis this step came from, when the file says
 
     @property
     def x(self) -> np.ndarray:
@@ -331,6 +332,7 @@ def _parseSpiceRawBytes(data: bytes, sourcePath: Path | None = None) -> Simulati
             indepName=indepName,
             indepUnit=_guessAxisUnit(indepName, indepType),
             vectors=vectors,
+            plotName=meta.get("plotname", ""),
         )
         ds.runs.append(run)
         if stepIndex == 0 and len(run.x) >= 1:
@@ -456,6 +458,42 @@ def loadSimulationFile(path: str | Path) -> SimulationDataset:
     if b"Variables:" in head and (b"Binary:" in rawBytes or b"Values:" in rawBytes):
         return _parseSpiceRawBytes(rawBytes, sourcePath=filePath)
     return _parseTableFile(filePath)
+
+
+def byAnalysis(dataset: SimulationDataset) -> list[SimulationDataset]:
+    """One result for each analysis in a loaded file.
+
+    A simulator run with several analyses writes them one after another
+    into the same file. Steps of the same analysis stay together; a
+    transient, an AC sweep and an operating point are results of their own."""
+    groups: dict[tuple[str, str], SimulationDataset] = {}
+    for run in dataset.runs:
+        key = (run.plotName, run.indepName)
+        made = groups.get(key)
+        if made is None:
+            made = groups[key] = SimulationDataset(
+                title=dataset.title, plotName=run.plotName or dataset.plotName,
+                sourcePath=dataset.sourcePath)
+        run.label = f"Step {len(made.runs) + 1}" if made.runs else ""
+        made.runs.append(run)
+    if len(groups) <= 1:
+        return [dataset]
+    for made in groups.values():
+        first = made.runs[0]
+        made.isComplex = any(
+            np.iscomplexobj(vec) and bool(np.any(np.imag(vec) != 0))
+            for name, vec in first.vectors.items() if name != first.indepName)
+        if len(first.x) == 1:
+            # an operating point: every value counts, the first one included
+            _populateDcFromRun(made, SweepRun(indepName="", vectors=first.vectors))
+        elif len(first.x) > 1:
+            _populateDcFromRun(made, first)
+    return list(groups.values())
+
+
+def loadSimulationResults(path: str | Path) -> list[SimulationDataset]:
+    """Every analysis in a results file, each as a result of its own."""
+    return byAnalysis(loadSimulationFile(path))
 
 
 # ---------------------------------------------------------------------------
@@ -731,7 +769,7 @@ def measureBode(f: np.ndarray, response: np.ndarray) -> str:
         return ""
     gain = 20.0 * np.log10(np.maximum(np.abs(response), 1e-30))
     phase = np.rad2deg(np.unwrap(np.angle(response)))
-    parts = [f"gain={gain[0]:.2f} dB"]
+    parts = [f"gain={gain[0] + 0.0:.2f} dB".replace("=-0.00", "=0.00")]
     edge = _crossing(np.log10(f), gain, gain[0] - 3.0)
     if edge is not None:
         parts.append(f"-3dB={_eng(10 ** edge, 'Hz')}")
@@ -881,7 +919,7 @@ class _PlotTab(QWidget):
         plotItem: pg.PlotItem | None = None
         traceCounter = 0
         self.primaryPlot = None
-        measured = ""
+        measured: list[str] = []  # a line for each of the first few traces
 
         for row, (axisLabel, height, shown) in enumerate(panels):
             if row > 0:
@@ -921,15 +959,17 @@ class _PlotTab(QWidget):
                     x = run.x
                     if len(x) != len(vec) or len(x) == 0:
                         continue
-                    if not measured and row == 0:
+                    if row == 0 and len(measured) < 4:
+                        found = ""
                         if self.kind == "bode":
-                            measured = measureBode(x, vec.astype(complex))
+                            found = measureBode(x, vec.astype(complex))
                         elif self.kind == "spectrum":
-                            measured = measureSpectrum(x, np.abs(vec))
+                            found = measureSpectrum(x, np.abs(vec))
                         elif self.kind == "wave":
-                            measured = measureWave(x, np.real(vec))
-                        if measured:
-                            measured = f"{expr}:  {measured}"
+                            found = measureWave(x, np.real(vec))
+                        if found:
+                            name = f"{expr} [{run.label}]" if run.label else expr
+                            measured.append(f"{name}:  {found}")
                     y = height(vec, expr)
                     if logX:
                         mask = x > 0
@@ -947,7 +987,7 @@ class _PlotTab(QWidget):
             # the numerical floor far below the tones is of no interest
             top = max(float(np.max(curve.yData)) for _n, curve, _c in self.curves)
             self.primaryPlot.setYRange(top - 140.0, top + 5.0, padding=0)
-        self.readout.setText(measured)
+        self.readout.setText("\n".join(measured))
         self.readout.setVisible(bool(measured))
 
         if self.cursorsVisible:
@@ -1207,7 +1247,9 @@ class WaveformPlotWindow(QMainWindow):
         self.tabs.setTabsClosable(True)
         self.tabs.tabCloseRequested.connect(self._closeTab)
         mainSplit.addWidget(self.tabs)
+        self._opSolved = False
         self._buildFixedTabs()
+        self.tabs.currentChanged.connect(self._onTabChanged)
         mainSplit.setStretchFactor(0, 1)
         mainSplit.setStretchFactor(1, 4)
 
@@ -1257,8 +1299,8 @@ class WaveformPlotWindow(QMainWindow):
     def kindOf(dataset: SimulationDataset) -> str:
         """Which fixed tab a result belongs in."""
         run = dataset.primaryRun
-        if run is None:
-            return "Op Point"
+        if run is None or len(run.x) <= 1:
+            return "Op Point"  # a single point is not a curve
         name = run.indepName.lower()
         if "time" in name:
             return "Waves"
@@ -1427,21 +1469,23 @@ class WaveformPlotWindow(QMainWindow):
                    initialExpressions: list[str] | None = None) -> None:
         """Show a result: it goes to the tab for its kind of analysis, and
         that tab comes to the front. The other tabs keep what they had."""
-        self.dataset = dataset
-        self.setWindowTitle(f"RevoEDA — Waveform Viewer ({dataset.title})")
-        self.signalList.clear()
-        for sig in dataset.signalNames():
-            self.signalList.addItem(sig)
-        if dataset.dcOpVoltages or dataset.dcOpCurrents:
-            self._fillOpPoint(dataset)
-
+        self._useDataset(dataset)
         title = self.kindOf(dataset)
-        if title == "Op Point":
+        # an operating point that was solved for beats the first sample of a sweep
+        solved = title == "Op Point"
+        if (dataset.dcOpVoltages or dataset.dcOpCurrents) and (solved or not self._opSolved):
+            self._fillOpPoint(dataset)
+            self._opSolved = solved
+        if solved:
             self.tabs.setCurrentWidget(self.opTable)
             return
         exprs = list(initialExpressions or [])
         if not exprs:
-            exprs = dataset.signalNames()[:4]
+            # voltages first: a current on the same axis flattens them
+            names = dataset.signalNames()
+            volts = [n for n in names
+                     if not n.lower().startswith("i(") and not n.lower().endswith("#branch")]
+            exprs = (volts or names)[:4]
         for ex in exprs:
             if not self.signalList.findItems(ex, Qt.MatchFlag.MatchExactly):
                 self.signalList.addItem(ex)
@@ -1450,13 +1494,32 @@ class WaveformPlotWindow(QMainWindow):
         if title == "Waves":
             spectrum = self.fixedTabs["Spectrum"]
             spectrum.dataset = spectrumDataset(dataset, exprs)
+            spectrum.source = dataset
             spectrum._activeExpressions = list(exprs)
             self._draw(spectrum)
         tab = self.fixedTabs[title]
-        tab.dataset = dataset
+        tab.dataset = tab.source = dataset
         tab._activeExpressions = list(exprs)
         self.tabs.setCurrentWidget(tab)
         self._draw(tab)
+
+    def beginResults(self) -> None:
+        """A new simulation is about to deliver its results."""
+        self._opSolved = False
+
+    def _useDataset(self, dataset: SimulationDataset) -> None:
+        """Make a result the one the signal list and the calculator work on."""
+        self.dataset = dataset
+        self.setWindowTitle(f"RevoEDA — Waveform Viewer ({dataset.title})")
+        self.signalList.clear()
+        for sig in dataset.signalNames():
+            self.signalList.addItem(sig)
+
+    def _onTabChanged(self, index: int) -> None:
+        """The signals and the calculator follow the tab in front."""
+        source = getattr(self.tabs.widget(index), "source", None)
+        if source is not None and source is not self.dataset and source.runs:
+            self._useDataset(source)
 
     def _draw(self, tab: _PlotTab) -> None:
         tab.stackedMode = self.modeCombo.currentIndex() == 1
@@ -1526,6 +1589,7 @@ class WaveformPlotWindow(QMainWindow):
         if tab is self.fixedTabs.get("Waves"):
             spectrum = self.fixedTabs["Spectrum"]
             spectrum.dataset = spectrumDataset(self.dataset, tab._activeExpressions)
+            spectrum.source = self.dataset
             spectrum._activeExpressions = list(tab._activeExpressions)
             self._draw(spectrum)
 

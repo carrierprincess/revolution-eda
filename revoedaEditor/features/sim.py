@@ -2185,8 +2185,7 @@ class SimMainWindow(QMainWindow):
             self.lastLogText = outBytes.decode("utf-8", errors="replace")
             self.activeProcess = None
             if code == 0 and rawOut.is_file():
-                ds = revplot.loadSimulationFile(rawOut)
-                self._onSimulationDatasetReady(ds)
+                self._onSimulationResults(revplot.loadSimulationResults(rawOut))
             else:
                 self.statusLine.setText(f"Simulator exited with code {code} (see Log)")
 
@@ -2222,12 +2221,26 @@ class SimMainWindow(QMainWindow):
         enabledAnalyses = [
             an for an in self.benchState.get("analyses", []) if an.get("enabled", True)
         ]
-        primaryAn = enabledAnalyses[0] if enabledAnalyses else {
-            "type": "tran",
-            "params": {"tstep": "1n", "tstop": "100n", "uic": False},
-        }
-        kind = primaryAn.get("type", "tran")
-        p = primaryAn.get("params", {}) or {}
+        runnable = [an for an in enabledAnalyses
+                    if an.get("type", "tran") in ("tran", "ac", "dc", "op")]
+        if not runnable:
+            runnable = enabledAnalyses[:1] or [{
+                "type": "tran",
+                "params": {"tstep": "1n", "tstop": "100n", "uic": False},
+            }]
+        results = [self._builtinAnalysis(an, deckText, baseVars, tempC) for an in runnable]
+        self.lastLogText = "".join(
+            f"Built-in SPICE MNA completed '{an.get('type', 'tran')}' analysis "
+            f"({len(ds.runs)} run(s), {len(ds.dcOpVoltages)} nodes).\n"
+            for an, ds in zip(runnable, results))
+        self._onSimulationResults(results)
+        return results[0]
+
+    def _builtinAnalysis(self, analysis: dict, deckText: str, baseVars: dict,
+                         tempC: float) -> revplot.SimulationDataset:
+        """One analysis on the built-in engine, over the first enabled sweep."""
+        kind = analysis.get("type", "tran")
+        p = analysis.get("params", {}) or {}
 
         enabledSweeps = [
             sw for sw in self.benchState.get("sweeps", []) if sw.get("enabled", True)
@@ -2295,11 +2308,6 @@ class SimMainWindow(QMainWindow):
                 combinedDs.runs.extend(ds.runs)
 
         assert combinedDs is not None
-        self.lastLogText = (
-            f"Built-in SPICE MNA completed '{kind}' analysis "
-            f"({len(combinedDs.runs)} run(s), {len(combinedDs.dcOpVoltages)} nodes).\n"
-        )
-        self._onSimulationDatasetReady(combinedDs)
         return combinedDs
 
     def stopSimulation(self) -> None:
@@ -2307,6 +2315,44 @@ class SimMainWindow(QMainWindow):
             self.activeProcess.kill()
             self.activeProcess = None
             self.statusLine.setText("Simulation terminated by user.")
+
+    def _onSimulationResults(self, results: list[revplot.SimulationDataset]) -> None:
+        """Show every analysis of a run, each in its tab of the one waveform
+        window. The first is the one the outputs table, the calculator and
+        back-annotation work on, and its tab is the one left in front."""
+        results = [ds for ds in results if ds.runs]
+        if not results:
+            self.statusLine.setText("The simulator finished without writing any results (see Log)")
+            return
+        # the analysis listed first in the bench is the one to lead with,
+        # whatever order the simulator wrote them in
+        first = next((an.get("type", "tran") for an in self.benchState.get("analyses", [])
+                      if an.get("enabled", True)), "tran")
+        lead = {"tran": "Waves", "ac": "Bode", "dc": "DC", "op": "Op Point"}.get(first)
+        results.sort(key=lambda ds: revplot.WaveformPlotWindow.kindOf(ds) != lead)
+        window = self._wavePlotWindow()
+        window.beginResults()
+        wanted = []
+        for row in range(self.outputsTable.rowCount()):
+            eIt, pIt = self.outputsTable.item(row, 1), self.outputsTable.item(row, 2)
+            expr = eIt.text().strip() if eIt else ""
+            if expr and (pIt is None or pIt.checkState() == Qt.CheckState.Checked):
+                wanted.append(expr)
+        for ds in reversed(results[1:]):
+            calc = revplot.SignalCalculator(ds.runs[0])
+            exprs = []
+            for expr in wanted:
+                try:
+                    if np.ndim(calc.evaluate(expr)) > 0:
+                        exprs.append(expr)
+                except Exception:
+                    pass
+            window.setDataset(ds, initialExpressions=exprs or None)
+        self._onSimulationDatasetReady(results[0])
+        if len(results) > 1:
+            self.statusLine.setText(self.statusLine.text().replace(
+                f"Simulation complete: {results[0].plotName}",
+                "Simulation complete: " + ", ".join(ds.plotName for ds in results), 1))
 
     def _onSimulationDatasetReady(self, ds: revplot.SimulationDataset) -> None:
         self.lastDataset = ds
