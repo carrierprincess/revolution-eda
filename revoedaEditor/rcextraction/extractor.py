@@ -75,6 +75,8 @@ class ExtractionResult:
     devices: list[DeviceInstance] = field(default_factory=list)
     resistors: list[ParasiticResistor] = field(default_factory=list)
     capacitors: list[ParasiticCapacitor] = field(default_factory=list)
+    # net -> substrate fringe (fF) that lands on neighboring shapes instead
+    fringe_shield: dict = field(default_factory=dict)
 
     @property
     def total_r(self) -> int:
@@ -251,6 +253,8 @@ def extract(
                 _extract_coupling(
                     net_list[i], net_list[j], tech, dbu, net_graphs, result
                 )
+        result.fringe_shield = _extract_edge_coupling(
+            net_list, tech, dbu, net_graphs, result)
 
     # --- Step 3: Connect Ports ---
     # Ensure external ports map to actual nodes in the network.
@@ -277,6 +281,17 @@ def extract(
     for net_name, ng in net_graphs.items():
         for _x, _y, _layer, nname in ng._nodes:
             node_to_net[nname] = net_name
+
+    # fringe that lands on a neighbor does not also reach the substrate
+    if result.fringe_shield:
+        perNet: dict[str, float] = defaultdict(float)
+        for node_name, cap_val in node_sub_caps.items():
+            perNet[node_to_net.get(node_name, node_name)] += cap_val
+        for node_name in list(node_sub_caps):
+            net_name = node_to_net.get(node_name, node_name)
+            total, lost = perNet.get(net_name, 0.0), result.fringe_shield.get(net_name, 0.0)
+            if total > 0 and lost > 0:
+                node_sub_caps[node_name] *= max(MIN_SUBSTRATE_LEFT, (total - lost) / total)
 
     for node_name, cap_val in node_sub_caps.items():
         if cap_val > 1e-6:
@@ -640,6 +655,29 @@ def _extract_net_capacitance(
         if c_sub > 1e-6:
             node_sub_caps[net.name] += c_sub
 
+    # A net's outline is stored as rectangles laid side by side. Where two of
+    # them meet there is no edge, so the fringe counted there comes off again.
+    byLayer: dict = defaultdict(list)
+    for shape in net.shapes:
+        layer_info = tech.layer_by_number(shape.layer_number) or tech.layer_by_name(shape.layer)
+        if layer_info is None or layer_info.purpose not in ("routing", "gate", "diffusion"):
+            continue
+        box = _get_bbox(shape)
+        if box is not None:
+            byLayer[layer_info.name].append(box)
+    for layer_name, found in byLayer.items():
+        fringe = tech.layers[layer_name].fringe_cap
+        joined = 0.0
+        for i, a in enumerate(found):
+            for b in found[i + 1:]:
+                if a[2] == b[0] or b[2] == a[0]:
+                    joined += max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+                elif a[3] == b[1] or b[3] == a[1]:
+                    joined += max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+        if joined > 0 and fringe > 0:
+            node_sub_caps[net.name] = max(
+                0.0, node_sub_caps[net.name] - 2.0 * fringe * joined / dbu)
+
 
 # ---------------------------------------------------------------------------
 # Inter-net coupling capacitance
@@ -780,30 +818,221 @@ def _extract_coupling(
                             )
                         )
 
-    # Same-layer lateral coupling
-    for layer_name, layer_info in tech.layers.items():
-        if layer_info.purpose != "routing":
-            continue
-        ln = layer_info.layer_number
-        shapes_n1 = [s for s in net1.shapes if s.layer_number == ln]
-        shapes_n2 = [s for s in net2.shapes if s.layer_number == ln]
 
-        for s1 in shapes_n1:
-            for s2 in shapes_n2:
-                c_lateral, cx, cy = _lateral_coupling_info(s1, s2, layer_info, dbu)
-                if c_lateral > 1e-6:
-                    n1 = g1.find_nearest_node(cx, cy, layer_name)
-                    n2 = g2.find_nearest_node(cx, cy, layer_name)
-                    result.capacitors.append(
-                        ParasiticCapacitor(
-                            node1=n1,
-                            node2=n2,
-                            value=c_lateral,
-                            cap_type="coupling",
-                            net1=net1.name,
-                            net2=net2.name,
-                        )
-                    )
+
+# ---------------------------------------------------------------------------
+# Edge coupling: sidewall to a neighbor, fringe onto the next layer
+# ---------------------------------------------------------------------------
+
+MIN_SUBSTRATE_LEFT = 0.2  # shielding never removes more than this leaves
+EDGE_HALO_UM = 8.0  # an edge's field is followed this far sideways
+FRINGE_SPREAD = 20.0  # per um, per fF/um^2 of plate capacitance between the layers
+
+
+def _fringe_share(spread: float, near: float, far: float) -> float:
+    """The part of an edge's fringe field that lands between two distances
+    from the edge (um). The field thins out with distance as an arctangent."""
+    return (2.0 / math.pi) * (math.atan(spread * far) - math.atan(spread * near))
+
+
+def _uncovered(low: float, high: float, covers: list) -> float:
+    """Length of [low, high] left after removing the given intervals."""
+    if high <= low:
+        return 0.0
+    left = high - low
+    reach = low
+    for a, b in sorted(covers):
+        a, b = max(a, reach), min(b, high)
+        if b > a:
+            left -= b - a
+            reach = b
+    return max(0.0, left)
+
+
+class _Boxes:
+    """Boxes of one layer, with a coarse grid to find the ones near a place."""
+
+    def __init__(self, cell: float):
+        self.cell = max(1.0, cell)
+        self.items: list = []  # (box, net name)
+        self.grid: dict = defaultdict(list)
+
+    def add(self, box: tuple, net: str) -> None:
+        index = len(self.items)
+        self.items.append((box, net))
+        for gx in range(int(box[0] // self.cell), int(box[2] // self.cell) + 1):
+            for gy in range(int(box[1] // self.cell), int(box[3] // self.cell) + 1):
+                self.grid[(gx, gy)].append(index)
+
+    def near(self, x1: float, y1: float, x2: float, y2: float) -> list:
+        found = set()
+        for gx in range(int(x1 // self.cell), int(x2 // self.cell) + 1):
+            for gy in range(int(y1 // self.cell), int(y2 // self.cell) + 1):
+                found.update(self.grid.get((gx, gy), ()))
+        return sorted(found)
+
+
+def _extract_edge_coupling(
+    nets: list,
+    tech: TechFile,
+    dbu: float,
+    net_graphs: dict[str, NetGraph],
+    result: ExtractionResult,
+) -> dict:
+    """Capacitance that leaves a shape by its edges.
+
+    Two neighbors on one layer couple through their facing sidewalls, less
+    wherever a third shape stands between them. An edge's fringe field lands
+    partly on shapes of the layer above or below that lie beside it. Field
+    that lands on a neighbor no longer reaches the substrate, so the same
+    pass returns, per net, how much substrate fringe to take off.
+    """
+    halo = EDGE_HALO_UM * dbu
+    layers: dict[str, _Boxes] = {}
+    for layer_name, info in tech.layers.items():
+        if info.purpose in ("routing", "gate"):
+            layers[layer_name] = _Boxes(halo)
+    for net in nets:
+        for shape in net.shapes:
+            info = tech.layer_by_number(shape.layer_number) or tech.layer_by_name(shape.layer)
+            if info is None or info.name not in layers:
+                continue
+            box = _get_bbox(shape)
+            if box is not None and box[2] > box[0] and box[3] > box[1]:
+                layers[info.name].add(box, net.name)
+
+    found: dict = defaultdict(float)  # (net, net, layer, layer, x, y) -> fF
+    shielded: dict = defaultdict(float)  # net -> substrate fringe no longer reaching it
+
+    # --- sidewall between neighbors on one layer
+    for layer_name, boxes in layers.items():
+        info = tech.layers[layer_name]
+        spread = FRINGE_SPREAD * info.area_cap
+        for i, (a, netA) in enumerate(boxes.items):
+            for j in boxes.near(a[0] - halo, a[1] - halo, a[2] + halo, a[3] + halo):
+                if j <= i:
+                    continue
+                b, netB = boxes.items[j]
+                yLow, yHigh = max(a[1], b[1]), min(a[3], b[3])
+                xLow, xHigh = max(a[0], b[0]), min(a[2], b[2])
+                if yHigh > yLow and xHigh <= xLow:
+                    gapLow, gapHigh = (a[2], b[0]) if b[0] >= a[2] else (b[2], a[0])
+                    runLow, runHigh, across = yLow, yHigh, False
+                elif xHigh > xLow and yHigh <= yLow:
+                    gapLow, gapHigh = (a[3], b[1]) if b[1] >= a[3] else (b[3], a[1])
+                    runLow, runHigh, across = xLow, xHigh, True
+                else:
+                    continue
+                gap = gapHigh - gapLow
+                if gap <= 0 or gap > halo:
+                    continue
+                # a third shape standing in the gap takes that stretch for itself
+                covers = []
+                area = ((runLow, gapLow, runHigh, gapHigh) if across
+                        else (gapLow, runLow, gapHigh, runHigh))
+                for k in boxes.near(*area):
+                    if k in (i, j):
+                        continue
+                    c = boxes.items[k][0]
+                    if across:
+                        if c[1] < gapHigh and c[3] > gapLow:
+                            covers.append((c[0], c[2]))
+                    elif c[0] < gapHigh and c[2] > gapLow:
+                        covers.append((c[1], c[3]))
+                run = _uncovered(runLow, runHigh, covers) / dbu
+                if run <= 0:
+                    continue
+                gapUm = gap / dbu
+                # the neighbor intercepts fringe that would have reached the substrate
+                lost = info.fringe_cap * run * (1.0 - _fringe_share(spread, 0.0, gapUm))
+                shielded[netA] += lost
+                shielded[netB] += lost
+                if netA == netB:
+                    continue
+                if info.sidewall_cap > 0:
+                    value = info.sidewall_cap * run / max(gapUm + info.sidewall_offset, 0.02)
+                else:
+                    value = 8.854e-3 * 3.9 * info.thickness * run / gapUm
+                middle = (gapLow + gapHigh) / 2.0
+                along = (runLow + runHigh) / 2.0
+                cx, cy = (along, middle) if across else (middle, along)
+                found[(netA, netB, layer_name, layer_name, cx, cy)] += value
+
+    # --- an edge's fringe onto shapes of the neighboring layer lying beside it
+    for model in tech.coupling:
+        upper, lower = model.layer1, model.layer2
+        if upper not in layers or lower not in layers:
+            continue
+        spread = FRINGE_SPREAD * model.area_cap
+        for source, target, fringe, targetBelow in (
+                (upper, lower, model.fringe_cap_upper or model.fringe_cap, True),
+                (lower, upper, model.fringe_cap_lower or model.fringe_cap, False)):
+            if fringe <= 0:
+                continue
+            own = layers[source]
+            other = layers[target]
+            info = tech.layers[source]
+            toSubstrate = FRINGE_SPREAD * info.area_cap
+            for i, (a, netA) in enumerate(own.items):
+                # the four edges: (fixed coordinate, run low, run high, across, outward sign)
+                edges = ((a[2], a[1], a[3], False, 1), (a[0], a[1], a[3], False, -1),
+                         (a[3], a[0], a[2], True, 1), (a[1], a[0], a[2], True, -1))
+                for fixed, runLow, runHigh, across, sign in edges:
+                    # where another shape of this layer continues past the edge, there is no edge
+                    covers = []
+                    probe = ((runLow, fixed - 1, runHigh, fixed + 1) if across
+                             else (fixed - 1, runLow, fixed + 1, runHigh))
+                    for k in own.near(*probe):
+                        if k == i:
+                            continue
+                        c = own.items[k][0]
+                        lowSide, highSide = (c[1], c[3]) if across else (c[0], c[2])
+                        if lowSide <= fixed <= highSide and (
+                                (sign > 0 and highSide > fixed) or (sign < 0 and lowSide < fixed)):
+                            covers.append((c[0], c[2]) if across else (c[1], c[3]))
+                    reach = ((runLow, min(fixed, fixed + sign * halo), runHigh,
+                              max(fixed, fixed + sign * halo)) if across
+                             else (min(fixed, fixed + sign * halo), runLow,
+                                   max(fixed, fixed + sign * halo), runHigh))
+                    for k in other.near(*reach):
+                        b, netB = other.items[k]
+                        bRunLow, bRunHigh = (b[0], b[2]) if across else (b[1], b[3])
+                        bLow, bHigh = (b[1], b[3]) if across else (b[0], b[2])
+                        low, high = max(runLow, bRunLow), min(runHigh, bRunHigh)
+                        if high <= low:
+                            continue
+                        if sign > 0:
+                            near, far = bLow - fixed, bHigh - fixed
+                        else:
+                            near, far = fixed - bHigh, fixed - bLow
+                        near, far = max(0.0, near), min(far, halo)
+                        if far <= near:
+                            continue
+                        run = _uncovered(low, high, covers) / dbu
+                        if run <= 0:
+                            continue
+                        nearUm, farUm = near / dbu, far / dbu
+                        if targetBelow:
+                            shielded[netA] += (info.fringe_cap * run
+                                               * _fringe_share(toSubstrate, nearUm, farUm))
+                        if netA == netB:
+                            continue
+                        value = fringe * run * _fringe_share(spread, nearUm, farUm)
+                        along = (low + high) / 2.0
+                        cx, cy = (along, fixed) if across else (fixed, along)
+                        found[(netA, netB, source, target, cx, cy)] += value
+
+    for (netA, netB, layerA, layerB, cx, cy), value in found.items():
+        if value <= 1e-6:
+            continue
+        g1, g2 = net_graphs.get(netA), net_graphs.get(netB)
+        if not g1 or not g2:
+            continue
+        result.capacitors.append(ParasiticCapacitor(
+            node1=g1.find_nearest_node(cx, cy, layerA),
+            node2=g2.find_nearest_node(cx, cy, layerB),
+            value=value, cap_type="coupling", net1=netA, net2=netB))
+    return dict(shielded)
 
 
 # ---------------------------------------------------------------------------

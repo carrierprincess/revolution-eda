@@ -7,6 +7,7 @@
 
 from pathlib import Path
 
+import pytest
 import gdstk
 
 import revoedaEditor.common.lvsEngine as lvs
@@ -281,3 +282,96 @@ def test_extracted_netlist_writes_diffusion_sizes_on_transistors():
     import revoedaEditor.rcextraction.fromLayout as fl
 
     assert fl._area(0.1972, 1e-6) == "0.1972" and fl._area(0.1972, 1.0) == "0.1972p"
+
+
+# --- capacitance that leaves a shape by its edges -------------------------------
+
+def _edgeCase(wires, layerNumber=68, layerName="met1"):
+    """Extract capacitance only for wires given as (net, x1, y1, x2, y2) in nanometers."""
+    from pathlib import Path
+    from revoedaEditor.rcextraction.extractor import extract
+    from revoedaEditor.rcextraction.rcx_schema import RcxDatabase, RcxNet, RcxShape
+    from revoedaEditor.rcextraction.tech import load_tech_file
+
+    tech = load_tech_file(Path(__file__).resolve().parents[2] / "sky130_pdk/pex/sky130.json",
+                          corner="nom")
+    nets = {}
+    for name, x1, y1, x2, y2, *layer in wires:
+        number, label = layer if layer else (layerNumber, layerName)
+        nets.setdefault(name, RcxNet(name=name, net_id=name, is_port=True)).shapes.append(
+            RcxShape(layer=label, layer_number=number, shape_type="rect",
+                     coordinates=[x1, y1, x2, y2]))
+    database = RcxDatabase(cell_name="edges", nets=list(nets.values()), ports=sorted(nets))
+    result = extract(database, tech, coupling=True, resistance=False)
+    ground, between = {}, {}
+    for cap in result.capacitors:
+        if cap.node2 == "0":
+            ground[cap.node1] = ground.get(cap.node1, 0.0) + cap.value
+        else:
+            key = tuple(sorted((cap.net1, cap.net2)))
+            between[key] = between.get(key, 0.0) + cap.value
+    return tech, ground, between
+
+
+def test_helpers_for_edge_fields():
+    from revoedaEditor.rcextraction import extractor as ex
+
+    assert ex._uncovered(0, 10, []) == 10
+    assert ex._uncovered(0, 10, [(2, 4), (3, 6), (9, 20)]) == 5
+    assert ex._uncovered(0, 10, [(-5, 30)]) == 0
+    assert ex._fringe_share(1.0, 0.0, 1e9) == pytest.approx(1.0, abs=1e-6)
+    near = ex._fringe_share(1.0, 0.0, 0.5)
+    assert 0 < near < 1 and ex._fringe_share(1.0, 0.5, 1e9) == pytest.approx(1 - near, abs=1e-6)
+
+
+def test_sidewall_coupling_follows_the_kit_value_and_falls_with_the_gap():
+    # two 10 um wires side by side, 0.14 um then 0.28 um apart
+    tech, _ground, close = _edgeCase([("a", 0, 0, 140, 10000), ("b", 280, 0, 420, 10000)])
+    layer = tech.layers["met1"]
+    assert close[("a", "b")] == pytest.approx(
+        layer.sidewall_cap * 10.0 / (0.14 + layer.sidewall_offset), rel=1e-6)
+    _tech, _ground, wide = _edgeCase([("a", 0, 0, 140, 10000), ("b", 420, 0, 560, 10000)])
+    assert wide[("a", "b")] == pytest.approx(
+        layer.sidewall_cap * 10.0 / (0.28 + layer.sidewall_offset), rel=1e-6)
+    assert wide[("a", "b")] < close[("a", "b")]
+
+
+def test_a_wire_between_two_others_shields_them_from_each_other():
+    _tech, _ground, open_ = _edgeCase([("a", 0, 0, 140, 10000), ("c", 560, 0, 700, 10000)])
+    _tech, _ground, shut = _edgeCase([("a", 0, 0, 140, 10000), ("b", 280, 0, 420, 10000),
+                                      ("c", 560, 0, 700, 10000)])
+    assert open_[("a", "c")] > 0
+    assert ("a", "c") not in shut
+    # half-length shield: half of the outer pair's coupling comes back
+    _tech, _ground, half = _edgeCase([("a", 0, 0, 140, 10000), ("b", 280, 0, 420, 5000),
+                                      ("c", 560, 0, 700, 10000)])
+    assert half[("a", "c")] == pytest.approx(open_[("a", "c")] / 2, rel=1e-6)
+
+
+def test_a_neighbor_takes_fringe_away_from_the_substrate():
+    _tech, alone, _between = _edgeCase([("a", 0, 0, 140, 10000)])
+    _tech, beside, _between = _edgeCase([("a", 0, 0, 140, 10000), ("b", 280, 0, 420, 10000)])
+    assert beside["a"] < alone["a"]
+    assert beside["a"] > 0.2 * alone["a"]
+
+
+def test_poly_gates_couple_though_poly_is_not_a_routing_layer():
+    _tech, _ground, between = _edgeCase([("g1", 0, 0, 150, 3000, 66, "poly"),
+                                         ("g2", 440, 0, 590, 3000, 66, "poly")])
+    assert between[("g1", "g2")] > 0.05
+
+
+def test_an_edge_couples_to_a_shape_of_the_next_layer_lying_beside_it():
+    # a poly gate with a local-interconnect strap 0.1 um to its right, no overlap
+    _tech, _ground, between = _edgeCase([("g", 0, 0, 150, 2000, 66, "poly"),
+                                         ("d", 250, 0, 420, 2000, 67, "li1")])
+    assert between[("d", "g")] > 0.005
+    _tech, _ground, far = _edgeCase([("g", 0, 0, 150, 2000, 66, "poly"),
+                                     ("d", 1250, 0, 1420, 2000, 67, "li1")])
+    assert far[("d", "g")] < between[("d", "g")]
+
+
+def test_seams_between_a_nets_own_rectangles_are_not_edges():
+    _tech, whole, _between = _edgeCase([("a", 0, 0, 140, 10000)])
+    _tech, cut, _between = _edgeCase([("a", 0, 0, 140, 4000), ("a", 0, 4000, 140, 10000)])
+    assert cut["a"] == pytest.approx(whole["a"], rel=1e-6)

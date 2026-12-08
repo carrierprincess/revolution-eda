@@ -112,7 +112,11 @@ def test_coupling_is_reported_between_neighbors_and_is_optional():
     assert all(a != b for a, b in between)
     _r, groundOnly, none = capacitance(db, tech, coupling=False)
     assert none == {}
-    assert groundOnly == pytest.approx(ground)
+    # fringe that lands on a neighbor is coupling; without coupling it stays
+    # on the substrate figure, so nothing is lost by switching coupling off
+    assert set(groundOnly) == set(ground)
+    assert all(groundOnly[net] >= ground[net] for net in ground)
+    assert any(groundOnly[net] > ground[net] for net in ground)
 
 
 def test_capacitance_only_extraction_keeps_devices_on_the_named_nets():

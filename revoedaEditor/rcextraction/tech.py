@@ -39,6 +39,8 @@ class LayerInfo:
     area_cap: float = 0.0  # fF/um^2
     fringe_cap: float = 0.0  # fF/um perimeter
     sidewall_cap: float = 0.0  # fF/um same-layer sidewall coupling
+    # sidewall coupling falls as 1 / (gap + this offset); micrometers
+    sidewall_offset: float = 0.0
 
 
 @dataclass
@@ -183,6 +185,8 @@ def _load_with_corners(tech: TechFile, data: dict, corner_data: dict) -> None:
             area_cap=cap_data.get("area_cap", 0.0),
             fringe_cap=cap_data.get("fringe_cap", 0.0),
             sidewall_cap=cap_data.get("sidewall_cap", 0.0),
+            sidewall_offset=cap_data.get("sidewall_offset",
+                                         layer_data.get("sidewall_offset", 0.0)),
         )
         tech.layers[layer.name] = layer
         tech._layer_map[layer.layer_number] = layer.name

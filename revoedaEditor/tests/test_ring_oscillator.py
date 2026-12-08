@@ -59,7 +59,9 @@ def test_extraction_covers_every_net_of_the_ring(run):
     assert all(ground > 0 and coupled > 0 and resistors > 0
                for ground, coupled, resistors in rows.values())
     stages = [rows[name] for name in rows if name not in ("OUT", "VDD", "VSS")]
-    assert max(s[0] for s in stages) - min(s[0] for s in stages) < 0.01  # identical stage links
+    # identical stage links, but for what stands beside each one
+    low, high = min(s[0] for s in stages), max(s[0] for s in stages)
+    assert (high - low) / high < 0.05
     assert rows["OUT"][0] > stages[0][0]  # the feedback net also carries the return wire
     lines = [ln for ln in run["file"].splitlines() if ln and not ln.startswith("*")]
     assert lines[0] == ".subckt ring5 OUT VDD VSS"

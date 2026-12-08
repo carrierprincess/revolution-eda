@@ -458,7 +458,8 @@
    "thickness": 0.18,
    "height": 0.3262,
    "min_width": 0.15,
-   "min_spacing": 0.21
+   "min_spacing": 0.21,
+   "sidewall_offset": -0.063
   },
   {
    "name": "li1",
@@ -467,7 +468,8 @@
    "thickness": 0.1,
    "height": 0.9361,
    "min_width": 0.17,
-   "min_spacing": 0.17
+   "min_spacing": 0.17,
+   "sidewall_offset": 0.038
   },
   {
    "name": "met1",
@@ -476,7 +478,8 @@
    "thickness": 0.36,
    "height": 1.3761,
    "min_width": 0.14,
-   "min_spacing": 0.14
+   "min_spacing": 0.14,
+   "sidewall_offset": 0.268
   },
   {
    "name": "met2",
@@ -485,7 +488,8 @@
    "thickness": 0.36,
    "height": 2.0061,
    "min_width": 0.14,
-   "min_spacing": 0.14
+   "min_spacing": 0.14,
+   "sidewall_offset": 0.308
   },
   {
    "name": "met3",
@@ -494,7 +498,8 @@
    "thickness": 0.845,
    "height": 2.7861,
    "min_width": 0.3,
-   "min_spacing": 0.3
+   "min_spacing": 0.3,
+   "sidewall_offset": 0.488
   },
   {
    "name": "met4",
@@ -503,7 +508,8 @@
    "thickness": 0.845,
    "height": 4.0211,
    "min_width": 0.3,
-   "min_spacing": 0.3
+   "min_spacing": 0.3,
+   "sidewall_offset": 0.579
   },
   {
    "name": "met5",
@@ -512,7 +518,8 @@
    "thickness": 1.26,
    "height": 5.3711,
    "min_width": 1.6,
-   "min_spacing": 1.6
+   "min_spacing": 1.6,
+   "sidewall_offset": -0.106
   }
  ],
  "vias": [

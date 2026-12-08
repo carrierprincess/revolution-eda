@@ -384,15 +384,29 @@ def buildNetwork(table: dict, shapes: dict, layout: lvs.Netlist, cellName: str, 
                           for i in range(len(terminals.get(piece, [])))}) or [nodeName(main[net])]
         for name in onPiece:
             ground[name] = ground.get(name, 0.0) + value / len(onPiece)
+    # The capacitance-only extraction decides how much of each net reaches the
+    # substrate (seams are not edges, fringe taken by a neighbor is gone); the
+    # network only spreads that total over the net's nodes.
+    between = []
+    database = buildDatabase(table, shapes, layout, cellName, ports, techPath, False, rename)
+    flat = extract(database, tech, coupling=coupling, resistance=False)
+    target: dict = {}
+    for capacitor in flat.capacitors:
+        if capacitor.node2 == "0":
+            target[capacitor.node1] = target.get(capacitor.node1, 0.0) + capacitor.value
+        elif coupling:
+            capacitor.net1, capacitor.net2 = capacitor.node1, capacitor.node2
+            between.append(capacitor)
+    perNet: dict = {}
+    for name, value in ground.items():
+        perNet[owner.get(name, name)] = perNet.get(owner.get(name, name), 0.0) + value
+    for name in ground:
+        net = owner.get(name, name)
+        if perNet.get(net, 0.0) > 0 and net in target:
+            ground[name] *= target[net] / perNet[net]
     for name in sorted(ground):
         result.capacitors.append(ParasiticCapacitor(node1=name, node2="0", value=ground[name],
                                                     cap_type="substrate",
                                                     net1=owner.get(name, name)))
-    if coupling:
-        database = buildDatabase(table, shapes, layout, cellName, ports, techPath, False, rename)
-        flat = extract(database, tech, coupling=True, resistance=False)
-        for capacitor in flat.capacitors:
-            if capacitor.node2 != "0":
-                capacitor.net1, capacitor.net2 = capacitor.node1, capacitor.node2
-                result.capacitors.append(capacitor)
+    result.capacitors.extend(between)
     return result, notes
