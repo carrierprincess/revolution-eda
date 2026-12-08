@@ -185,7 +185,7 @@ def _early_load_env():
         return
     if any(arg in ("-h", "--help", "--version") for arg in sys.argv[1:]):
         parser = argparse.ArgumentParser(description="RevoEDA")
-        parser.add_argument("--version", action="version", version="RevoEDA 2.0.0")
+        parser.add_argument("--version", action="version", version="RevoEDA 2.0.0-alpha.1")
         parser.add_argument("--project", type=str, default=None, help="Path to project directory to open on launch")
         parser.add_argument("--switching", action="store_true", help="Internal flag: show splash screen during project switch")
         parser.parse_args()
@@ -324,7 +324,7 @@ def _create_splash(project_name: str = "", base_path: Path | None = None) -> QSp
     title_font = QFont(font_name, 14, QFont.Bold)
     painter.setFont(title_font)
     painter.setPen(QColor("#f8fafc"))
-    painter.drawText(QRect(0, y_offset, width, 28), Qt.AlignHCenter | Qt.AlignTop, "RevoEDA v2.0.0")
+    painter.drawText(QRect(0, y_offset, width, 28), Qt.AlignHCenter | Qt.AlignTop, "RevoEDA v2.0.0-alpha.1")
     y_offset += 28
 
     sub_font = QFont(font_name, 10)
@@ -854,7 +854,7 @@ def main():
     parser.add_argument(
         "--version",
         action="version",
-        version="RevoEDA 2.0.0",
+        version="RevoEDA 2.0.0-alpha.1",
     )
     parser.add_argument(
         "--smoke-test",
@@ -914,7 +914,7 @@ def main():
     if args.smoke_test:
         loaded = list(app.pluginsObj.plugins.keys()) if getattr(app, "pluginsObj", None) else []
         open_views = [f"{v.libraryName}/{v.cellName}/{v.viewName}" for v in app.appMainW.openViews]
-        print(f"SMOKE_OK version=2.0.0 plugins={loaded} openViews={open_views} base={app.basePath}")
+        print(f"SMOKE_OK version=2.0.0-alpha.1 plugins={loaded} openViews={open_views} base={app.basePath}")
         if app._splash is not None:
             app._splash.close()
         app.appMainW._restartingForProjectSwitch = True

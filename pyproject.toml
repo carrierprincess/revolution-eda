@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "revoeda"
-version = "2.0.0"
+version = "2.0.0a1"
 description = "RevoEDA — Independent Community Fork of Revolution EDA for Custom IC Design"
 authors = [
     "carrierprincess <262944110+carrierprincess@users.noreply.github.com>",

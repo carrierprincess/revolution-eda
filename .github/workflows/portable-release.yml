@@ -83,7 +83,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/smoke_proj"
-          EXE=$(ls dist/revoeda-2.0.0-* | grep -v -E '\.(tar\.gz|zip)$' | head -n 1)
+          EXE=$(ls dist/revoeda-*-* | grep -v -E '\.(tar\.gz|zip)$' | head -n 1)
           echo "Testing standalone binary: $EXE"
           "$EXE" --version
           "$EXE" --project "$RUNNER_TEMP/smoke_proj" --smoke-test

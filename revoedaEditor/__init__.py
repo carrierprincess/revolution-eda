@@ -7,7 +7,7 @@
 __author__ = "carrierprincess"
 __copyright__ = "Copyright (c) 2026 carrierprincess; 2024-2026 Revolution Semiconductor"
 __license__ = "Mozilla Public License 2.0"
-__version__ = "2.0.0"
+__version__ = "2.0.0-alpha.1"
 __status__ = "Development"
 
 import importlib

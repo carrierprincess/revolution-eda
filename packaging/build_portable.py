@@ -27,7 +27,7 @@ import zipfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.0.0-alpha.1"
 
 
 def _data_arg(src_rel: str, dst_rel: str) -> str:

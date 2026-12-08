@@ -5,4 +5,4 @@
 # Copyright (c) 2026 carrierprincess
 
 # version
-__version__ = "2.0.0"
+__version__ = "2.0.0-alpha.1"
