@@ -94,7 +94,7 @@ out, check it, extract it and simulate it in one window. It is written in Python
 | Parasitic extraction | Built in: wiring resistance and capacitance, as a post-layout netlist. |
 | Simulation | ngspice from a testbench, before or after layout, per corner. Waveform viewer included. |
 | GDS import and export | Working. Layers the kit lacks are skipped on import and listed. |
-| Xschem import | **File > Import** reads xschem schematics and symbols into native views, hierarchy included. Simulation command blocks come in as netlist text. What cannot be carried over is counted in the import's report. |
+| Xschem import and export | **File > Import** reads xschem schematics and symbols into native views, hierarchy included. Simulation command blocks come in as netlist text. What cannot be carried over is counted in the import's report. The schematic editor's **File > Export Xschem Schematic** writes a schematic, its symbols and the schematics under it as `.sch` and `.sym` files. |
 | Magic layout import and export | **File > Import** reads `.mag` layouts and the cells they place; the layout editor's **Export** menu writes them. Mask layers (implants, wells, contact cuts) are worked out both ways by the rules in the kit's own technology file. |
 | LEF and DEF | **File > Import** reads LEF cell abstracts (pins, blockages, outline) and DEF designs (placed cells, pins, wires and vias) as layouts. The layout editor's **Export** menu writes a layout as DEF: nets are found from the shapes, named from their text, and pick up the pins of placed cells they reach. |
 | CIF | **File > Import** reads CIF layouts and the layout editor's **Export** menu writes them, with layer names tied to mask layers by the kit's technology file. |

@@ -31,6 +31,7 @@ import revoedaEditor.backend.libraryModelView as lmview
 import revoedaEditor.common.labels as lbl
 import revoedaEditor.common.params as prm
 import revoedaEditor.common.shapes as shp
+import revoedaEditor.fileio.exportXschem as expx
 import revoedaEditor.fileio.loadJSON as lj
 import revoedaEditor.fileio.symbolEncoder as symenc
 import revoedaEditor.gui.editorViews as edv
@@ -105,6 +106,9 @@ class schematicEditor(edw.editorWindow):
         self.noConnectAction = QAction("No Connect", self)
         self.noConnectAction.setToolTip(
             "Click a pin to mark it as left open on purpose; click again to clear")
+        self.exportXschemAction = QAction("Export Xschem Schematic...", self)
+        self.exportXschemAction.setToolTip(
+            "Write this schematic, its symbols and the schematics under it as xschem files")
         self.hilightNetAction = QAction("Highlight Net", self)
         self.hilightNetAction.setToolTip("Highlight Selected Net Connections")
         self.hilightNetAction.setCheckable(True)
@@ -227,6 +231,7 @@ class schematicEditor(edw.editorWindow):
         self.selectMenu.addAction(self.selectTextAction)
         self.selectMenu.addSeparator()
         self.selectMenu.addAction(self.removeSelectFilterAction)
+        self.menuFile.insertAction(self.exitAction, self.exportXschemAction)
         self.simulationMenu = QMenu("&Simulation")
         # help menu
         self.simulationMenu.addAction(self.netlistAction)
@@ -247,6 +252,7 @@ class schematicEditor(edw.editorWindow):
 
         self.objPropAction.triggered.connect(self.objPropClick)
         self.netlistAction.triggered.connect(self.createNetlistClick)
+        self.exportXschemAction.triggered.connect(lambda: self.exportXschem())
         self.ignoreAction.triggered.connect(self.ignoreClick)
         self.goDownAction.triggered.connect(self.goDownClick)
         self.descendInPlaceAction.triggered.connect(self.descendInPlaceClick)
@@ -489,6 +495,20 @@ class schematicEditor(edw.editorWindow):
 
     def renumberInstanceClick(self, s):
         self.centralW.scene.renumberInstances()
+
+    def exportXschem(self, folder=None):
+        """Write the saved schematic, the symbols it places and the
+        schematics under them as xschem files in a folder. Returns the
+        writer's report, or None when no folder was chosen."""
+        if folder is None:
+            folder = QFileDialog.getExistingDirectory(
+                self, "Folder for the Xschem Files", str(self.file.parent))
+            if not folder:
+                return None
+        report = expx.exportSchematic(self.libraryDict, self.libName, self.cellName, folder)
+        for line in report.lines():
+            self.logger.info(f"Xschem export: {line}")
+        return report
 
     def checkSaveCell(self):
         self.centralW.scene.nameSceneNets()
