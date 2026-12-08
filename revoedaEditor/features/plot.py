@@ -2030,11 +2030,17 @@ class WaveformPlotWindow(QMainWindow):
             menu=exportMenu))
         tb.addSeparator()
 
-        self.modeCombo = QComboBox()
+        # two choices: one button, down for a plot to each signal
+        self.modeCombo = QComboBox(self)
         self.modeCombo.addItems(["Combined Plot", "Stacked Subplots"])
-        self.modeCombo.setToolTip("All signals on one plot, or each on its own")
+        self.modeCombo.hide()
         self.modeCombo.currentIndexChanged.connect(lambda _: self._replotActiveTab())
-        tb.addWidget(self.modeCombo)
+        self.stackButton = iconButtons.iconButton(
+            "rows-3", "Give each signal a plot of its own, stacked, instead of one plot for all",
+            lambda on: self.modeCombo.setCurrentIndex(1 if on else 0), checkable=True)
+        self.modeCombo.currentIndexChanged.connect(
+            lambda index: self.stackButton.setChecked(index == 1))
+        tb.addWidget(self.stackButton)
 
         # the switches themselves; the toolbar shows them as icons and a menu
         self.logXCheck = QCheckBox("Log X", self)

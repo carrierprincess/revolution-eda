@@ -645,3 +645,13 @@ def test_monte_carlo_shows_how_far_each_figure_moves(qtbot):
     assert plot.figureUnit("610.9 mV") == "V" and plot.figureUnit("-17 V/V at 612 mV") == "V/V"
     window.beginResults()
     assert window.monteCarloRows() == []
+
+
+def test_stacking_the_plots_is_one_button_not_a_list_of_two(qtbot):
+    window = plot.WaveformPlotWindow(transient())
+    qtbot.addWidget(window)
+    assert window.modeCombo.isHidden() and not window.stackButton.isChecked()
+    window.stackButton.setChecked(True)
+    assert window.modeCombo.currentIndex() == 1 and window.fixedTabs["Waves"].stackedMode
+    window.stackButton.setChecked(False)
+    assert not window.fixedTabs["Waves"].stackedMode
