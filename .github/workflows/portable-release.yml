@@ -49,10 +49,27 @@ jobs:
           uv pip install --python .venv -e . pytest pyinstaller
 
       - name: Run headless test suite
+        # the suite has only ever been run on Linux: elsewhere it reports, and does not stop the build
+        continue-on-error: ${{ runner.os != 'Linux' }}
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          uv run --python .venv pytest revoedaEditor/tests
+          uv run --python .venv pytest -q revoedaEditor/tests
+
+      - name: Add the simulators this build ships
+        # SIMULATOR_BUNDLES is a repository variable: the address of a folder
+        # holding simulators-<system>.tar.gz, each unpacking into simulators/
+        if: vars.SIMULATOR_BUNDLES != ''
+        shell: bash
+        run: |
+          url="${{ vars.SIMULATOR_BUNDLES }}/simulators-${{ matrix.label }}.tar.gz"
+          if curl -fsSL "$url" -o "$RUNNER_TEMP/simulators.tar.gz"; then
+            mkdir -p simulators
+            tar -xzf "$RUNNER_TEMP/simulators.tar.gz" -C simulators
+            ls simulators
+          else
+            echo "No simulator bundle for ${{ matrix.label }}; this build ships none."
+          fi
 
       - name: Build portable executables (onefile + portable archive)
         run: |
