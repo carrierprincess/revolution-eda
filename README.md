@@ -85,18 +85,18 @@ out, check it, extract it and simulate it in one window. It is written in Python
 | Area | State |
 | --- | --- |
 | Schematic and symbol editors | Working. |
-| Layout editor | Working, with parametric cells. Devices are created from the schematic and kept in step with it, with flylines and cross-probing. |
-| Placement | **Create > Place From Schematic** creates what the schematic holds and places it. Standard cells are abutted in rows folded toward a square, alternate rows upside down to share a supply rail, with well taps where the kit names a tap cell. Transistors go in an n-channel row and a p-channel row, each with a strip of taps. Transistors of one size that share a source or drain net are abutted on that contact, mirrored where needed, and an n-channel gate under a p-channel gate of the same net is joined to it by a strap of poly with one contact; other gates get a contact each. A differential pair or a current mirror found in the schematic is placed mirrored about its shared source, and the two rows' pairs stand on one axis. Straps join each supply's rails across folded cell rows. The layout's pins are made too. |
-| Wiring | **Create > Route Wire** routes one wire between two clicked points, around other nets' metal and across layers with vias. Resting the pointer on the net to reach shows the route before it is drawn, and a click on empty space on the way adds a point the wire must pass. **Create > Route All From Schematic** does that for every net the schematic connects and the layout has not, the supplies last. A net that is blocked is tried again with a nearby net moved out of its way. A wire drawn by hand starts on the metal under the cursor at its legal width. |
-| Checks while drawing | Spacing and width against the kit's rules, and shorts: joining two different nets is flagged, with unnamed nets known from the schematic. Off, notify or enforce. |
+| Layout editor | Working, with parametric cells, flylines and cross-probing to the schematic. |
+| Placement | **Create > Place From Schematic**: standard cells in folded, tapped rows with supply straps; transistors in n- and p-channel rows with shared diffusion, poly gate straps, and matched pairs mirrored on one axis. |
+| Wiring | **Create > Route Wire** routes between two clicks, with a preview and optional bend points. **Create > Route All From Schematic** routes every open net and retries blocked ones. |
+| Checks while drawing | Spacing, width and shorts against the kit's rules. Off, notify or enforce. |
 | Design rule check | Built in; rules come from a table in the kit. |
-| Layout versus schematic | Built in, for transistors, resistors and capacitors. Mismatches are listed and highlighted. |
-| Parasitic extraction | Built in: wiring capacitance and resistance, written as a post-layout netlist. |
-| Simulation | ngspice from a testbench, before or after layout, per process corner. Waveform viewer included. |
-| GDS import and export | Working. Shapes on layers the kit lacks are skipped on import and listed. |
-| Standard cells | SKY130: **File > Add Standard Cells** fetches foundry cells by name, each with its layout, netlist and a symbol, ready to place, simulate and compare. |
-| Tiny Tapeout | SKY130 analog tiles: start from the tile template or import a published project from GitHub, then write the project folder. A [ring oscillator tile](https://github.com/carrierprincess/tt-revoeda-ring5) made this way, with a divide-by-1024 built from foundry flip-flops, passes Tiny Tapeout's precheck. |
-| Portable builds | Scripts exist for Linux and Windows. The current build is untested on Windows. |
+| Layout versus schematic | Built in, for transistors, resistors and capacitors. Mismatches are highlighted. |
+| Parasitic extraction | Built in: wiring resistance and capacitance, as a post-layout netlist. |
+| Simulation | ngspice from a testbench, before or after layout, per corner. Waveform viewer included. |
+| GDS import and export | Working. Layers the kit lacks are skipped on import and listed. |
+| Standard cells | SKY130: **File > Add Standard Cells** fetches foundry cells by name with layout, netlist and symbol. |
+| Tiny Tapeout | SKY130 analog tiles from a template or an imported project. A ring oscillator tile with a divide-by-1024 passes Tiny Tapeout's precheck. |
+| Portable builds | Scripts for Linux and Windows. Untested on Windows. |
 
 The checks need no external layout tool.
 
