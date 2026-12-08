@@ -97,6 +97,7 @@ PURPOSES = {
     "revoedaEditor/fileio/importXschem.py": "Xschem schematic and symbol import into native schematic and symbol cellviews.",
     "revoedaEditor/fileio/exportXschem.py": "Native schematics and symbols written as xschem ``.sch`` and ``.sym`` files, hierarchy included.",
     "revoedaEditor/checks/commandLine.py": "``revoeda drc``, ``revoeda lvs`` and ``revoeda fill``: the kit's design rules, layout-against-netlist comparison and density fill run on a layout file with no window, with a JSON report and an exit status for scripts.",
+    "revoedaEditor/gui/layoutFill.py": "Check > Generate Fill: fills the cell in a layout editor, writes the squares to a ``<cell>_fill`` cell and places it once, replacing fill made earlier.",
     "revoedaEditor/common/fillEngine.py": "Density fill: which layers take fill and how large the squares are, read from a kit's rule table; a per-window plan of how much to add; and the squares, kept clear of what is drawn.",
     "revoedaEditor/fileio/importMag.py": "Magic layout (``.mag``) reader: cells, placements and labels, turned into a mask-layer library through ``magicTech``.",
     "revoedaEditor/fileio/magicTech.py": "Magic technology file reader and the rule steps that turn the editor's drawn layers into mask layers and mask layers back into drawn ones.",

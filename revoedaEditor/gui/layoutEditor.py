@@ -39,6 +39,7 @@ import revoedaEditor.gui.editorWindow as edw
 import revoedaEditor.gui.fileDialogues as fd
 import revoedaEditor.gui.layoutDialogues as ldlg
 import revoedaEditor.gui.layoutDrc as ldrc
+import revoedaEditor.gui.layoutFill as lfill
 import revoedaEditor.gui.layoutLvs as llvs
 import revoedaEditor.gui.layoutPex as lpex
 import revoedaEditor.gui.layoutTinyTapeout as ltt
@@ -107,6 +108,9 @@ class layoutEditor(edw.editorWindow):
         self.designRuleCheckAction.setToolTip(
             "Check this cell against the PDK's design rules")
         self.clearRuleMarkersAction = QAction("Clear Rule Markers", self)
+        self.generateFillAction = QAction("Generate Fill", self)
+        self.generateFillAction.setToolTip(
+            "Add fill squares so every layer meets the PDK's density rules")
         self.layoutVersusSchematicAction = QAction("Layout vs Schematic", self)
         self.layoutVersusSchematicAction.setToolTip(
             "Compare this layout with the schematic of the same cell")
@@ -274,6 +278,8 @@ class layoutEditor(edw.editorWindow):
         if ldrc.ruleTablePath() is not None:
             self.menuCheck.addAction(self.designRuleCheckAction)
             self.menuCheck.addAction(self.clearRuleMarkersAction)
+        if lfill.kitHasFill():
+            self.menuCheck.addAction(self.generateFillAction)
         if llvs.extractTablePath() is not None:
             self.menuCheck.addAction(self.layoutVersusSchematicAction)
         if lpex.techPath() is not None:
@@ -353,6 +359,8 @@ class layoutEditor(edw.editorWindow):
             lambda: ldrc.runDesignRuleCheck(self))
         self.clearRuleMarkersAction.triggered.connect(
             lambda: ldrc.clearDesignRuleMarkers(self))
+        self.generateFillAction.triggered.connect(
+            lambda: lfill.generateFill(self))
         self.layoutVersusSchematicAction.triggered.connect(
             lambda: llvs.runLayoutVersusSchematic(self))
         self.extractParasiticsAction.triggered.connect(

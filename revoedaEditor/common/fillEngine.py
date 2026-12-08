@@ -299,6 +299,8 @@ def fill(table: dict, shapes: dict, extent: tuple | None = None, only: set | Non
                 added[i, j] = len(centers) * side * side
         after = (covered + added) / cellArea
         result.after = (float(after.min()), float(after.max()))
+        if x1 - x0 < layer.window or y1 - y0 < layer.window:
+            continue  # smaller than one window: filled toward the target, but the rule does not apply
         # the rule is on windows, so that is what is counted
         seen = _windows(after, span)
         result.short = int(np.sum(seen < layer.low - 1e-9)) if layer.low is not None else 0
