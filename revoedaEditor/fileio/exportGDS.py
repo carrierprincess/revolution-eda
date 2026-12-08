@@ -3,6 +3,7 @@
 # RevoEDA — Independent fork of Revolution EDA
 # Copyright (c) 2024-2026 Revolution Semiconductor
 
+import pathlib
 import inspect
 import logging
 import math
@@ -21,6 +22,39 @@ _process = lazyPDKModule('process')
 # Module-level cache: maps a pcell class -> list of __init__ param names to extract.
 # Avoids repeated inspect.signature() calls for identical pcell types.
 _pcell_param_cache: dict = {}
+
+
+def _real8(value: float) -> bytes:
+    """A number as GDS writes it: sign, a power of sixteen, seven bytes of fraction."""
+    if value == 0:
+        return bytes(8)
+    sign = 0x80 if value < 0 else 0
+    value = abs(value)
+    exponent = 64
+    while value >= 1:
+        value /= 16
+        exponent += 1
+    while value < 1 / 16:
+        value *= 16
+        exponent -= 1
+    return bytes([sign | exponent]) + int(round(value * (1 << 56))).to_bytes(7, "big")
+
+
+def _writeUserUnit(path, inUserUnits: float, inMeters: float) -> None:
+    """Set a written file's units record: the size of a database unit in
+    user units and in meters. The coordinates, stored in database units,
+    are not touched, so the user unit can be chosen freely."""
+    data = bytearray(pathlib.Path(path).read_bytes())
+    at = 0
+    while at + 4 <= len(data):
+        length = int.from_bytes(data[at:at + 2], "big")
+        if length < 4:
+            return
+        if data[at + 2] == 0x03 and data[at + 3] == 0x05 and length == 20:
+            data[at + 4:at + 20] = _real8(inUserUnits) + _real8(inMeters)
+            pathlib.Path(path).write_bytes(bytes(data))
+            return
+        at += length
 
 
 class gdsExporter:
@@ -100,15 +134,23 @@ class gdsExporter:
     def _buildLibrary(self) -> gdstk.Library:
         """Build and populate the gdstk.Library from self._items. Shared by all exporters."""
         self._outputFileObj.parent.mkdir(parents=True, exist_ok=True)
-        lib = gdstk.Library(unit=self._unit, precision=self._precision)
+        # shapes are built in database units, so the library is too: one
+        # unit is one database unit and every coordinate is written whole
+        base = 1e-6 / float(self._dbu)
+        lib = gdstk.Library(unit=base, precision=base)
         self._topCell = lib.new_cell(self._mapCellName(self._cellname))
         for item in self._items:
             self.createCells(lib, item, self._topCell)
         return lib
 
+    def _writeGds(self, lib) -> None:
+        lib.write_gds(str(self._outputFileObj))
+        base = 1e-6 / float(self._dbu)
+        if self._unit and abs(self._unit - base) > base * 1e-9:
+            _writeUserUnit(self._outputFileObj, base / self._unit, base)
+
     def gdsExport(self):
-        lib = self._buildLibrary()
-        lib.write_gds(self._outputFileObj)
+        self._writeGds(self._buildLibrary())
 
     @staticmethod
     def _gdstk_transform(angle: float, flip_tuple: tuple[int, int]) -> tuple[float, bool]:
@@ -120,7 +162,7 @@ class gdsExporter:
     def gdsExportThreaded(self, threadPool):
         lib = self._buildLibrary()
         from revoedaEditor.backend.startThread import startThread
-        writer = startThread(lib.write_gds, str(self._outputFileObj))
+        writer = startThread(self._writeGds, lib)
         threadPool.start(writer)
 
     def oasExportThreaded(self, threadPool):

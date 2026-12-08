@@ -111,6 +111,8 @@ def test_folded_rows_get_each_supplys_rails_strapped_into_one_piece(run):
     assert all(rails >= 2 for _net, rails in straps["straps"])
     assert straps["pieces"] == {"VGND": 1, "VPWR": 1}, straps
     assert straps["hits"] == [], straps
+    # one via at each rail, none drawn twice
+    assert straps["vias"] == straps["viaSpots"] == sum(rails for _net, rails in straps["straps"])
 
 
 def test_supplies_are_routed_on_wide_wire_where_it_fits_and_the_summary_says_which(run):

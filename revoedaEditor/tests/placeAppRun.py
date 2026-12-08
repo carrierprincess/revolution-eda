@@ -387,7 +387,11 @@ hits, _checked, _seconds = ldrc.checkScene(railScene)
 pieces = {}
 for netName, pins in railScene.schematicNetPins().items():
     pieces[netName] = len({id(railScene.groupOfPin(pin)) for pin in pins})
+strapVias = [(round(item.sceneBoundingRect().left()), round(item.sceneBoundingRect().top()))
+             for item in railScene.items()
+             if item.parentItem() is None and isinstance(item, lshp.layoutViaArray)]
 result["straps"] = {"rows": strapped.rows, "straps": strapped.straps, "pieces": pieces,
+                    "vias": len(strapVias), "viaSpots": len(set(strapVias)),
                     "hits": sorted({v.rule for v in hits}), "message": strapped.message,
                     "where": [[v.rule, list(v.box)] for v in hits][:6]}
 print("RESULT " + json.dumps(result), flush=True)

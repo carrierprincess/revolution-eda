@@ -423,3 +423,25 @@ def test_encoder_writes_deferred_instance_bbox_without_realising(tmp_path):
 
     assert saved["bbox"] == pytest.approx((0, 0, 10, 20))
     assert instance._deferredLoader is not None
+
+
+def test_a_file_is_the_same_size_whatever_user_unit_is_asked_for(tmp_path):
+    # shapes are held in database units: a kit that names micrometers as its
+    # user unit must not get a layout a thousand times too large
+    import gdstk
+    from revoedaEditor.fileio import exportGDS
+
+    sizes = {}
+    for unit in (1e-9, 1e-6):
+        path = tmp_path / f"unit_{unit:g}.gds"
+        lib = gdstk.Library(unit=1e-9, precision=1e-9)
+        lib.new_cell("TOP").add(gdstk.rectangle((0, 0), (730, 170)))
+        lib.write_gds(str(path))
+        if unit != 1e-9:
+            exportGDS._writeUserUnit(path, 1e-9 / unit, 1e-9)
+        back = gdstk.read_gds(str(path))
+        (x1, y1), (x2, y2) = back.cells[0].bounding_box()
+        assert abs(back.unit - unit) < unit * 1e-9 and abs(back.precision - 1e-9) < 1e-18
+        sizes[unit] = ((x2 - x1) * back.unit, (y2 - y1) * back.unit)
+    for width, height in sizes.values():
+        assert abs(width - 730e-9) < 1e-12 and abs(height - 170e-9) < 1e-12

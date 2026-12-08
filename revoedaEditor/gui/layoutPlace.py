@@ -435,6 +435,14 @@ def _supplyStraps(scene, endpoints: dict, supplies: list, cells: dict, left: flo
                         rails.add(_inward(shape.footprint.y1, shape.footprint.y2))
     for net in supplies:
         railLayer, rails = perNet.get(net, ("", set()))
+        # a rail traced as several overlapping pieces is one rail
+        merged = []
+        for y1, y2 in sorted(rails):
+            if merged and y1 <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], y2))
+            else:
+                merged.append((y1, y2))
+        rails = set(merged)
         if len(rails) < 2:
             continue
         index = order[railLayer]
