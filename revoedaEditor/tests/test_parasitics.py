@@ -81,8 +81,13 @@ def test_devices_carry_the_sizes_measured_in_the_layout():
     sizes = {d.model: d.params for d in db.devices}
     d = cases.KITS["ihp"]["dims"]
     _shapes, _pins, wn, wp = cases.inverter("ihp")
-    assert sizes["sg13_lv_nmos"] == {"w": f"{wn / 1000:g}u", "l": f"{d['L'] / 1000:g}u"}
-    assert sizes["sg13_lv_pmos"] == {"w": f"{wp / 1000:g}u", "l": f"{d['L'] / 1000:g}u"}
+    for model, width in (("sg13_lv_nmos", wn), ("sg13_lv_pmos", wp)):
+        found = sizes[model]
+        assert (found["w"], found["l"]) == (f"{width / 1000:g}u", f"{d['L'] / 1000:g}u")
+        # source and drain diffusion, for the model's junction capacitance
+        assert set(found) == {"w", "l", "ad", "pd", "as", "ps"}
+        assert found["ad"] == found["as"] and found["ad"].endswith("p")
+        assert float(found["pd"][:-1]) > 2 * width / 1000
     assert [t.name for t in db.devices[0].terminals] == ["D", "G", "S", "B"]
 
 
@@ -314,8 +319,8 @@ def test_wiring_resistance_can_be_switched_off_in_the_panel(run):
     assert "no wiring resistance" in off["summary"]
     lines = [ln for ln in off["file"].splitlines() if ln and not ln.startswith("*")]
     assert not any(ln.startswith("R") for ln in lines)
-    assert "XM1 Y A VSS VSS sg13_lv_nmos w=2u l=0.13u" in lines
-    assert "XM2 Y A VDD VDD sg13_lv_pmos w=4u l=0.13u" in lines
+    assert "XM1 Y A VSS VSS sg13_lv_nmos w=2u l=0.13u ad=0.68p pd=4.68u as=0.68p ps=4.68u" in lines
+    assert "XM2 Y A VDD VDD sg13_lv_pmos w=4u l=0.13u ad=1.36p pd=8.68u as=1.36p ps=8.68u" in lines
 
 
 def test_app_simulates_the_extracted_cell_only_when_post_layout_is_on(run):

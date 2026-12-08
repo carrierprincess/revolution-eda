@@ -256,3 +256,28 @@ def test_sub_circuits_are_expanded():
     assert not lvs.compare(a, lvs.parseNetlist(broken, ALL_MODELS)).matched
     bad = lvs.parseNetlist(hierarchical.replace("XI1 mid out VDD VSS inv", "XI1 mid out VDD inv"), ALL_MODELS)
     assert any("3 connections" in p for p in bad.problems)
+
+
+def test_each_transistor_carries_its_source_and_drain_diffusion():
+    # junction capacitance is the model's to compute, from area and perimeter
+    _result, layout = check(*inverter())
+    (nmos,) = [d for d in layout.devices if d.model == "sg13_lv_nmos"]
+    sides = sorted((round(area, 4), round(edge, 4)) for area, edge in nmos.diffusion)
+    assert sides == [(0.3, 2.6), (0.6, 3.2)]  # 0.3 and 0.6 um of diffusion beside a 1 um gate
+
+
+def test_diffusion_between_two_gates_is_split_between_them():
+    shapes, labels = inverter(fingers=2)
+    layout = lvs.extract(TABLE, shapes, labels)
+    nmos = [d for d in layout.devices if d.model == "sg13_lv_nmos"]
+    assert len(nmos) == 2
+    shared = [side for d in nmos for side in d.diffusion if round(side[0], 4) == 0.15]
+    assert len(shared) == 2 and all(round(edge, 4) == 1.3 for _area, edge in shared)
+    total = sum(area for d in nmos for area, _edge in d.diffusion)
+    assert round(total, 4) == round(0.3 + 0.3 + 0.6, 4)  # all of the diffusion, once
+
+
+def test_extracted_netlist_writes_diffusion_sizes_on_transistors():
+    import revoedaEditor.rcextraction.fromLayout as fl
+
+    assert fl._area(0.1972, 1e-6) == "0.1972" and fl._area(0.1972, 1.0) == "0.1972p"

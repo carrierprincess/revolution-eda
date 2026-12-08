@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -50,6 +51,9 @@ class Device:
     box: tuple | None = None  # layout position in nanometers
     count: int = 1  # devices merged into this one
     pieces: tuple = ()  # the conductor piece (name, index) behind each terminal
+    # a transistor's drain then source diffusion: (area in square micrometers,
+    # perimeter in micrometers), a region shared by several gates split evenly
+    diffusion: tuple = ()
 
     @property
     def drain(self) -> int:
@@ -298,6 +302,17 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
         bulkOf: dict = {}
         if spec["bulk"] != "substrate":
             bulkOf = dict(_overlapPairs(gates, regions[spec["bulk"]]))
+        sharedBy = Counter(j for found in sides.values() for j in found)
+
+        def junction(j: int) -> tuple:
+            region = diff.polys[j]
+            edge = 0.0
+            points = list(region.points)
+            for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):
+                edge += ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
+            share = max(1, sharedBy[j])
+            return (abs(region.area()) / share / 1e6, edge / share / 1e3)
+
         for i, gate in enumerate(gates.polys):
             count += 1
             box = tuple(gates.boxes()[i])
@@ -328,7 +343,8 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
                 (drain, net((spec["poly"], polyOf[i])), source, bulk), ROLES["mos"],
                 width / 1000.0, length / 1000.0, box,
                 pieces=((spec["diffusion"], touching[-1]), (spec["poly"], polyOf[i]),
-                        (spec["diffusion"], touching[0]), bulkPiece)))
+                        (spec["diffusion"], touching[0]), bulkPiece),
+                diffusion=(junction(touching[-1]), junction(touching[0]))))
     used = {n for d in netlist.devices for n in d.nets}
     for n, name in netlist.netNames.items():
         if n not in used:

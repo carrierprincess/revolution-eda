@@ -68,6 +68,13 @@ def _size(micrometers: float, scale: float) -> str:
     return f"{micrometers * 1e-6 / scale:g}"
 
 
+def _area(squareMicrometers: float, scale: float) -> str:
+    """An area the way the kit's netlists write it."""
+    if scale == 1.0:
+        return f"{squareMicrometers:g}p"
+    return f"{squareMicrometers * 1e-12 / (scale * scale):g}"
+
+
 def buildDatabase(table: dict, shapes: dict, layout: lvs.Netlist, cellName: str,
                   ports: list, techPath: Path, matched: bool = False,
                   rename: dict | None = None) -> RcxDatabase:
@@ -128,6 +135,11 @@ def buildDatabase(table: dict, shapes: dict, layout: lvs.Netlist, cellName: str,
         terminals = [RcxTerminal(name=terminal, net=netName(net), x=cx, y=cy)
                      for terminal, net in zip(names, device.nets)]
         params = {"w": _size(device.width, scale), "l": _size(device.length, scale)}
+        if device.diffusion:
+            # junction capacitance is the model's to compute, from these
+            (drainArea, drainEdge), (sourceArea, sourceEdge) = device.diffusion
+            params.update(ad=_area(drainArea, scale), pd=_size(drainEdge, scale),
+                          **{"as": _area(sourceArea, scale)}, ps=_size(sourceEdge, scale))
         database.devices.append(RcxDevice(name=device.name, model=device.model,
                                           terminals=terminals, params=params))
     return database
