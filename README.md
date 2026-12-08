@@ -97,6 +97,7 @@ out, check it, extract it and simulate it in one window. It is written in Python
 | Xschem import | **File > Import** reads xschem schematics and symbols into native views, hierarchy included. Simulation command blocks come in as netlist text. What cannot be carried over is counted in the import's report. |
 | Magic layout import and export | **File > Import** reads `.mag` layouts and the cells they place; the layout editor's **Export** menu writes them. Mask layers (implants, wells, contact cuts) are worked out both ways by the rules in the kit's own technology file. |
 | LEF and DEF | **File > Import** reads LEF cell abstracts (pins, blockages, outline) and DEF designs (placed cells, pins, wires and vias) as layouts. The layout editor's **Export** menu writes a layout as DEF: nets are found from the shapes, named from their text, and pick up the pins of placed cells they reach. |
+| CIF | **File > Import** reads CIF layouts and the layout editor's **Export** menu writes them, with layer names tied to mask layers by the kit's technology file. |
 | Standard cells | SKY130: **File > Add Standard Cells** fetches foundry cells by name with layout, netlist and symbol. |
 | Tiny Tapeout | SKY130 analog tiles from a template or an imported project. A ring oscillator tile with a divide-by-1024 passes Tiny Tapeout's precheck. |
 | Portable builds | Scripts for Linux and Windows. Untested on Windows. |

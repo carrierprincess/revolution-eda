@@ -21,8 +21,8 @@
 #    License: Mozilla Public License 2.0
 #    Licensor: Revolution Semiconductor (Registered in the Netherlands)
 #
-"""Writes the open layout as Magic layout files or as a DEF design, from
-the layout editor."""
+"""Writes the open layout as Magic layout files, as a DEF design or as
+CIF, from the layout editor."""
 
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QFileDialog
 
+import revoedaEditor.fileio.cif as cif
 import revoedaEditor.fileio.exportDef as expdef
 import revoedaEditor.fileio.exportMag as expmag
 import revoedaEditor.fileio.magicTech as mtech
@@ -113,4 +114,24 @@ def exportDef(editor, path=None, tech=None):
     report = expdef.write(library, top.name, path, tech)
     for line in report.lines():
         editor.logger.info(f"DEF export: {line}")
+    return report
+
+
+def exportCif(editor, path=None, tech=None):
+    """Write the open layout, and the cells it places, as one CIF file.
+    Returns the writer's report, or None when nothing was chosen."""
+    tech = tech or techFile(editor)
+    if not tech:
+        return None
+    if path is None:
+        path, _ = QFileDialog.getSaveFileName(
+            editor, "CIF File", str(Path(editor.gdsExportDirObj) / f"{editor.cellName}.cif"),
+            "CIF (*.cif)")
+        if not path:
+            return None
+    library, _top = ltt.sceneLibrary(editor)
+    text, report = cif.write(library, tech, names=plainNames(editor, library))
+    Path(path).write_text(text, encoding="utf-8")
+    for line in report.lines():
+        editor.logger.info(f"CIF export: {line}")
     return report

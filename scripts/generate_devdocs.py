@@ -101,6 +101,7 @@ PURPOSES = {
     "revoedaEditor/gui/layoutMagExport.py": "Layout editor entries for the ``.mag`` and DEF writers: pick the technology file and where to write, give placed cells their plain names.",
     "revoedaEditor/fileio/lefDef.py": "LEF and DEF text: readers into plain records (layers, vias, macros; components, pins, nets with wires and vias) and the DEF writer.",
     "revoedaEditor/fileio/importLefDef.py": "LEF abstracts and DEF designs turned into a mask-layer library through ``magicTech``.",
+    "revoedaEditor/fileio/cif.py": "CIF layouts read into a mask-layer library and written from one; layer names by the technology file through ``magicTech``.",
     "revoedaEditor/fileio/exportDef.py": "A layout written as a DEF design: nets found from touching metal and cuts, named from text, with the pins of placed cells they reach.",
     "revoedaEditor/fileio/layoutEncoder.py": "``layoutEncoder`` — json.JSONEncoder mapping layout scene items to ``Rect/Path/Via/Pin/Label/Polygon/Inst/Pcell/Multipart`` records (scene-origin-relative coordinates, optional ``sdl`` metadata).",
     "revoedaEditor/fileio/loadJSON.py": "JSON→scene reconstruction: ``schematicItems``/``layoutItems`` loaders, symbol pin locators, draft-symbol fallback for missing libraries, PCell instance creation.",

@@ -76,6 +76,7 @@ import revoedaEditor.fileio.importGDS as igds
 import revoedaEditor.fileio.importLayp as imlyp
 import revoedaEditor.fileio.importMag as impmag
 import revoedaEditor.fileio.importLefDef as implef
+import revoedaEditor.fileio.cif as cif
 import revoedaEditor.fileio.lefDef as lefdef
 import revoedaEditor.gui.layoutMagExport as lmag
 import revoedaEditor.fileio.magicTech as mtech
@@ -492,6 +493,7 @@ class MainWindow(QMainWindow):
         self.importTools.addAction((self.importXschSymAction))
         self.importTools.addAction(self.importMagAction)
         self.importTools.addAction(self.importLefDefAction)
+        self.importTools.addAction(self.importCifAction)
         self.importTools.addAction(self.importGDSAction)
         self.importTools.addAction(self.importEDIFAction)
         self.pluginsMenu.addAction(self.setupPluginsAction)
@@ -566,6 +568,8 @@ class MainWindow(QMainWindow):
         self.importLefDefAction = QAction(importVerilogaIcon, "Import LEF/DEF...", self)
         self.importLefDefAction.setToolTip(
             "Read LEF cell abstracts, and DEF designs placed and wired with them, as layouts")
+        self.importCifAction = QAction(importVerilogaIcon, "Import CIF...", self)
+        self.importCifAction.setToolTip("Read CIF layouts, with the kit's own layer names")
         self.importGDSAction = QAction(importVerilogaIcon, "Import GDS...", self)
         self.importGDSAction.setToolTip("Import GDS to Layout")
         self.importEDIFAction = QAction(
@@ -660,6 +664,7 @@ class MainWindow(QMainWindow):
         self.importXschSymAction.triggered.connect(self.importXschSymClick)
         self.importMagAction.triggered.connect(self.importMagClick)
         self.importLefDefAction.triggered.connect(self.importLefDefClick)
+        self.importCifAction.triggered.connect(self.importCifClick)
         self.optionsAction.triggered.connect(self.optionsClick)
         self.importGDSAction.triggered.connect(self.importGDSClick)
         self.importEDIFAction.triggered.connect(self.importEDIFClick)
@@ -1684,6 +1689,53 @@ class MainWindow(QMainWindow):
         importer.importGDS()
         for line in report.lines():
             self.logger.info(f"LEF/DEF import: {line}")
+        return report
+
+    def importCifClick(self):
+        files, _ = QFileDialog.getOpenFileNames(
+            self, "Import CIF", str(self.runPath), "CIF (*.cif)")
+        if files:
+            self.importCifFiles(files)
+
+    def importCifFiles(self, files, libraryName=None, techFile=None):
+        """Read CIF files into a layout library of this project. The layer
+        names are tied to mask layers by the kit's technology file. Returns
+        the import's report, or None when there is no technology file."""
+        files = [Path(file) for file in files]
+        techFile = techFile or lmag.techFile(self)
+        if not techFile:
+            return None
+        report = cif.Report()
+        made = gdstk.Library(unit=1e-6, precision=1e-9)
+        try:
+            for file in files:
+                one, oneReport = cif.read(
+                    file.read_text(encoding="utf-8", errors="replace"), techFile, file.stem)
+                have = {cell.name for cell in made.cells}
+                made.add(*[cell for cell in one.cells if cell.name not in have])
+                report.cells += oneReport.cells
+                report.notes.update(oneReport.notes)
+        except Exception as e:
+            self.logger.error(f"CIF import failed: {e}")
+            return None
+        libraryName = libraryName or re.sub(r"[^A-Za-z0-9_.\-]", "_", files[0].parent.name) \
+            or "cifImport"
+        libraryPath = Path(self.libraryDict.get(libraryName)
+                           or self.runPath / "libraries" / libraryName)
+        libraryPath.mkdir(parents=True, exist_ok=True)
+        libraryPath.joinpath("revoeda.lib").touch(exist_ok=True)
+        self.libraryDict[libraryName] = libraryPath
+        self.libraryBrowser.writeLibDefFile(
+            self.libraryDict, self.libraryBrowser.libFilePath)
+        model = self.libraryBrowser.designView.libraryModel
+        libItem = libm.getLibItem(model, libraryName) or model.addLibraryToModel(libraryPath)
+        for cell in made.cells:  # a cell read again replaces its earlier layout
+            libraryPath.joinpath(cell.name, "layout.json").unlink(missing_ok=True)
+        importer = igds.gdsImporter(self, files[0], libItem, library=made)
+        importer.mergeMode = True
+        importer.importGDS()
+        for line in report.lines():
+            self.logger.info(f"CIF import: {line}")
         return report
 
     def importGDSClick(self):
