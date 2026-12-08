@@ -35,6 +35,7 @@ application needs to know nothing about a simulator in advance::
       "libraries": ["example/lib"],           shared libraries it needs
       "deck": "Ngspice",                      the netlist dialect it reads
       "analyses": ["tran", "dc", "ac", "op"], what it can run
+      "statistics": true,                     draws ".OPTION SEED" variation
       "preferred": true                       used when the choice is Auto
     }
 
@@ -65,6 +66,7 @@ class BundledSimulator:
     deck: str = "Ngspice"
     analyses: tuple = ()
     preferred: bool = False
+    statistics: bool = False
 
     def command(self, deck: Path, raw: Path) -> list[str]:
         """The arguments of one run."""
@@ -123,7 +125,8 @@ def available(base: Path | None = None) -> list[BundledSimulator]:
                            for entry in data.get("libraries") or []],
                 deck=deck if deck in DECKS else "Ngspice",
                 analyses=tuple(str(kind).lower() for kind in data.get("analyses") or ()),
-                preferred=bool(data.get("preferred", False))))
+                preferred=bool(data.get("preferred", False)),
+                statistics=bool(data.get("statistics", False))))
     return found
 
 

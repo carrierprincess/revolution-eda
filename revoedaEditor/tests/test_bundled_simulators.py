@@ -62,3 +62,14 @@ def test_the_setup_window_lists_it_and_auto_prefers_it_when_it_can_run_the_analy
     assert bench._bundledSimulator().name == "Toy"  # asked for by name
     bench.simCombo.setCurrentText("Ngspice")
     assert bench._bundledSimulator() is None
+
+
+def test_monte_carlo_goes_to_a_simulator_that_draws_the_variation(shipped, qtbot, tmp_path):
+    bench = sim.SimMainWindow()
+    qtbot.addWidget(bench)
+    bench.simCombo.setCurrentText("Toy")  # says nothing about statistics: it has none
+    deck = tmp_path / "a.cir"
+    usual = bench._simulatorCommand(deck, "Ngspice")
+    drawn = bench._simulatorCommand(deck, "Ngspice", statistical=True)
+    assert usual[0] == str(shipped / "toy" / "bin" / "toy")
+    assert drawn[0] != usual[0] and drawn[1] == ["-b", "-r", str(deck.with_suffix(".raw")), str(deck)]

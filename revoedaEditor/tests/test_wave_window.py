@@ -39,7 +39,7 @@ def transfer():
             "v-sweep": vin, "V(out)": 1.8 / (1 + np.exp((vin - 0.9) * 25))})])
 
 
-FIXED = ["Summary", "Corners", "Waves", "Spectrum", "DC", "Bode", "S-Params", "Smith", "Op Point"]
+FIXED = ["Summary", "Corners", "Monte Carlo", "Waves", "Spectrum", "DC", "Bode", "S-Params", "Smith", "Op Point"]
 
 
 def titles(window):
@@ -630,3 +630,18 @@ def test_a_shown_figure_is_read_back_with_its_prefix():
     assert plot.leadingValue("3.869 uA") == pytest.approx(3.869e-6)
     assert plot.leadingValue("100 MHz") == pytest.approx(1e8)
     assert plot.leadingValue("no edge") is None
+
+
+def test_monte_carlo_shows_how_far_each_figure_moves(qtbot):
+    window = plot.WaveformPlotWindow()
+    qtbot.addWidget(window)
+    assert not window.tabs.isTabVisible(window.tabs.indexOf(window.monteCarloTable))
+    designed = {"Transient": [("Delay", "70 ps"), ("Shape", "no edge")]}
+    samples = [{"Transient": [("Delay", text)]} for text in ("68 ps", "70 ps", "72 ps")]
+    window.setMonteCarloResults(designed, samples + [{"Transient": []}])
+    assert window.tabs.currentWidget() is window.monteCarloTable
+    # a figure that is not a number has no statistics; a sample without it is not counted
+    assert window.monteCarloRows() == [["Delay", "70 ps", "70 ps", "2 ps", "68 ps", "72 ps", "3"]]
+    assert plot.figureUnit("610.9 mV") == "V" and plot.figureUnit("-17 V/V at 612 mV") == "V/V"
+    window.beginResults()
+    assert window.monteCarloRows() == []

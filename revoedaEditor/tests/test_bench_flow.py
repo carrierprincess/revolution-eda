@@ -140,7 +140,7 @@ def test_a_corner_point_is_netlisted_with_its_own_models_and_temperature(qtbot):
     qtbot.addWidget(bench)
     bench.simCombo.setCurrentText("Ngspice")
     nominal = bench.buildCompleteNetlistText(coreBodyText="R1 a 0 1k\n")
-    bench._conditions = ("FF", 125.0)
+    bench._conditions = ("FF", 125.0, None)
     point = bench.buildCompleteNetlistText(coreBodyText="R1 a 0 1k\n")
     bench._conditions = None
     assert ".TEMP 27" in nominal and ".TEMP 125" in point
@@ -149,3 +149,23 @@ def test_a_corner_point_is_netlisted_with_its_own_models_and_temperature(qtbot):
     if sections["FF"]["libraries"] != sections["TT"]["libraries"]:  # the kit has corners
         fast = sections["FF"]["libraries"][0][1]
         assert fast and f" {fast}" in point and f" {fast}" not in nominal
+
+
+def test_a_monte_carlo_sample_is_netlisted_with_a_seed_and_the_statistical_models(qtbot):
+    bench = sim.SimMainWindow()
+    qtbot.addWidget(bench)
+    bench.simCombo.setCurrentText("Ngspice")
+    bench.monteCarloSpin.setValue(25)
+    assert bench.toRevbenchJson()[1]["monteCarlo"] == 25
+    plain = bench.buildCompleteNetlistText(coreBodyText="R1 a 0 1k\n")
+    bench._conditions = ("TT", 27.0, 7)
+    sample = bench.buildCompleteNetlistText(coreBodyText="R1 a 0 1k\n")
+    bench._conditions = None
+    assert ".OPTION SEED=7" in sample and "SEED" not in plain
+    drawn = sim.simulatorModelSettings("Ngspice", bench._projectDir(), "TT", statistical=True)
+    if drawn["statistical"]:  # the kit names statistical sections
+        section = next(sec for (_path, sec), (_p, usual) in zip(
+            drawn["libraries"],
+            sim.simulatorModelSettings("Ngspice", bench._projectDir(), "TT")["libraries"])
+            if sec != usual)
+        assert f" {section}" in sample and f" {section}\n" not in plain

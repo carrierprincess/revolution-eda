@@ -56,6 +56,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QSpinBox,
     QSizePolicy,
     QSplitter,
     QTableWidget,
@@ -1337,7 +1338,8 @@ class SimMainWindow(QMainWindow):
         self.lastLogText: str = ""
         self.lastDataset: revplot.SimulationDataset | None = None
         self.activeProcess: QProcess | None = None
-        self._conditions = None  # (corner, temperature in C) of a corner point being netlisted
+        # (corner, temperature in C, seed or None) of a repeated point being netlisted
+        self._conditions = None
         self._lastCoreBody = None
         self._cornerProcesses = []
         self.plotWindow: revplot.WaveformPlotWindow | None = None
@@ -1497,6 +1499,13 @@ class SimMainWindow(QMainWindow):
         self.allCornersCheck.setToolTip(
             "After the run, repeat it at each of the kit's other corners and lay the\n"
             "results side by side in the Corners tab")
+        self.monteCarloSpin = QSpinBox()
+        self.monteCarloSpin.setRange(0, 2000)
+        self.monteCarloSpin.setSpecialValueText("off")
+        self.monteCarloSpin.setSuffix(" samples")
+        self.monteCarloSpin.setToolTip(
+            "After the run, repeat it this many times with the kit's process\n"
+            "variation drawn at random, and show how far each result moves")
         self.extraTempsEdit = QLineEdit()
         self.extraTempsEdit.setPlaceholderText("and also at, e.g. -40, 125")
         self.extraTempsEdit.setToolTip(
@@ -1660,6 +1669,7 @@ class SimMainWindow(QMainWindow):
         temperature.addWidget(self.tempUnitCombo)
         temperature.addWidget(self.extraTempsEdit, 1)
         self.conditionsForm.addRow("Temperature:", temperature)
+        self.conditionsForm.addRow("Monte Carlo:", self.monteCarloSpin)
         self.conditionsForm.addRow("Simulator:", self.simCombo)
         self.conditionsForm.addRow("", self.postLayoutCheck)
         column.addLayout(self.conditionsForm)
@@ -1804,6 +1814,7 @@ class SimMainWindow(QMainWindow):
         self.benchState["simulator"] = self.simCombo.currentText()
         self.benchState["postLayout"] = self.postLayoutCheck.isChecked()
         self.benchState["allCorners"] = self.allCornersCheck.isChecked()
+        self.benchState["monteCarlo"] = self.monteCarloSpin.value()
         extra = []
         for part in re.split(r"[,;\s]+", self.extraTempsEdit.text().strip()):
             try:
@@ -1881,6 +1892,7 @@ class SimMainWindow(QMainWindow):
         self.tempUnitCombo.setCurrentText(str(st.get("tempUnit", "C")))
         self.postLayoutCheck.setChecked(bool(st.get("postLayout", False)))
         self.allCornersCheck.setChecked(bool(st.get("allCorners", False)))
+        self.monteCarloSpin.setValue(int(st.get("monteCarlo", 0) or 0))
         self.extraTempsEdit.setText(", ".join(f"{t:g}" for t in st.get("extraTemps", [])))
         corners = (st.get("pvt") or {}).get("corners") or ["TT"]
         self.cornerCombo.setCurrentText(str(corners[0]))
@@ -2365,6 +2377,9 @@ class SimMainWindow(QMainWindow):
                 for ln in lines
             ]
         headerCards: list[str] = [f".TEMP {tempC:.4g}"]
+        seed = self._conditions[2] if self._conditions is not None else None
+        if seed is not None:  # one sample of a Monte Carlo run
+            headerCards.insert(0, f".OPTION SEED={int(seed)}")
 
         mergedVars: dict[str, Any] = {
             v["name"]: v["value"] for v in self.benchState.get("variables", [])
@@ -2383,7 +2398,8 @@ class SimMainWindow(QMainWindow):
             corners = (self.benchState.get("pvt") or {}).get("corners") or [""]
             if self._conditions is not None:
                 corners = [self._conditions[0]]
-            settings = simulatorModelSettings(flavor, self._projectDir(), str(corners[0]))
+            settings = simulatorModelSettings(flavor, self._projectDir(), str(corners[0]),
+                                              statistical=seed is not None)
             for path, section in settings["libraries"]:
                 headerCards.append(
                     f'.LIB "{path}" {section}' if section else f'.INCLUDE "{path}"')
@@ -2591,14 +2607,16 @@ class SimMainWindow(QMainWindow):
         proc.finished.connect(_onFinished)
         proc.start(exe, args)
 
-    def _simulatorCommand(self, deck: Path, flavor: str):
+    def _simulatorCommand(self, deck: Path, flavor: str, statistical: bool = False):
         """How the chosen simulator is run on a deck: the executable (None
         when it is not on this machine), its arguments, the results file it
-        writes and the environment variables it needs."""
+        writes and the environment variables it needs. A ``statistical``
+        deck goes to a simulator that draws its variation: one shipped with
+        the build that does not is passed over for the installed one."""
         customBin = str(self.benchState.get("simulatorBin", "")).strip()
         shipped = self._bundledSimulator()
         rawOut = deck.with_suffix(".raw")
-        if shipped is not None:
+        if shipped is not None and (shipped.statistics or not statistical):
             return (str(shipped.executable), shipped.command(deck, rawOut), rawOut,
                     shipped.environment())
         if flavor == "Xyce":
@@ -2669,44 +2687,75 @@ class SimMainWindow(QMainWindow):
         return found
 
     def _runCorners(self, nominal: list[revplot.SimulationDataset]) -> None:
-        """Repeat the run just finished at every other point asked for,
-        several at a time, and lay the figures of all of them side by side."""
-        points = self.cornerPoints()
+        """Repeat the run just finished at every other point asked for and
+        with the process drawn at random as many times as asked, several at
+        a time, and lay the figures of all of them out."""
         flavor = self._selectedSimulatorFlavor()
-        if not points or self.lastNetlistPath is None or flavor in ("Built-in SPICE", "VACASK"):
+        if self.lastNetlistPath is None or flavor in ("Built-in SPICE", "VACASK"):
+            return
+        corner, tempC = self._nominalConditions()
+        jobs = [(self._pointLabel(c, t), (c, t, None)) for c, t in self.cornerPoints()]
+        corners = len(jobs)
+        samples = int(self.benchState.get("monteCarlo", 0) or 0)
+        note = ""
+        if samples and not simulatorModelSettings(
+                flavor, self._projectDir(), corner, statistical=True)["statistical"]:
+            samples = 0
+            note = ". No Monte Carlo: this kit's models name no statistical section"
+        jobs += [(f"sample {n}", (corner, tempC, n)) for n in range(1, samples + 1)]
+        shipped = self._bundledSimulator()
+        # the samples are compared with the design as the same simulator sees it
+        reference = bool(samples and shipped is not None and not shipped.statistics)
+        if reference:
+            jobs.append(("as designed", (corner, tempC, None)))
+        if not jobs:
+            if note:
+                self.statusLine.setText(self.statusLine.text() + note)
             return
         base = self.lastNetlistPath
-        figures: list = [(self._pointLabel(*self._nominalConditions()),
-                          self._figuresOf(nominal, base.read_text(encoding="utf-8")))]
-        figures += [None] * len(points)
-        waiting = list(enumerate(points, start=1))
+        first = (self._pointLabel(corner, tempC),
+                 self._figuresOf(nominal, base.read_text(encoding="utf-8")))
+        figures: list = [None] * len(jobs)
+        waiting = list(enumerate(jobs))
         self._cornerProcesses = []
         state = {"done": 0, "failed": []}
         most = max(1, min(4, (os.cpu_count() or 2) // 2))
 
         def finish() -> None:
-            shown = [f for f in figures if f is not None]
-            self._wavePlotWindow().setCornerResults(shown)
-            text = f"Corners complete: {len(shown)} of {len(figures)} points"
+            window = self._wavePlotWindow()
+            shown = [f for f in figures[:corners] if f is not None]
+            drawn = [f[1] for f in figures[corners:corners + samples] if f is not None]
+            designed = figures[-1][1] if reference and figures[-1] is not None else first[1]
+            parts = []
+            if samples:
+                window.setMonteCarloResults(designed, drawn)
+                parts.append(f"{len(drawn)} of {samples} Monte Carlo samples")
+            if corners:
+                window.setCornerResults([first] + shown)
+                parts.append(f"{len(shown) + 1} of {corners + 1} corner points")
+            text = "Complete: " + ", ".join(parts)
             if state["failed"]:
-                text += ", no result at " + ", ".join(state["failed"])
-            self.statusLine.setText(text)
+                text += ", no result at " + ", ".join(state["failed"][:6])
+            self.statusLine.setText(text + note)
 
         def startNext() -> None:
             while waiting and len(self._cornerProcesses) < most:
-                index, (corner, tempC) = waiting.pop(0)
-                label = self._pointLabel(corner, tempC)
+                index, (label, conditions) = waiting.pop(0)
                 deck = base.with_name(
                     f"{base.stem}_{re.sub(r'[^A-Za-z0-9]+', '_', label).strip('_')}{base.suffix}")
-                self._conditions = (corner, tempC)
+                self._conditions = conditions
                 try:
                     text = self.buildCompleteNetlistText(coreBodyText=self._lastCoreBody)
                 finally:
                     self._conditions = None
                 deck.write_text(text, encoding="utf-8")
-                exe, args, rawOut, environment = self._simulatorCommand(deck, flavor)
+                exe, args, rawOut, environment = self._simulatorCommand(
+                    deck, flavor,
+                    statistical=conditions[2] is not None or label == "as designed")
                 if not exe:
-                    return
+                    state["failed"].append(label)
+                    figures[index] = None
+                    continue
                 if rawOut.is_file():
                     rawOut.unlink()
                 proc = QProcess(self)
@@ -2731,7 +2780,7 @@ class SimMainWindow(QMainWindow):
                         state["failed"].append(label)
                     state["done"] += 1
                     self.statusLine.setText(
-                        f"Corners: {state['done']} of {len(points)} done...")
+                        f"Repeating the run: {state['done']} of {len(jobs)} done...")
                     startNext()
                     if not waiting and not self._cornerProcesses:
                         finish()
@@ -2740,8 +2789,10 @@ class SimMainWindow(QMainWindow):
                 self._cornerProcesses.append(proc)
                 proc.start(exe, args)
 
-        self.statusLine.setText(f"Corners: running {len(points)} more points...")
+        self.statusLine.setText(f"Repeating the run at {len(jobs)} more points...")
         startNext()
+        if not waiting and not self._cornerProcesses:
+            finish()  # nothing could be started
 
     def _runWithBuiltinEngine(
             self, netlistPath: Path) -> revplot.SimulationDataset | None:
@@ -3158,7 +3209,7 @@ def withExtractedCells(netlist: str, libraryDirs: list) -> tuple[str, list[str]]
 
 
 def simulatorModelSettings(flavor: str, projectDir: Path | None = None,
-                           corner: str = "") -> dict:
+                           corner: str = "", statistical: bool = False) -> dict:
     """Model files a PDK or project declares for one simulator.
 
     Reads ``modelLibSettings.json`` from the active PDK folder and, when
@@ -3170,7 +3221,9 @@ def simulatorModelSettings(flavor: str, projectDir: Path | None = None,
     Entries with ``"select": false`` are left out. A library entry may list
     ``"cornerSections": {"<corner>": "<section>"}``; when ``corner`` names one
     of them (letter case ignored) that section is used in place of
-    ``modelSection``.
+    ``modelSection``. With ``statistical`` an entry's ``"statisticalSection"``
+    (the one whose parameters are drawn at random) is used where it has one,
+    and ``"statistical"`` in the result says whether any had.
     """
     try:
         from revoedaEditor.backend.pdkLoader import _get_pdk_path
@@ -3190,7 +3243,7 @@ def simulatorModelSettings(flavor: str, projectDir: Path | None = None,
         for name, entry in simulators.items():
             if str(name).lower() == flavor.lower() and isinstance(entry, dict):
                 section = entry
-    result: dict = {"libraries": [], "osdi": []}
+    result: dict = {"libraries": [], "osdi": [], "statistical": False}
     if section is None:
         return result
 
@@ -3206,6 +3259,9 @@ def simulatorModelSettings(flavor: str, projectDir: Path | None = None,
             sections = {str(name).lower(): str(value) for name, value in
                         (entry.get("cornerSections") or {}).items()}
             chosen = sections.get(corner.strip().lower()) if corner else None
+            if statistical and entry.get("statisticalSection"):
+                chosen = str(entry["statisticalSection"])
+                result["statistical"] = True
             result["libraries"].append(
                 (expand(entry["modelPath"]), chosen or str(entry.get("modelSection", "") or "")))
     for entry in section.get("osdi", []) or []:

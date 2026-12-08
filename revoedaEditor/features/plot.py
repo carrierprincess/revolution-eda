@@ -830,6 +830,13 @@ def leadingValue(text: str) -> float | None:
     return float(found.group(1)) * scale
 
 
+def figureUnit(text: str) -> str:
+    """The unit a shown figure is in, its prefix taken off: ``69.5 ps`` -> ``s``."""
+    found = re.match(r"\s*-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?\s*([TGMkmunpf]?)(?=[A-Za-z/%]|\s|$)"
+                     r"([A-Za-z/%]*)", text)
+    return found.group(2) if found else ""
+
+
 def summarize(title: str, dataset: "SimulationDataset",
               exprs: list[str]) -> tuple[str, list[tuple[str, str]]]:
     """The figures an analysis is run for, under the name of the analysis.
@@ -1704,6 +1711,10 @@ class WaveformPlotWindow(QMainWindow):
         self.cornerTable.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._corners: list = []
         self._keepOpen(self.tabs.addTab(self.cornerTable, "Corners"))
+        self.monteCarloTable = QTableWidget(0, 0)
+        self.monteCarloTable.verticalHeader().setVisible(False)
+        self.monteCarloTable.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._keepOpen(self.tabs.addTab(self.monteCarloTable, "Monte Carlo"))
         for title, kind, hint in self.FIXED_TABS:
             tab = _PlotTab(SimulationDataset(), darkTheme=self.darkTheme, parent=self, kind=kind)
             tab.hint = hint
@@ -1812,6 +1823,44 @@ class WaveformPlotWindow(QMainWindow):
         if points:
             self.tabs.setCurrentWidget(table)
 
+    def setMonteCarloResults(self, nominal: dict, samples: list[dict]) -> None:
+        """How far each figure moves when the process is drawn at random:
+        its value as designed, then the mean, the standard deviation and the
+        ends of what the samples gave. ``nominal`` and each sample hold
+        {section: [(figure, value), ...]}."""
+        table = self.monteCarloTable
+        table.clear()
+        columns = ["Result", "As designed", "Mean", "Std deviation", "Lowest", "Highest", "Samples"]
+        table.setColumnCount(len(columns))
+        table.setHorizontalHeaderLabels(columns)
+        rows = []
+        for section, figures in nominal.items():
+            for name, shown in figures:
+                values = [leadingValue(dict(sample.get(section, [])).get(name, ""))
+                          for sample in samples]
+                values = [v for v in values if v is not None]
+                if leadingValue(shown) is None or not values:
+                    continue
+                unit = figureUnit(shown)
+                spread = float(np.std(values, ddof=1)) if len(values) > 1 else 0.0
+                rows.append([name, shown.split(" to ")[0].split(" at ")[0],
+                             _eng(float(np.mean(values)), unit), _eng(spread, unit),
+                             _eng(min(values), unit), _eng(max(values), unit), str(len(values))])
+        table.setRowCount(len(rows))
+        for r, row in enumerate(rows):
+            for c, text in enumerate(row):
+                table.setItem(r, c, QTableWidgetItem(text))
+        table.resizeColumnsToContents()
+        if hasattr(self, "opTable"):
+            self._showFilledTabs()
+        if rows:
+            self.tabs.setCurrentWidget(table)
+
+    def monteCarloRows(self) -> list[list[str]]:
+        table = self.monteCarloTable
+        return [[table.item(r, c).text() if table.item(r, c) else ""
+                 for c in range(table.columnCount())] for r in range(table.rowCount())]
+
     def cornerRows(self) -> list[list[str]]:
         table = self.cornerTable
         return [[table.item(r, c).text() if table.item(r, c) else ""
@@ -1831,6 +1880,8 @@ class WaveformPlotWindow(QMainWindow):
                                 self.summaryTable.rowCount() > 0)
         self.tabs.setTabVisible(self.tabs.indexOf(self.cornerTable),
                                 self.cornerTable.rowCount() > 0)
+        self.tabs.setTabVisible(self.tabs.indexOf(self.monteCarloTable),
+                                self.monteCarloTable.rowCount() > 0)
 
     def _fillOpPoint(self, dataset: SimulationDataset) -> None:
         rows = [(name, value, "V") for name, value in sorted(dataset.dcOpVoltages.items())] \
@@ -2048,6 +2099,7 @@ class WaveformPlotWindow(QMainWindow):
         self._summary.clear()
         self.setSummary("", [])
         self.cornerTable.setRowCount(0)
+        self.monteCarloTable.setRowCount(0)
 
     def _useDataset(self, dataset: SimulationDataset) -> None:
         """Make a result the one the signal list and the calculator work on."""
@@ -2169,7 +2221,8 @@ class WaveformPlotWindow(QMainWindow):
 
     def _closeTab(self, idx: int) -> None:
         w = self.tabs.widget(idx)
-        if w in (self.opTable, self.summaryTable, self.cornerTable) or w in self.fixedTabs.values():
+        if (w in (self.opTable, self.summaryTable, self.cornerTable, self.monteCarloTable)
+                or w in self.fixedTabs.values()):
             return
         self.tabs.removeTab(idx)
         if w is not None:

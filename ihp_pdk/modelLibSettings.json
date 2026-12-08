@@ -13,7 +13,8 @@
             "SS": "mos_ss",
             "SF": "mos_sf",
             "FS": "mos_fs"
-          }
+          },
+          "statisticalSection": "mos_tt_stat"
         },
         {
           "select": true,
@@ -25,7 +26,8 @@
             "SS": "mos_ss",
             "SF": "mos_sf",
             "FS": "mos_fs"
-          }
+          },
+          "statisticalSection": "mos_tt_stat"
         },
         {
           "select": true,
@@ -37,7 +39,8 @@
             "SS": "res_wcs",
             "SF": "res_typ",
             "FS": "res_typ"
-          }
+          },
+          "statisticalSection": "res_stat"
         },
         {
           "select": true,
@@ -49,7 +52,8 @@
             "SS": "cap_wcs",
             "SF": "cap_typ",
             "FS": "cap_typ"
-          }
+          },
+          "statisticalSection": "cap_typ_stat"
         },
         {
           "select": true,
@@ -61,7 +65,8 @@
             "SS": "hbt_wcs",
             "SF": "hbt_typ",
             "FS": "hbt_typ"
-          }
+          },
+          "statisticalSection": "hbt_typ_stat"
         }
       ],
       "osdi": [
