@@ -973,8 +973,8 @@ def supplyRows(deck: str, run: "SweepRun") -> list[tuple[str, str]]:
             continue
         drawn = -np.real(current)  # a source delivering power has current flowing out
         power = float(np.mean((np.real(high) - np.real(low)) * drawn))
-        if abs(power) <= 0:
-            continue
+        if abs(power) <= 0 or abs(float(np.mean(drawn))) < 1e-12:
+            continue  # a source that only holds a gate draws nothing worth listing
         rows.append((f"Current from {words[0]}", _eng(float(np.mean(drawn)), "A")))
         rows.append((f"Power from {words[0]}", _eng(power, "W")))
     return rows
@@ -1501,6 +1501,7 @@ class _PlotTab(QWidget):
         layout.addWidget(self.readout)
         self.graphicsWidget = pg.GraphicsLayoutWidget()
         self.graphicsWidget.setAntialiasing(True)  # smooth edges on every trace
+        self.graphicsWidget.setMinimumHeight(320)  # two stacked plots stay readable
         layout.addWidget(self.graphicsWidget, 1)
 
         self.cursorReadout = QLabel("Cursors are off. The crosshair button puts two markers on the plot to read differences.")
@@ -1663,8 +1664,34 @@ class _PlotTab(QWidget):
                              {name: color.name() for name, _curve, color in self.curves})
         self.readout.setVisible(bool(measured))
 
+        self._limitToData()
         if self.cursorsVisible:
             self._installCursors()
+
+    def _limitToData(self) -> None:
+        """Zooming and panning stop at the data: there is nothing to see past it."""
+        for item in self.graphicsWidget.ci.items:
+            if not isinstance(item, pg.PlotItem):
+                continue
+            spans = []
+            for axis in (0, 1):
+                low = high = None
+                for curve in item.listDataItems():
+                    bounds = curve.dataBounds(axis)
+                    if bounds is None or bounds[0] is None or bounds[1] is None:
+                        continue
+                    if not (math.isfinite(bounds[0]) and math.isfinite(bounds[1])):
+                        continue
+                    low = bounds[0] if low is None else min(low, bounds[0])
+                    high = bounds[1] if high is None else max(high, bounds[1])
+                spans.append((low, high))
+            (xLow, xHigh), (yLow, yHigh) = spans
+            if xLow is None or yLow is None:
+                continue
+            xPad = (xHigh - xLow) * 0.02
+            yPad = (yHigh - yLow) * 0.08 or max(abs(yHigh) * 0.1, 1e-12)  # a flat trace still gets room
+            item.getViewBox().setLimits(xMin=xLow - xPad, xMax=xHigh + xPad,
+                                        yMin=yLow - yPad, yMax=yHigh + yPad)
 
     def _plotSmith(self, expressions: list[str], palette, fgColor: str) -> None:
         """Reflection coefficients on a Smith chart, read out as impedances
@@ -1749,6 +1776,7 @@ class _PlotTab(QWidget):
                 measured.append("The ring is the source that gives the least noise; each "
                                 "dashed circle is the sources that cost that much more.")
         p.setRange(xRange=(-1.08, 1.08), yRange=(-1.08, 1.08), padding=0)
+        p.getViewBox().setLimits(xMin=-1.3, xMax=1.3, yMin=-1.3, yMax=1.3)  # the chart is the whole plane
         if measured:
             measured.append("Impedances are for 50 ohm ports. The dot on each trace is the frequency read out.")
         self.readout.setText("\n".join(measured),

@@ -3174,6 +3174,9 @@ class SimMainWindow(QMainWindow):
                             row, 4, QTableWidgetItem(
                                 f"{valueInWords(arr[-1], expr)} at the end")
                         )
+                except KeyError:
+                    # this analysis does not produce the signal; another one will
+                    self.outputsTable.setItem(row, 4, QTableWidgetItem("not in this result"))
                 except Exception as exc:
                     self.outputsTable.setItem(row, 4, QTableWidgetItem(f"err: {exc}"))
 
@@ -3281,7 +3284,7 @@ class SimMainWindow(QMainWindow):
                 self.resize(1400, max(self.height(), 800))
             if self._dock is not None:
                 self._editor.resizeDocks([self._resultsDock],
-                                         [int(self._editor.height() * 0.5)],
+                                         [int(self._editor.height() * 0.6)],
                                          Qt.Orientation.Vertical)
             else:
                 self.mainSplitter.setSizes([440, max(700, self.width() - 440)])
