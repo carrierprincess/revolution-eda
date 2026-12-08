@@ -152,3 +152,38 @@ def test_a_wire_does_not_run_beside_its_own_metal_closer_than_the_spacing():
             overlapsInY = min(y1, y2) < pin[3] and max(y1, y2) > pin[1]
             gap = max(pin[0] - right, left - pin[2])
             assert not overlapsInY or gap <= 0 or gap >= 170, (x1, gap)
+
+
+def test_a_via_pad_does_not_stand_just_off_its_own_nets_metal():
+    # the net already has upper metal 115 from where a via straight up would
+    # put its pad: the via must go where the pad touches that metal or clears it
+    layers = [wr.Layer("m1", 170, 170), wr.Layer("m2", 140, 140, area=83000.0)]
+    vias = [wr.Via("v1", 170, 170, 290)]
+    piece = (260, -400, 500, 400)  # own m2, its edge 115 from a pad centered on x=0
+    own = {"m1": [(-85, -85, 85, 85)], "m2": [piece, (3000, -200, 4000, 200)]}
+    target = {"m2": [(3000, -200, 4000, 200)]}
+    result = wr.route(layers, vias, {}, own, (0, 0, "m1"), target)
+    assert result.ok
+    for _name, x, y in result.vias:
+        gap = piece[0] - (x + 145)
+        assert gap <= 0 or gap >= 140, (x, gap)
+
+
+def test_two_pads_of_one_route_closer_than_the_spacing_are_filled():
+    # a hop up and straight back down a short way on: the two pads on the
+    # lower layer would stand a notch apart beside the wire between them
+    layers = [wr.Layer("m1", 140, 140), wr.Layer("m2", 140, 140)]
+    vias = [wr.Via("v1", 150, 290, 290)]
+    own = {"m1": [(-70, -70, 70, 70)], "m2": [(1000, -70, 1400, 70)]}
+    wall = {"m1": [(150, -2000, 250, 2000)]}  # forces the hop to m2 right away
+    out = wr.route(layers, vias, wall, own, (0, 0, "m1"), {"m2": [(1000, -70, 1400, 70)]})
+    assert out.ok
+    pads = {}
+    for name, x, y in out.vias:
+        pads.setdefault("m2", []).append((x - 145, y - 145, x + 145, y + 145))
+    for a in pads.get("m2", []):
+        for b in pads["m2"]:
+            gapX = max(a[0], b[0]) - min(a[2], b[2])
+            if 0 < gapX < 140:
+                assert any(l[0] == "m2" and l[1] <= min(a[0], b[0]) and l[3] >= max(a[2], b[2])
+                           for l in out.landings)

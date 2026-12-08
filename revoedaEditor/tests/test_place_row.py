@@ -102,3 +102,12 @@ def test_a_blocked_net_gets_through_once_the_net_in_its_way_is_routed_again(run)
     assert withTries["moved"] == [["long", "short"]]
     assert withTries["hits"] == [] and withTries["flylines"] == 0
     assert "made room for long by routing short again" in withTries["message"]
+
+
+def test_folded_rows_get_each_supplys_rails_strapped_into_one_piece(run):
+    straps = run["straps"]
+    assert straps["rows"] >= 3, straps
+    assert sorted(net for net, _rails in straps["straps"]) == ["VGND", "VPWR"], straps
+    assert all(rails >= 2 for _net, rails in straps["straps"])
+    assert straps["pieces"] == {"VGND": 1, "VPWR": 1}, straps
+    assert straps["hits"] == [], straps

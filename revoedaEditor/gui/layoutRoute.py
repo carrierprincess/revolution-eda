@@ -337,6 +337,8 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
                     shape.layer_name
         return point, ""
 
+    wired: set = set()  # nets that got a length of wire, not just a via
+
     def routeNet(net):
         """Join the net's pieces one route at a time. Returns the number of
         routes made, why it stopped short ("" when it did not) and the items
@@ -344,21 +346,33 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
         pins = [pin for pin in nets[net] if reach(pin)[1] in order]
         joined, drawn = 0, []
         for _attempt in range(len(pins)):
-            islands = {}
+            islands, size = {}, {}
             for pin in pins:
                 group = scene.groupOfPin(pin)
                 if group is not None:
-                    islands.setdefault(id(group), pin)
+                    islands.setdefault(id(group), []).append(pin)
+                    size[id(pin)] = len(group.shapes)
             if len(islands) < 2:
                 break
-            first, *others = islands.values()
+            # the two pins of different pieces that lie closest together
+            pieces = list(islands.values())
+            best = None
+            for index, piece in enumerate(pieces):
+                for other in pieces[index + 1:]:
+                    for a in piece:
+                        pa = reach(a)[0]
+                        for b in other:
+                            pb = reach(b)[0]
+                            away = abs(pa.x() - pb.x()) + abs(pa.y() - pb.y())
+                            if best is None or away < best[0]:
+                                best = (away, a, b)
+            first, second = best[1], best[2]
+            if net in supplies and size[id(first)] > size[id(second)]:
+                # a supply's larger piece is rails everywhere and the route
+                # may end anywhere on it: start from the smaller one
+                first, second = second, first
             start, startLayer = reach(first)
-
-            def away(pin, start=start):
-                point = reach(pin)[0]
-                return abs(point.x() - start.x()) + abs(point.y() - start.y())
-
-            end, endLayer = reach(min(others, key=away))
+            end, endLayer = reach(second)
             outcome = routeBetween(scene, start, end, options, startLayer, endLayer)
             if not outcome.ok:
                 if outcome.items:
@@ -366,6 +380,8 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
                 return joined, outcome.message, drawn
             joined += 1
             drawn += outcome.items
+            if outcome.route is not None and outcome.route.length > 0:
+                wired.add(net)
         return joined, "", drawn
 
     drawn: dict = {}   # net -> the items its routes drew
@@ -420,7 +436,7 @@ def routeAll(scene, options: wr.Options | None = None) -> Summary:
 
     for net in counts:
         summary.routed += counts[net]
-        if counts[net] and net in supplies:
+        if counts[net] and net in supplies and net in wired:
             summary.supplies.append(net)
     summary.failed = list(why.items())
     parts = [f"Route All: {summary.routed} connection(s) routed"]

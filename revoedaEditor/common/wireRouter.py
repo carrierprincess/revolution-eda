@@ -188,8 +188,21 @@ def route(layers: list, vias: list, foreign: dict, own: dict, start: tuple,
     # needs enough metal around it to meet the layer's smallest area
     onOwn = [(covered(i, vias[i].lowerPad), covered(i + 1, vias[i].upperPad))
              for i in range(nl - 1)]
-    viaClosed = [(tooNear(i, sides[i][0]) & ~onOwn[i][0])
-                 | (tooNear(i + 1, sides[i][1]) & ~onOwn[i][1]) for i in range(nl - 1)]
+    def beside(index: int, size: float) -> np.ndarray:
+        """Points where a square of this size would stand off the net's own
+        metal by less than the spacing without touching it: a notch."""
+        layer = layers[index]
+        grid = np.zeros((ny, nx), dtype=bool)
+        boxes = own.get(layer.name, ())
+        for box in boxes:
+            _mark(grid, xs, ys, box, size / 2 + layer.space, True, inclusive=False)
+        for box in boxes:
+            _mark(grid, xs, ys, box, size / 2, False, inclusive=True)
+        return grid
+
+    viaClosed = [((tooNear(i, sides[i][0]) | beside(i, sides[i][0])) & ~onOwn[i][0])
+                 | ((tooNear(i + 1, sides[i][1]) | beside(i + 1, sides[i][1])) & ~onOwn[i][1])
+                 for i in range(nl - 1)]
     wireClosed[sl][sj, si] = False
 
     goal = np.zeros((nl, ny, nx), dtype=bool)
@@ -304,6 +317,27 @@ def route(layers: list, vias: list, foreign: dict, own: dict, start: tuple,
         else:
             run.append(point)
     _flush(result, layers, run)
+
+    # two of the route's own pads closer than the spacing leave a notch beside
+    # the wire that joins them: fill it
+    byName = {via.name: (index, via) for index, via in enumerate(vias)}
+    pads: dict = {}
+    for name, x, y in result.vias:
+        index, via = byName[name]
+        for layerIndex, pad in ((index, via.lowerPad), (index + 1, via.upperPad)):
+            pads.setdefault(layers[layerIndex].name, []).append(
+                (x - pad / 2, y - pad / 2, x + pad / 2, y + pad / 2))
+    for name, x1, y1, x2, y2 in result.landings:
+        pads.setdefault(name, []).append((x1, y1, x2, y2))
+    spaces = {layer.name: layer.space for layer in layers}
+    for name, boxes in pads.items():
+        for index, a in enumerate(boxes):
+            for b in boxes[index + 1:]:
+                gapX = max(a[0], b[0]) - min(a[2], b[2])
+                gapY = max(a[1], b[1]) - min(a[3], b[3])
+                if (0 < gapX < spaces[name] and gapY < 0) or (0 < gapY < spaces[name] and gapX < 0):
+                    result.landings.append((name, min(a[0], b[0]), min(a[1], b[1]),
+                                            max(a[2], b[2]), max(a[3], b[3])))
     result.ok = True
     result.length = sum(abs(x2 - x1) + abs(y2 - y1) for _n, x1, y1, x2, y2, _w in result.segments)
     result.message = (f"Routed {result.length:g} long on "

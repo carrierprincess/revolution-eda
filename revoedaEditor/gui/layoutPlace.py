@@ -38,6 +38,7 @@ class Summary:
     devices: int = 0
     strips: int = 0
     gates: int = 0
+    straps: list = field(default_factory=list)
     others: int = 0
     message: str = ""
 
@@ -270,6 +271,98 @@ def _gateContact(rules: dict, pin: QRectF) -> list:
     return shapes
 
 
+def _inward(low: float, high: float, grid: int = 5) -> tuple:
+    """A span's two edges moved inward onto the grid: a traced edge can carry
+    the width of the pen it was drawn with."""
+    return (int(-(-low // grid) * grid), int(high // grid * grid))
+
+
+def _supplyStraps(scene, endpoints: dict, supplies: list, cells: dict, left: float,
+                  edges: list) -> list:
+    """Join each supply net's rails with a strap on the layer above them.
+
+    The rails are found under the cells' supply pins; a rail on a row edge
+    (``edges``, their y) that no pin names takes the net of the rail two rows
+    away, since rows alternate. Each net gets one
+    vertical strap left of the block, a stub from every one of its rails out
+    to it, and two cuts where they cross. Returns ``(net, rails joined)``.
+    """
+    import revoedaEditor.connectivity as conn
+    import revoedaEditor.gui.layoutRoute as lroute
+    layers, vias, paths, viaDefs = lroute.stack()
+    order = {layer.name: index for index, layer in enumerate(layers)}
+    tops = [item for item in scene.items() if item.parentItem() is None]
+    groups = conn.analyzeLayoutItems(tops, touchTolerance=1.0)[0]
+    dbu = _dbu()
+    made, shapes, count = [], [], 0
+    perNet = {}
+    for net in supplies:
+        found_ = {}  # layer name -> the rails seen on it
+        for inst, pinName in endpoints.get(net, ()):
+            found = scene._layoutPinInInstance(cells.get(inst), pinName) \
+                if inst in cells else None
+            if found is None:
+                continue
+            name = getattr(found.layer, "name", "")
+            point = found.mapToScene(found.start) if isinstance(found, lshp.layoutLabel) \
+                else found.sceneBoundingRect().center()
+            if name not in order or order[name] + 1 >= len(layers):
+                continue
+            for group in groups:
+                for shape in group.shapes:
+                    if shape.layer_name == name \
+                            and shape.footprint.contains_point(point.x(), point.y(), 1.0):
+                        found_.setdefault(name, set()).add(
+                            _inward(shape.footprint.y1, shape.footprint.y2))
+        # the rails are the pins' metal on the highest layer they reach
+        railLayer = max(found_, key=lambda name: order[name], default="")
+        if railLayer:
+            perNet[net] = (railLayer, found_[railLayer])
+    # rails on the row edges that no pin reached
+    for net, (railLayer, rails) in perNet.items():
+        mine = {index for index, y in enumerate(edges)
+                if any(y1 - 1 <= y <= y2 + 1 for y1, y2 in rails)}
+        for index, y in enumerate(edges):
+            if index in mine or not ({index - 2, index + 2} & mine) or any(
+                    y1 - 1 <= y <= y2 + 1 for _l, others in perNet.values() for y1, y2 in others):
+                continue
+            for group in groups:
+                for shape in group.shapes:
+                    if shape.layer_name == railLayer \
+                            and shape.footprint.contains_point(left + 100, y, 1.0):
+                        rails.add(_inward(shape.footprint.y1, shape.footprint.y2))
+    for net in supplies:
+        railLayer, rails = perNet.get(net, ("", set()))
+        if len(rails) < 2:
+            continue
+        index = order[railLayer]
+        upper, via = layers[index + 1], vias[index]
+        viaDef = viaDefs[via.name]
+        cut = round(float(viaDef.minWidth) * dbu)
+        gap = round(float(viaDef.minSpacing) * dbu)
+        grid = 10
+        width = -(-round(2 * cut + gap + max(via.upperPad, via.lowerPad) - cut) // grid) * grid
+        clear = 2 * max(upper.space, layers[index].space)
+        xc = round((left - clear - width / 2 - count * (width + clear)) / grid) * grid
+        low, high = min(y1 for y1, _y2 in rails), max(y2 for _y1, y2 in rails)
+        shapes.append(lshp.layoutRect(QPoint(int(xc - width // 2), int(low)),
+                                      QPoint(int(xc + width // 2), int(high)),
+                                      paths[upper.name].layer))
+        for y1, y2 in sorted(rails):
+            shapes.append(lshp.layoutRect(QPoint(int(xc - width // 2), int(y1)),
+                                          QPoint(int(left) + grid, int(y2)),
+                                          paths[railLayer].layer))
+            array = lshp.layoutViaArray(
+                QPoint(0, 0), lshp.layoutVia(QPoint(0, 0), viaDef, cut, cut), gap, gap, 2, 1)
+            array.setPos(QPoint(int(xc - (2 * cut + gap) // 2), int((y1 + y2) // 2 - cut // 2)))
+            shapes.append(array)
+        made.append((net, len(rails)))
+        count += 1
+    if shapes:
+        scene.addListUndoStack(shapes)
+    return made
+
+
 def _processRules(name: str) -> dict:
     try:
         from revoedaEditor.backend.pdkLoader import lazyPDKModule
@@ -466,11 +559,26 @@ def placeRow(scene, settings: dict | None = None, aspect: float = 1.0) -> Summar
     finally:
         scene.undoStack.endMacro()
 
+    pinRecords = {record.get("pn"): record for record in records if record.get("type") == "scp"}
+    # rows of cells leave each supply as several rails: strap them together
+    if out.rows > 1 and not any(
+            item.parentItem() is None and isinstance(item, lshp.layoutViaArray)
+            for item in scene.items()):
+        supplies = sorted(net for net in endpoints if any(
+            not owner and pinRecords.get(pin, {}).get("pt") in ("Power", "Ground")
+            for owner, pin in endpoints[net]))
+        out.straps = _supplyStraps(scene, endpoints, supplies, cells, 0.0,
+                                   [index * out.height / out.rows for index in range(out.rows + 1)])
+
     # a layout pin for each of the schematic's own pins, on the first cell pin of its net
     have = {item.pinName for item in scene.items()
             if item.parentItem() is None and isinstance(item, lshp.layoutPin)}
-    pinRecords = {record.get("pn"): record for record in records if record.get("type") == "scp"}
     placedItems = {**cells, **devices, **others}
+    try:
+        import revoedaEditor.gui.layoutRoute as lroute
+        wireRank = {layer.name: index for index, layer in enumerate(lroute.stack()[0])}
+    except Exception:  # noqa: BLE001 - no wire layers known: any pin layer will do
+        wireRank = {}
     newPins = []
 
     def addPin(pinName, anchor, layer):
@@ -498,15 +606,19 @@ def placeRow(scene, settings: dict | None = None, aspect: float = 1.0) -> Summar
         for owner, pinName in ends:
             if owner or pinName in have or pinName not in pinRecords:
                 continue
+            # on a wire layer when the net has a pin on one, the highest first
+            choices = []
             for inst, cellPin in ends:
                 item = placedItems.get(inst)
                 found = scene._layoutPinInInstance(item, cellPin) if item is not None else None
-                layer = _pinLayer(getattr(getattr(found, "layer", None), "name", ""))
-                if found is not None and layer is not None:
-                    anchor = (found.mapToScene(found.start) if isinstance(found, lshp.layoutLabel)
-                              else found.sceneBoundingRect().center())
-                    addPin(pinName, anchor, layer)
-                    break
+                name = getattr(getattr(found, "layer", None), "name", "")
+                if found is not None and _pinLayer(name) is not None:
+                    choices.append((-wireRank.get(name, -1), len(choices), found, name))
+            if choices:
+                _rank, _n, found, name = min(choices, key=lambda choice: choice[:2])
+                anchor = (found.mapToScene(found.start) if isinstance(found, lshp.layoutLabel)
+                          else found.sceneBoundingRect().center())
+                addPin(pinName, anchor, _pinLayer(name))
     if newPins:
         scene.addListUndoStack(newPins)
 
@@ -518,6 +630,8 @@ def placeRow(scene, settings: dict | None = None, aspect: float = 1.0) -> Summar
         parts.append(f"{out.taps} tap cell(s)")
     elif out.placed and settings.get("tap"):
         parts.append(f"no taps: add {settings['tap']} with File > Add Standard Cells")
+    if out.straps:
+        parts.append("supply straps for " + ", ".join(net for net, _rails in out.straps))
     if out.devices:
         parts.append(f"{out.devices} transistor(s) in rows"
                      + (f" with {out.strips} tap strip(s)" if out.strips else "")

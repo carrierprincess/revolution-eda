@@ -232,5 +232,57 @@ for tries in (0, 4):
     if tries == 0:
         while boxed.undoStack.index() > mark:
             boxed.undoStack.undo()
+
+# folded rows of cells with supply rails: each supply's rails are strapped together
+M1, M1TEXT = index("met1", "drawing"), index("met1", "label")
+
+
+def railLabel(text, x, y):
+    return dict(label(text, x, y), ln=M1TEXT)
+
+
+for name, width in (("pw", 3000), ("pwtap", 460)):
+    (work / name).mkdir(exist_ok=True)
+    (work / name / "layout.json").write_text(json.dumps(HEAD + [
+        rect(OUTLINE, 0, 0, width, 2720),
+        rect(M1, 0, -240, width, 240), railLabel("VGND", width // 2, 0),
+        rect(M1, 0, 2480, width, 2960), railLabel("VPWR", width // 2, 2720)]))
+pw = [item for item in sc.symbolItems(
+    "pw", "pw", [sc.Pin("VPWR", "Inout", "Power"), sc.Pin("VGND", "Inout", "Ground")], "")
+    if item.get("nam") != "SpiceIncludeLine"]
+(work / "pw" / "symbol.json").write_text(json.dumps(pw))
+pwAt = {item["nam"]: item["st"] for item in pw if item.get("type") == "pin"}
+(work / "rails").mkdir(exist_ok=True)
+rails = [{"viewType": "schematic", "schemaVersion": "1.0"},
+         {"snapGrid": [10, 10], "snapConnectDistance": 20}]
+for number in range(9):
+    x = number * 300
+    rails.append({"type": "sys", "lib": "work", "cell": "pw", "view": "symbol",
+                  "nam": f"X{number + 1}", "ic": number + 1,
+                  "ld": {"@instName": [f"X{number + 1}", True], "@cellName": ["pw", False]},
+                  "loc": [x, 0], "ang": 0, "ign": 0, "fl": [1, 1]})
+    for pinName in ("VPWR", "VGND"):
+        rails.append(net((x + pwAt[pinName][0], pwAt[pinName][1]), -40, pinName))
+for pinName, kind in (("VPWR", "Power"), ("VGND", "Ground")):
+    rails.append({"type": "scp", "st": [pwAt[pinName][0] - 40, pwAt[pinName][1]], "pn": pinName,
+                  "pd": "Inout", "pt": kind, "ang": 0, "fl": [1.0, 1.0]})
+(work / "rails" / "schematic.json").write_text(json.dumps(rails))
+(work / "rails" / "layout.json").write_text(json.dumps(HEAD))
+libView.reworkDesignLibrariesView(libView.libraryModel.libraryDict)
+pump(1)
+cellItem = libm.getCellItem(libm.getLibItem(libView.libraryModel, "work"), "rails")
+libView.openView(libm.getViewItem(cellItem, "layout"))
+pump(2)
+railScene = window.openViews.get(ddef.viewNameTuple("work", "rails", "layout")).centralW.scene
+strapped = lplace.placeRow(railScene, {"library": "work", "prefix": "", "tap": "pwtap",
+                                       "tapEvery": 20.0})
+pump(0.5)
+hits, _checked, _seconds = ldrc.checkScene(railScene)
+pieces = {}
+for netName, pins in railScene.schematicNetPins().items():
+    pieces[netName] = len({id(railScene.groupOfPin(pin)) for pin in pins})
+result["straps"] = {"rows": strapped.rows, "straps": strapped.straps, "pieces": pieces,
+                    "hits": sorted({v.rule for v in hits}), "message": strapped.message,
+                    "where": [[v.rule, list(v.box)] for v in hits][:6]}
 print("RESULT " + json.dumps(result), flush=True)
 os._exit(0)
