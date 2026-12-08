@@ -95,6 +95,8 @@ PURPOSES = {
     "revoedaEditor/fileio/importVacask.py": "VACASK netlist import into cellviews.",
     "revoedaEditor/fileio/importVeriloga.py": "Verilog-A module import into cellviews.",
     "revoedaEditor/fileio/importXschem.py": "Xschem schematic and symbol import into native schematic and symbol cellviews.",
+    "revoedaEditor/fileio/importMag.py": "Magic layout (``.mag``) reader: cells, placements and labels, turned into a mask-layer library through ``magicTech``.",
+    "revoedaEditor/fileio/magicTech.py": "Magic technology file reader and the rule steps that turn the editor's drawn layers into mask layers.",
     "revoedaEditor/fileio/layoutEncoder.py": "``layoutEncoder`` — json.JSONEncoder mapping layout scene items to ``Rect/Path/Via/Pin/Label/Polygon/Inst/Pcell/Multipart`` records (scene-origin-relative coordinates, optional ``sdl`` metadata).",
     "revoedaEditor/fileio/loadJSON.py": "JSON→scene reconstruction: ``schematicItems``/``layoutItems`` loaders, symbol pin locators, draft-symbol fallback for missing libraries, PCell instance creation.",
     "revoedaEditor/fileio/schematicEncoder.py": "``schematicEncoder`` — scene items → ``sys/scn/scp/txt/pin/label/attr/net`` JSON records.",

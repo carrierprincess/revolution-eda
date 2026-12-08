@@ -7,6 +7,7 @@
 import json
 import logging
 import os
+import re
 import shutil
 from datetime import date, timedelta
 from functools import partial
@@ -71,6 +72,8 @@ from revoedaEditor.backend import pluginApi
 import revoedaEditor.fileio.importEDIF as impedif
 import revoedaEditor.fileio.importGDS as igds
 import revoedaEditor.fileio.importLayp as imlyp
+import revoedaEditor.fileio.importMag as impmag
+import revoedaEditor.fileio.magicTech as mtech
 import revoedaEditor.fileio.importSpectre as impspectre
 import revoedaEditor.fileio.importSpice as impspice
 import revoedaEditor.fileio.importVacask as impvacask
@@ -482,6 +485,7 @@ class MainWindow(QMainWindow):
         self.importTools.addAction(self.importVacaskAction)
         self.importTools.addAction(self.importLaypFileAction)
         self.importTools.addAction((self.importXschSymAction))
+        self.importTools.addAction(self.importMagAction)
         self.importTools.addAction(self.importGDSAction)
         self.importTools.addAction(self.importEDIFAction)
         self.pluginsMenu.addAction(self.setupPluginsAction)
@@ -550,6 +554,9 @@ class MainWindow(QMainWindow):
         self.importXschSymAction = QAction(
             importVerilogaIcon, "Import Xschem Schematics and Symbols...", self
         )
+        self.importMagAction = QAction(importVerilogaIcon, "Import Magic Layouts (.mag)...", self)
+        self.importMagAction.setToolTip(
+            "Read .mag layouts as mask layers, by the rules of the kit's technology file")
         self.importGDSAction = QAction(importVerilogaIcon, "Import GDS...", self)
         self.importGDSAction.setToolTip("Import GDS to Layout")
         self.importEDIFAction = QAction(
@@ -642,6 +649,7 @@ class MainWindow(QMainWindow):
         self.importVacaskAction.triggered.connect(self.importVacaskClick)
         self.importLaypFileAction.triggered.connect(self.importLaypClick)
         self.importXschSymAction.triggered.connect(self.importXschSymClick)
+        self.importMagAction.triggered.connect(self.importMagClick)
         self.optionsAction.triggered.connect(self.optionsClick)
         self.importGDSAction.triggered.connect(self.importGDSClick)
         self.importEDIFAction.triggered.connect(self.importEDIFClick)
@@ -1554,6 +1562,52 @@ class MainWindow(QMainWindow):
         self.libraryBrowser.designView.reworkDesignLibrariesView(self.libraryDict)
         for line in report.lines():
             self.logger.info(f"Xschem import: {line}")
+        return report
+
+    def importMagClick(self):
+        files, _ = QFileDialog.getOpenFileNames(
+            self, "Import Magic Layouts", str(self.runPath), "Magic layout (*.mag)")
+        if files:
+            self.importMagFiles(files)
+
+    def importMagFiles(self, files, libraryName=None, techFile=None):
+        """Read Magic layout files, and the cells they place, into a layout
+        library of this project. Mask layers are worked out by the rules of
+        the kit's technology file. Returns the import's report, or None when
+        there is no technology file to go by."""
+        files = [Path(file) for file in files]
+        if techFile is None:
+            wanted = impmag.readMag(files[0]).tech
+            techFile = mtech.findTech(wanted, [file.parent for file in files])
+            if techFile is None:
+                techFile, _ = QFileDialog.getOpenFileName(
+                    self, f"Technology File {wanted}.tech (in the kit's libs.tech folder)",
+                    str(files[0].parent), "Technology file (*.tech)")
+                if not techFile:
+                    return None
+        try:
+            made, report = impmag.library(files, techFile)
+        except Exception as e:
+            self.logger.error(f"Magic layout import failed: {e}")
+            return None
+        libraryName = libraryName or re.sub(r"[^A-Za-z0-9_.\-]", "_", files[0].parent.name) \
+            or "magImport"
+        libraryPath = Path(self.libraryDict.get(libraryName)
+                           or self.runPath / "libraries" / libraryName)
+        libraryPath.mkdir(parents=True, exist_ok=True)
+        libraryPath.joinpath("revoeda.lib").touch(exist_ok=True)
+        self.libraryDict[libraryName] = libraryPath
+        self.libraryBrowser.writeLibDefFile(
+            self.libraryDict, self.libraryBrowser.libFilePath)
+        model = self.libraryBrowser.designView.libraryModel
+        libItem = libm.getLibItem(model, libraryName) or model.addLibraryToModel(libraryPath)
+        for cell in made.cells:  # a cell read again replaces its earlier layout
+            libraryPath.joinpath(cell.name, "layout.json").unlink(missing_ok=True)
+        importer = igds.gdsImporter(self, files[0], libItem, library=made)
+        importer.mergeMode = True
+        importer.importGDS()
+        for line in report.lines():
+            self.logger.info(f"Magic layout import: {line}")
         return report
 
     def importGDSClick(self):

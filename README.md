@@ -94,6 +94,8 @@ out, check it, extract it and simulate it in one window. It is written in Python
 | Parasitic extraction | Built in: wiring resistance and capacitance, as a post-layout netlist. |
 | Simulation | ngspice from a testbench, before or after layout, per corner. Waveform viewer included. |
 | GDS import and export | Working. Layers the kit lacks are skipped on import and listed. |
+| Xschem import | **File > Import** reads xschem schematics and symbols into native views, hierarchy included. Simulation command blocks come in as netlist text. What cannot be carried over is counted in the import's report. |
+| Magic layout import | **File > Import** reads `.mag` layouts and the cells they place. Mask layers (implants, wells, contact cuts) are worked out by the rules in the kit's own technology file. |
 | Standard cells | SKY130: **File > Add Standard Cells** fetches foundry cells by name with layout, netlist and symbol. |
 | Tiny Tapeout | SKY130 analog tiles from a template or an imported project. A ring oscillator tile with a divide-by-1024 passes Tiny Tapeout's precheck. |
 | Portable builds | Scripts for Linux and Windows. Untested on Windows. |

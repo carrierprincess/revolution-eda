@@ -42,10 +42,12 @@ class gdsImporter:
         parent: QMainWindow,
         inputFile: pathlib.Path,
         importLibItem: libb.libraryItem,
+        library: gdstk.Library | None = None,
     ):
         self._parent = parent
         self.inputFile = inputFile
-        self._gdsLibrary = gdstk.read_gds(str(inputFile))
+        # a library already in memory (made by another reader) is taken as it is
+        self._gdsLibrary = library if library is not None else gdstk.read_gds(str(inputFile))
         self._gdsLibrary.set_property("name", str(inputFile.stem))
         self._libraryModel = self._parent.libraryBrowser.designView.libraryModel
         self._libItem = importLibItem
