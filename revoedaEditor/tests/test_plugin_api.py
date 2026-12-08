@@ -432,7 +432,7 @@ def test_update_check_throttle(qapp, app_logger, tmp_path, monkeypatch):
     loader._threadPool = _FakePool()
 
     # Default registryUrl points to carrierprincess's GitHub manifest
-    assert "carrierprincess/revolution-eda" in loader.registryUrl
+    assert "revoeda.com/registry/" in loader.registryUrl
 
     # Empty registryUrl skips network check cleanly
     loader.registryUrl = ""

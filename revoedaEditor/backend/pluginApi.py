@@ -43,11 +43,11 @@ from pathlib import Path
 # negotiation fields documented above.
 PLUGIN_API_VERSION = 2
 
-# Community plugin catalog hosted directly on carrierprincess's GitHub
+# Community plugin catalog on the project's site
 # (overridable via REVOEDA_PLUGIN_REGISTRY_URL).
 DEFAULT_REGISTRY_URL = os.environ.get(
     "REVOEDA_PLUGIN_REGISTRY_URL",
-    "https://raw.githubusercontent.com/carrierprincess/revolution-eda/main/registry/plugins.json",
+    "https://revoeda.com/registry/plugins.json",
 )
 
 # Named core services a plugin may hard-require via ``requires_core``.

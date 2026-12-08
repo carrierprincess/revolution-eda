@@ -210,11 +210,7 @@ class PluginRegistryWindow(QMainWindow):
 
         if not self._registry:
             self.desc.setPlainText(
-                f"Registry: {self.registry_url}\n\n"
-                "No community plugins are published yet.\n\n"
-                "To publish plugins for users, add entries to registry/plugins.json "
-                "on GitHub (carrierprincess/revolution-eda) pointing to your plugin "
-                "release .zip or .py URLs."
+                "No community plugins are published yet."
             )
 
         self.tableWidget.setRowCount(len(self._registry))

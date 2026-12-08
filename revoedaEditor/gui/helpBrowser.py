@@ -425,9 +425,8 @@ class aboutDialog(QDialog):
             "with modifications, based on Revolution EDA "
             "(© 2024–2026 Revolution Semiconductor)</p>"
             "<p><strong>License:</strong> Mozilla Public License 2.0</p>"
-            "<p><strong>GitHub:</strong> "
-            "<a href='https://github.com/carrierprincess/revolution-eda'>"
-            "carrierprincess/revolution-eda</a></p>"
+            "<p><strong>Home:</strong> "
+            "<a href='https://revoeda.com'>revoeda.com</a></p>"
         )
         aboutLabel.setWordWrap(True)
         aboutLabel.setOpenExternalLinks(True)

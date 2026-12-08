@@ -420,7 +420,7 @@ class MainWindow(QMainWindow):
             "(based on Revolution EDA, MPL-2.0)."
         )
         self.logger.info(
-            "Repository: https://github.com/carrierprincess/revolution-eda"
+            "Home: https://revoeda.com"
         )
 
     def _setLayoutWorkbench(self, enabled: bool) -> None:
