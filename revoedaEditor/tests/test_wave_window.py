@@ -395,3 +395,147 @@ def test_a_tone_and_its_harmonic_are_not_taken_for_a_two_tone_test():
     y = 0.6 * np.sin(2 * math.pi * 1e9 * t) + 0.5 * np.sin(2 * math.pi * 2e9 * t)
     text = plot.measureSpectrum(*plot.spectrumOf(t, y))
     assert text.startswith("fundamental=1 GHz") and "IM3" not in text
+
+
+def benchWithResults(qtbot, tmp_path):
+    bench = sim.SimMainWindow()
+    qtbot.addWidget(bench)
+    bench.benchState["analyses"] = [
+        {"type": "tran", "enabled": True, "params": {"tstep": "5n", "tstop": "5u"}},
+        {"type": "ac", "enabled": True,
+         "params": {"sweepType": "DEC", "points": "20", "fstart": "1k", "fstop": "1G"}},
+    ]
+    bench._refreshUiFromState()
+    deck = tmp_path / "rc.cir"
+    deck.write_text(RC_DECK, encoding="utf-8")
+    bench._runWithBuiltinEngine(deck)
+    return bench
+
+
+def test_plot_shows_the_window_as_it_was_left_without_running_again(qtbot, tmp_path, monkeypatch):
+    bench = benchWithResults(qtbot, tmp_path)
+    window = bench.plotWindow
+    qtbot.addWidget(window)
+    window.tabs.setCurrentWidget(window.fixedTabs["Bode"])
+    monkeypatch.setattr(bench, "_runWithBuiltinEngine",
+                        lambda *a, **k: pytest.fail("Plot must not run the simulation"))
+    assert bench.plotLastResults() is window
+    assert window.currentPlotTab() is window.fixedTabs["Bode"]  # left where it was
+
+
+def test_plot_puts_every_analysis_back_after_the_window_was_closed(qtbot, tmp_path, monkeypatch):
+    import shiboken6
+    bench = benchWithResults(qtbot, tmp_path)
+    shiboken6.delete(bench.plotWindow)
+    monkeypatch.setattr(bench, "_runWithBuiltinEngine",
+                        lambda *a, **k: pytest.fail("Plot must not run the simulation"))
+    window = bench.plotLastResults()
+    qtbot.addWidget(window)
+    assert window is bench.plotWindow and shiboken6.isValid(window)
+    assert window.fixedTabs["Waves"].curves and window.fixedTabs["Bode"].curves
+    assert window.currentPlotTab() is window.fixedTabs["Waves"]  # the bench lists it first
+
+
+def test_plot_on_a_bench_that_has_not_run_says_so_and_opens_nothing(qtbot):
+    bench = sim.SimMainWindow()
+    qtbot.addWidget(bench)
+    assert bench.plotLastResults() is None
+    assert bench.plotWindow is None
+    assert "run a simulation first" in bench.statusLine.text()
+
+
+class _Workspace:
+    """As much of the main window as the Plot button looks at."""
+
+    def __init__(self, benches=(), front=None):
+        self._simWindows = list(benches)
+        self.shown = []
+        self.message = ""
+        outer = self
+
+        class _Sub:
+            def widget(self):
+                return front
+
+        class _Area:
+            def activeSubWindow(self):
+                return _Sub() if front is not None else None
+
+        class _Central:
+            mdiArea = _Area()
+
+        class _Bar:
+            def showMessage(self, text, _ms=0):
+                outer.message = text
+
+        self.centralW = _Central()
+        self._bar = _Bar()
+
+    def statusBar(self):
+        return self._bar
+
+
+def test_the_plot_button_asks_the_bench_that_has_results(qtbot, tmp_path):
+    import revoedaEditor.gui.revoedaMain as revoedaMain
+    idle = sim.SimMainWindow()
+    qtbot.addWidget(idle)
+    ran = benchWithResults(qtbot, tmp_path)
+    qtbot.addWidget(ran.plotWindow)
+    asked = []
+    ran.plotLastResults = lambda: asked.append("ran")
+    idle.plotLastResults = lambda: asked.append("idle")
+    revoedaMain.MainWindow._launchQuickPlot(_Workspace([idle, ran]))
+    assert asked == ["ran"]
+
+
+def test_the_plot_button_with_no_results_opens_one_viewer_and_says_why(qtbot):
+    import revoedaEditor.gui.revoedaMain as revoedaMain
+    workspace = _Workspace()
+    revoedaMain.MainWindow._launchQuickPlot(workspace)
+    (first,) = workspace._plotWindows
+    qtbot.addWidget(first)
+    revoedaMain.MainWindow._launchQuickPlot(workspace)
+    assert workspace._plotWindows == [first]  # the same one, not a second
+    assert "No simulation results yet" in workspace.message
+
+
+
+def test_traces_are_drawn_smooth_and_thick_enough_to_read(qtbot, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QPainter
+
+    bench = benchWithResults(qtbot, tmp_path)
+    window = bench.plotWindow
+    qtbot.addWidget(window)
+    tab = window.fixedTabs["Waves"]
+    assert tab.graphicsWidget.renderHints() & QPainter.RenderHint.Antialiasing
+    for _name, curve, _color in tab.curves:
+        assert curve.opts["antialias"] is True
+        pen = curve.opts["pen"]
+        assert pen.widthF() >= 2.4 and pen.joinStyle() == Qt.PenJoinStyle.RoundJoin
+
+
+def test_the_axes_fit_the_traces_when_they_are_first_drawn(qtbot, tmp_path):
+    bench = benchWithResults(qtbot, tmp_path)
+    window = bench.plotWindow
+    qtbot.addWidget(window)
+    window.fixedTabs["Waves"].primaryPlot.getViewBox().updateAutoRange()
+    (low, high), _y = window.fixedTabs["Waves"].primaryPlot.viewRange()
+    assert high < 1e-4  # a 5 us run, not the empty plot's 0 to 1
+
+
+def test_only_the_tabs_with_results_are_shown(qtbot, tmp_path):
+    empty = plot.WaveformPlotWindow(parent=None)
+    qtbot.addWidget(empty)
+    shown = lambda w: [w.tabs.tabText(i) for i in range(w.tabs.count()) if w.tabs.isTabVisible(i)]
+    assert shown(empty) == ["Waves"]  # somewhere to load a results file into
+    bench = benchWithResults(qtbot, tmp_path)  # a transient and an AC sweep
+    qtbot.addWidget(bench.plotWindow)
+    assert shown(bench.plotWindow)[:3] == ["Waves", "Spectrum", "Bode"]
+    assert "Smith" not in shown(bench.plotWindow) and "DC" not in shown(bench.plotWindow)
+
+
+def test_the_title_has_no_empty_brackets(qtbot, tmp_path):
+    bench = benchWithResults(qtbot, tmp_path)
+    qtbot.addWidget(bench.plotWindow)
+    assert "()" not in bench.plotWindow.windowTitle()

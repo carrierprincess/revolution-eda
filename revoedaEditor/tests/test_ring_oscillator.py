@@ -90,7 +90,8 @@ def test_an_older_starter_project_gains_the_ring_without_losing_edits(tmp_path):
     demo = project / "libraries" / "ihp_demo"
     (demo / "inv").mkdir(parents=True)
     (demo / "inv" / "layout.json").write_text("edited")
-    assert starter.addNewStarterCells(project) == ["ring5", "tb_inv", "tb_ring5"]
+    assert starter.addNewStarterCells(project) == [
+        "ring5", "tb_atten", "tb_inv", "tb_ring5"]
     assert (demo / "inv" / "layout.json").read_text() == "edited"
     assert (demo / "ring5" / "layout.json").is_file()
     assert starter.addNewStarterCells(project) == []

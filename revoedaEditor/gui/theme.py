@@ -25,9 +25,10 @@
 """The application's colors.
 
 RevoEDA is dark unless told otherwise, the same on every desktop, so a
-layout and its layer colors look the same to everyone. ``REVOEDA_THEME``
-in the environment or a project's ``.env`` chooses another: ``light``, or
-``system`` to follow the desktop's own colors.
+layout and its layer colors look the same to everyone. Options > Theme
+chooses another and remembers it: light, or the desktop's own colors.
+``REVOEDA_THEME`` in the environment or a project's ``.env`` (``dark``,
+``light`` or ``system``) overrides what was remembered.
 """
 
 from __future__ import annotations
@@ -64,10 +65,31 @@ _LIGHT = {
 _DISABLED = {"dark": (116, 122, 128), "light": (160, 164, 168)}
 
 
-def chosen() -> str:
-    """The theme asked for: ``dark`` unless the environment names another."""
+def forced() -> str | None:
+    """The theme the environment insists on, if it names one."""
     name = os.environ.get("REVOEDA_THEME", "").strip().lower()
-    return name if name in CHOICES else "dark"
+    return name if name in CHOICES else None
+
+
+def remembered() -> str | None:
+    """The theme chosen in the Options menu on an earlier day."""
+    import revoedaEditor.backend.editFunctions as edf
+
+    name = str(edf.appSettings().value("interface/theme", "") or "").strip().lower()
+    return name if name in CHOICES else None
+
+
+def remember(name: str) -> None:
+    import revoedaEditor.backend.editFunctions as edf
+
+    settings = edf.appSettings()
+    settings.setValue("interface/theme", name)
+    settings.sync()
+
+
+def chosen() -> str:
+    """The theme to use: the environment's, else the remembered one, else dark."""
+    return forced() or remembered() or "dark"
 
 
 def palette(name: str) -> QPalette:
@@ -85,7 +107,13 @@ def palette(name: str) -> QPalette:
 def apply(app, name: str | None = None) -> str:
     """Give the application its theme and return the one used."""
     name = name or chosen()
-    if name != "system":
+    if not hasattr(app, "_desktopLook"):  # what the desktop gave, kept for "system"
+        app._desktopLook = (app.style().objectName(), QPalette(app.palette()))
+    if name == "system":
+        style, colors = app._desktopLook
+        app.setStyle(style)
+        app.setPalette(colors)
+    else:
         app.setStyle("Fusion")  # the style that takes its colors from the palette alone
         app.setPalette(palette(name))
     return name

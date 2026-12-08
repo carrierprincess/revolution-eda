@@ -52,3 +52,8 @@ def test_generating_again_replaces_the_fill(run):
 
 def test_undo_takes_the_fill_out(run):
     assert run["afterUndo"]["instances"] == [] and run["afterUndo"]["fillShapes"] == {}
+
+
+def test_the_main_toolbar_runs_on_f7_and_plots_on_f8(run):
+    assert run["runAndPlot"] == [["Run Sim", "F7"], ["Plot", "F8"]]
+    assert "Waveforms" not in run["toolbar"]

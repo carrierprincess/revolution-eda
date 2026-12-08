@@ -964,6 +964,15 @@ def spectrumDataset(dataset: "SimulationDataset", expressions: list[str]) -> "Si
     return made
 
 
+def _tracePen(color, width: float):
+    """The pen a trace is drawn with: round joins and ends, so a steep edge
+    is one smooth stroke instead of a stair of segments."""
+    pen = pg.mkPen(color=color, width=width)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    return pen
+
+
 class _PlotTab(QWidget):
     """Single tab inside ``WaveformPlotWindow`` with interactive legend & cursors.
 
@@ -992,6 +1001,7 @@ class _PlotTab(QWidget):
         self.readout.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.readout)
         self.graphicsWidget = pg.GraphicsLayoutWidget()
+        self.graphicsWidget.setAntialiasing(True)  # smooth edges on every trace
         layout.addWidget(self.graphicsWidget, 1)
 
         self.cursorReadout = QLabel("Cursors: off (click 'Cursors' to measure ΔX / ΔY / 1/ΔX)")
@@ -1063,7 +1073,7 @@ class _PlotTab(QWidget):
             if row > 0:
                 self.graphicsWidget.nextRow()
             p = self.graphicsWidget.addPlot()
-            p.showGrid(x=showGrid, y=showGrid, alpha=0.28)
+            p.showGrid(x=showGrid, y=showGrid, alpha=0.13)  # behind the traces, not over them
             p.setLogMode(x=logX, y=logY)
             for side in ("bottom", "left"):
                 p.getAxis(side).setPen(fgColor)
@@ -1077,7 +1087,11 @@ class _PlotTab(QWidget):
                 p.setLabel("left", axisLabel)
             if plotItem is not None:
                 p.setXLink(plotItem)
-            legend = p.addLegend(offset=(12, 12))
+            # top right with a backing: readable, and clear of where a trace starts
+            legend = p.addLegend(
+                offset=(-12, 12),
+                brush=pg.mkBrush(11, 16, 27, 215) if self.darkTheme
+                else pg.mkBrush(255, 255, 255, 215))
             plotItem = p
             if self.primaryPlot is None:
                 self.primaryPlot = p
@@ -1113,9 +1127,9 @@ class _PlotTab(QWidget):
                         mask = x > 0
                         x, y = x[mask], y[mask]
                     color = QColor(palette[traceCounter % len(palette)])
-                    pen = pg.mkPen(color=color, width=2.0)
+                    pen = _tracePen(color, 2.4)
                     traceName = f"{expr} [{run.label}]" if run.label else expr
-                    curve = plotItem.plot(x, y, pen=pen, name=traceName)
+                    curve = plotItem.plot(x, y, pen=pen, name=traceName, antialias=True)
                     idx = len(self.curves)
                     self.curves.append((traceName, curve, color))
                     self._bindLegendClick(legend, curve, idx)
@@ -1167,7 +1181,7 @@ class _PlotTab(QWidget):
                 gamma = np.asarray(res, dtype=complex)
                 color = QColor(palette[counter % len(palette)])
                 traceName = f"{expr} [{run.label}]" if run.label else expr
-                curve = p.plot(np.real(gamma), np.imag(gamma), pen=pg.mkPen(color=color, width=2.0),
+                curve = p.plot(np.real(gamma), np.imag(gamma), pen=_tracePen(color, 2.4), antialias=True,
                                name=traceName)
                 middle = len(gamma) // 2
                 dot = pg.ScatterPlotItem([gamma[middle].real], [gamma[middle].imag], size=9,
@@ -1220,9 +1234,9 @@ class _PlotTab(QWidget):
             self.highlightedIndex = idx
         for i, (_name, curve, col) in enumerate(self.curves):
             if self.highlightedIndex is None:
-                curve.setPen(pg.mkPen(color=col, width=2.0))
+                curve.setPen(_tracePen(col, 2.4))
             elif i == self.highlightedIndex:
-                curve.setPen(pg.mkPen(color=col, width=3.4))
+                curve.setPen(_tracePen(col, 3.6))
             else:
                 dim = QColor(col)
                 dim.setAlpha(70)
@@ -1488,6 +1502,7 @@ class WaveformPlotWindow(QMainWindow):
         self.opTable.horizontalHeader().setStretchLastSection(True)
         self.opTable.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._keepOpen(self.tabs.addTab(self.opTable, "Op Point"))
+        self._showFilledTabs()
 
     def _keepOpen(self, index: int) -> None:
         """A tab that is always there has no close button."""
@@ -1509,6 +1524,17 @@ class WaveformPlotWindow(QMainWindow):
             return "Bode"
         return "DC"
 
+    def _showFilledTabs(self) -> None:
+        """Show a tab only for an analysis that has results, so a run is not
+        met by a row of empty graphs. With nothing at all, Waves stays, with
+        its hint."""
+        filled = {title: bool(tab.curves) for title, tab in self.fixedTabs.items()}
+        if not any(filled.values()) and not self.opTable.rowCount():
+            filled["Waves"] = True
+        for title, tab in self.fixedTabs.items():
+            self.tabs.setTabVisible(self.tabs.indexOf(tab), filled[title])
+        self.tabs.setTabVisible(self.tabs.indexOf(self.opTable), self.opTable.rowCount() > 0)
+
     def _fillOpPoint(self, dataset: SimulationDataset) -> None:
         rows = [(name, value, "V") for name, value in sorted(dataset.dcOpVoltages.items())] \
             + [(name, value, "A") for name, value in sorted(dataset.dcOpCurrents.items())]
@@ -1516,6 +1542,7 @@ class WaveformPlotWindow(QMainWindow):
         for row, (name, value, unit) in enumerate(rows):
             self.opTable.setItem(row, 0, QTableWidgetItem(name))
             self.opTable.setItem(row, 1, QTableWidgetItem(_eng(float(value), unit)))
+        self._showFilledTabs()
 
     # the calculator's quick buttons: label, and the function the text is wrapped in
     CALC_BUTTONS = (("dB20", "db20"), ("Phase", "phase"), ("Mag", "mag"), ("Max", "ymax"),
@@ -1652,7 +1679,8 @@ class WaveformPlotWindow(QMainWindow):
         self.gridCheck.setChecked(True)
         self.cursorsCheck = QCheckBox("Cursors")
         self.darkCheck = QCheckBox("Dark Theme")
-        self.darkCheck.setChecked(True)
+        # dark plots unless the application was put on a light theme
+        self.darkCheck.setChecked(self.palette().window().color().lightness() < 128)
 
         for chk in (self.logXCheck, self.logYCheck, self.gridCheck):
             chk.toggled.connect(lambda _: self._replotActiveTab())
@@ -1712,8 +1740,8 @@ class WaveformPlotWindow(QMainWindow):
         tab = self.fixedTabs[title]
         tab.dataset = tab.source = dataset
         tab._activeExpressions = list(exprs)
+        self._draw(tab)  # the tab appears once it has something in it
         self.tabs.setCurrentWidget(tab)
-        self._draw(tab)
 
     def beginResults(self) -> None:
         """A new simulation is about to deliver its results."""
@@ -1722,7 +1750,8 @@ class WaveformPlotWindow(QMainWindow):
     def _useDataset(self, dataset: SimulationDataset) -> None:
         """Make a result the one the signal list and the calculator work on."""
         self.dataset = dataset
-        self.setWindowTitle(f"RevoEDA — Waveform Viewer ({dataset.title})")
+        self.setWindowTitle("RevoEDA — Waveform Viewer"
+                            + (f" ({dataset.title})" if str(dataset.title or "").strip() else ""))
         self.signalList.clear()
         for sig in dataset.signalNames():
             self.signalList.addItem(sig)
@@ -1745,6 +1774,8 @@ class WaveformPlotWindow(QMainWindow):
         if not tab.curves and getattr(tab, "hint", ""):
             tab.readout.setText(tab.hint)
             tab.readout.setVisible(True)
+        if hasattr(self, "opTable"):
+            self._showFilledTabs()
 
     def _onAddExprClicked(self) -> None:
         expr = self.exprInput.text().strip()
@@ -1987,11 +2018,13 @@ def backAnnotateSchematic(schematicEditorWindow,
 
 
 def openStandalonePlotter(mainWindow) -> WaveformPlotWindow:
-    """Open a ``WaveformPlotWindow`` inside the workspace from ``MainWindow -> Tools``."""
-    win = WaveformPlotWindow(parent=None)
-    if not hasattr(mainWindow, "_plotWindows"):
-        mainWindow._plotWindows = []
-    mainWindow._plotWindows.append(win)
+    """The waveform window for results files, from ``MainWindow -> Tools``:
+    one window, shown again when it is already open."""
+    import shiboken6
+
+    kept = [w for w in getattr(mainWindow, "_plotWindows", []) if shiboken6.isValid(w)]
+    win = kept[-1] if kept else WaveformPlotWindow(parent=None)
+    mainWindow._plotWindows = kept if kept else [win]
     host = getattr(mainWindow, "registerWorkspaceWindow", None)
     if callable(host):
         host(win)
@@ -2003,6 +2036,8 @@ def openStandalonePlotter(mainWindow) -> WaveformPlotWindow:
 
 def plotResults(simWindow) -> WaveformPlotWindow | None:
     """Plot the active dataset or output expressions from ``SimMainWindow``."""
+    if hasattr(simWindow, "plotLastResults"):
+        return simWindow.plotLastResults()
     if hasattr(simWindow, "openWaveformPlotter"):
         return simWindow.openWaveformPlotter()
     return None

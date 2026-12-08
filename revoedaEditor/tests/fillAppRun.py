@@ -63,6 +63,11 @@ pump(1.5)
 editor = next(w for key, w in mainWindow.openViews.items() if key.viewName == "layout")
 scene = editor.centralW.scene
 result: dict = {"checkMenu": [action.text() for action in editor.menuCheck.actions()]}
+result["runAndPlot"] = [
+    (action.iconText(), action.shortcut().toString())
+    for action in (mainWindow.quickRunSimAction, mainWindow.quickPlotAction)]
+result["toolbar"] = [action.iconText() for action in mainWindow.workspaceToolbar.actions()
+                     if action.iconText()]
 layers = {f"{layer.name}.{layer.purpose}": layer
           for layer in importPDKModule("layoutLayers").pdkAllLayers}
 scale = ldrc._unitsPerNm()

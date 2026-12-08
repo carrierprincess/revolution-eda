@@ -36,9 +36,11 @@ import numpy as np
 from PySide6.QtCore import QProcess, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QCheckBox,
     QComboBox,
+    QFrame,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -53,6 +55,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -201,6 +204,9 @@ def defaultRevbenchData(libName: str = "", cellName: str = "",
             "nodeset": {},
             "options": {"reltol": "1e-4", "abstol": "1e-12", "vntol": "1e-6"},
             "pvt": {"corners": ["TT"], "temps": [27.0]},
+            # the analyses are chosen from the schematic's sources at each
+            # run, until the user chooses their own
+            "autoAnalyses": True,
             "variables": [],
             "sweeps": [],
             "analyses": [
@@ -1178,6 +1184,139 @@ class _AnalysisDialog(QDialog):
 # ---------------------------------------------------------------------------
 
 
+ANALYSIS_NAMES = {
+    "tran": "Transient", "dc": "DC Sweep", "ac": "AC", "sp": "S-Parameters",
+    "op": "Operating Point", "noise": "Noise", "hb": "Harmonic Balance",
+}
+# the analyses one press adds, in the order they are offered
+QUICK_ANALYSES = ("tran", "dc", "ac", "sp", "op", "noise")
+
+
+def _quantity(text, unit: str) -> str:
+    """A setting as it is read aloud: ``12n`` seconds -> ``12 ns``."""
+    try:
+        return revplot._eng(parseSpiceValue(text), unit)
+    except Exception:
+        return f"{text} {unit}".strip()
+
+
+def analysisInWords(analysis: dict) -> str:
+    """What an analysis will do, in a sentence instead of a list of settings."""
+    kind = str(analysis.get("type", "tran")).lower()
+    p = analysis.get("params", {}) or {}
+    sweeps = {"DEC": "per decade", "OCT": "per octave", "LIN": "in all"}
+    if kind == "tran":
+        text = f"Run for {_quantity(p.get('tstop', '10n'), 's')}"
+        step = str(p.get("tstep", "")).strip()
+        if step:
+            text += f", a point every {_quantity(step, 's')}"
+        start = str(p.get("tstart", "0")).strip()
+        if start not in ("", "0"):
+            text += f", kept from {_quantity(start, 's')}"
+        return text + (", from the initial conditions" if p.get("uic") else "")
+    if kind == "dc":
+        return (f"Sweep {p.get('source', 'V1')} from {_quantity(p.get('start', '0'), 'V')} "
+                f"to {_quantity(p.get('stop', '1.8'), 'V')} "
+                f"in steps of {_quantity(p.get('step', '0.05'), 'V')}")
+    if kind in ("ac", "sp"):
+        text = (f"{_quantity(p.get('fstart', '1'), 'Hz')} to "
+                f"{_quantity(p.get('fstop', '1G'), 'Hz')}, {p.get('points', '20')} points "
+                f"{sweeps.get(str(p.get('sweepType', 'DEC')).upper(), '')}").strip()
+        if kind == "sp":
+            text += ", with noise figure" if p.get("noise", True) else ""
+        return text
+    if kind == "op":
+        return "The DC voltages and currents with nothing moving"
+    if kind == "noise":
+        return (f"Noise at {p.get('output', 'out')} from source {p.get('source', 'V1')}, "
+                f"{_quantity(p.get('fstart', '1'), 'Hz')} to {_quantity(p.get('fstop', '1G'), 'Hz')}")
+    return ", ".join(f"{k}={v}" for k, v in p.items())
+
+
+def suggestedAnalysis(kind: str, deck: str = "") -> dict:
+    """An analysis ready to run, its settings taken from the sources in the
+    netlist where it has any: a transient long enough for two periods of the
+    pulse, a DC sweep of the input over its swing."""
+    pulse = dc = first = None
+    for line in deck.splitlines():
+        words = line.split()
+        if len(words) < 4 or not words[0].upper().startswith("V"):
+            continue
+        rest = " ".join(words[3:])
+        first = first or words[0]
+        found = re.search(r"PULSE\s*\(([^)]*)\)", rest, re.IGNORECASE)
+        if found and pulse is None:
+            values = found.group(1).replace(",", " ").split()
+            if len(values) >= 7:
+                pulse = (words[0], values)
+        elif dc is None:
+            level = re.search(r"\bDC\s+(\S+)", rest, re.IGNORECASE)
+            if level:
+                dc = (words[0], level.group(1))
+    if kind == "tran":
+        params = {"tstep": "10p", "tstop": "10n", "tstart": "0", "uic": False}
+        if pulse:
+            try:
+                period = parseSpiceValue(pulse[1][6])
+                params["tstop"] = f"{2 * period:g}"
+                params["tstep"] = f"{period / 1000:g}"
+            except Exception:
+                pass
+    elif kind == "dc":
+        params = {"source": (pulse or dc or (first or "V1",))[0], "start": "0",
+                  "stop": "1.8", "step": "0.01"}
+        try:
+            if pulse:
+                low, high = sorted(parseSpiceValue(v) for v in pulse[1][:2])
+                params.update(start=f"{low:g}", stop=f"{high:g}", step=f"{(high - low) / 200:g}")
+            elif dc:
+                high = parseSpiceValue(dc[1])
+                params.update(stop=f"{high:g}", step=f"{high / 200:g}")
+        except Exception:
+            pass
+    elif kind == "ac":
+        params = {"sweepType": "DEC", "points": "20", "fstart": "1", "fstop": "10G"}
+    elif kind == "sp":
+        params = {"sweepType": "DEC", "points": "20", "fstart": "10Meg", "fstop": "10G",
+                  "noise": True}
+    elif kind == "noise":
+        params = {"output": "out", "source": (pulse or dc or (first or "V1",))[0],
+                  "sweepType": "DEC", "points": "20", "fstart": "1", "fstop": "1G"}
+    else:
+        params = {}
+    return {"type": kind, "enabled": True, "params": params}
+
+
+def chosenAnalyses(deck: str) -> list[dict]:
+    """The analyses a netlist is plainly drawn for, so a first run needs no
+    setup: S-parameters between ports, a transient for a source that moves,
+    a DC sweep of the input, a frequency sweep for an AC source, and the
+    operating point always."""
+    sources = [" ".join(line.split()[3:]).upper() for line in deck.splitlines()
+               if line[:1].upper() == "V" and len(line.split()) >= 4]
+    moving = any(re.search(r"\b(PULSE|SIN|PWL|EXP|SFFM)\b", text) for text in sources)
+    ports = any("PORTNUM" in text for text in sources)
+    small = any(re.search(r"\bAC\s+[^0\s]", text) for text in sources)
+    kinds = []
+    if ports:
+        kinds.append("sp")
+    if moving:
+        kinds.append("tran")
+    if sources and not ports:
+        kinds.append("dc")
+    if small and not ports:
+        kinds.append("ac")
+    kinds.append("op")
+    return [suggestedAnalysis(kind, deck) for kind in kinds]
+
+
+def valueInWords(value: float, expression: str) -> str:
+    """A result with its unit: a voltage for ``V(...)``, a current for ``I(...)``."""
+    head = expression.strip().lower()
+    unit = "V" if head.startswith("v(") else "A" if head.startswith("i(") else ""
+    return revplot._eng(float(value), unit)
+
+
 class SimMainWindow(QMainWindow):
     """Main window for ``revbench`` simulation setup, netlisting, and runs."""
 
@@ -1338,48 +1477,28 @@ class SimMainWindow(QMainWindow):
         toolsMenu.addAction(calcAct)
 
         # Main Toolbar
-        tb = QToolBar("Simulation Actions", self)
-        self.addToolBar(tb)
-        tb.addAction(saveAct)
-        tb.addAction(simSetupAct)
-        tb.addAction(addAnAct)
-        tb.addAction(addOutAct)
-        tb.addSeparator()
-        tb.addAction(createNetAct)
-        tb.addAction(dispNetAct)
-        tb.addAction(netRunAct)
-        tb.addAction(stopAct)
+        # the actions above stay in the menus; the window itself leads with
+        # the three steps of a run (see _buildFlowStrip)
 
-        # Settings Toolbar (Simulator selector + Temperature + Message line)
-        settingsTb = QToolBar("Simulation Settings", self)
-        self.addToolBarBreak()
-        self.addToolBar(settingsTb)
-        settingsTb.addWidget(QLabel(" Simulator: "))
+        # The conditions of a run; laid out as a form by _buildConditions
         self.simCombo = QComboBox()
         self.simCombo.addItems(["Auto", "Xyce", "VACASK", "Ngspice", "Built-in SPICE"])
         self.simCombo.currentTextChanged.connect(self._onSimulatorChanged)
-        settingsTb.addWidget(self.simCombo)
-
-        settingsTb.addSeparator()
-        settingsTb.addWidget(QLabel(" Temp: "))
+        self.cornerCombo = QComboBox()
+        self.cornerCombo.setEditable(True)  # a kit may name corners this list lacks
+        self.cornerCombo.addItems(kitCorners(self._projectDir()))
         self.tempEdit = QLineEdit("27.0")
         self.tempEdit.setFixedWidth(64)
-        settingsTb.addWidget(self.tempEdit)
         self.tempUnitCombo = QComboBox()
         self.tempUnitCombo.addItems(["C", "K"])
-        settingsTb.addWidget(self.tempUnitCombo)
-
-        settingsTb.addSeparator()
-        self.postLayoutCheck = QCheckBox("Post-layout")
+        self.postLayoutCheck = QCheckBox("With the layout's parasitics")
         self.postLayoutCheck.setToolTip(
             "Simulate cells that have an extracted view (Check ▸ Extract Parasitics in\n"
             "the layout editor) with their extracted netlist instead of the schematic")
-        settingsTb.addWidget(self.postLayoutCheck)
 
-        settingsTb.addSeparator()
-        self.statusLine = QLabel("RevoEDA SAE: Ready")
+        self.statusLine = QLabel("Ready")
         self.statusLine.setStyleSheet("padding-left: 8px; font-weight: bold;")
-        settingsTb.addWidget(self.statusLine)
+        self.statusLine.setWordWrap(True)
 
     def _buildCentralGrid(self) -> None:
         # Outer splitter allows AI Terminal to dock cleanly on the right/bottom
@@ -1391,11 +1510,18 @@ class SimMainWindow(QMainWindow):
         topHSplit = QSplitter(Qt.Orientation.Horizontal)
         botHSplit = QSplitter(Qt.Orientation.Horizontal)
 
+        topHSplit.addWidget(self._buildConditions())
+
         # 1. Top-Left: Analyses
-        anGroup = QGroupBox("Analyses")
+        anGroup = QGroupBox("What to run")
         anLay = QVBoxLayout(anGroup)
         self.analysesTable = QTableWidget(0, 3)
-        self.analysesTable.setHorizontalHeaderLabels(["On", "Type", "Parameters"])
+        self.analysesTable.setHorizontalHeaderLabels(["Run", "Analysis", "What it does"])
+        self.analysesTable.verticalHeader().setVisible(False)
+        self.analysesTable.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.analysesTable.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.analysesTable.setColumnWidth(0, 44)
+        self.analysesTable.setColumnWidth(1, 130)
         self.analysesTable.horizontalHeader().setSectionResizeMode(
             2, QHeaderView.ResizeMode.Stretch
         )
@@ -1403,9 +1529,8 @@ class SimMainWindow(QMainWindow):
         anLay.addWidget(self.analysesTable, 1)
         anBtnRow = QHBoxLayout()
         for label, fn in (
-            ("Add...", self.addOrEditAnalysisDialog),
-            ("Edit...", self.editSelectedAnalysis),
-            ("Delete", self.deleteSelectedAnalysis),
+            ("Change...", self.editSelectedAnalysis),
+            ("Remove", self.deleteSelectedAnalysis),
         ):
             btn = QPushButton(label)
             btn.clicked.connect(fn)
@@ -1415,12 +1540,15 @@ class SimMainWindow(QMainWindow):
         topHSplit.addWidget(anGroup)
 
         # 2. Top-Right: Outputs
-        outGroup = QGroupBox("Outputs")
+        outGroup = QGroupBox("What to plot (empty plots every signal)")
         outLay = QVBoxLayout(outGroup)
         self.outputsTable = QTableWidget(0, 5)
         self.outputsTable.setHorizontalHeaderLabels(
-            ["Name", "Expression", "Plot", "Save", "Value"]
+            ["Name", "Expression", "Plot", "Save", "Last value"]
         )
+        self.outputsTable.verticalHeader().setVisible(False)
+        for column, width in ((2, 46), (3, 46), (4, 150)):
+            self.outputsTable.setColumnWidth(column, width)
         self.outputsTable.horizontalHeader().setSectionResizeMode(
             1, QHeaderView.ResizeMode.Stretch
         )
@@ -1428,8 +1556,7 @@ class SimMainWindow(QMainWindow):
         outBtnRow = QHBoxLayout()
         for label, fn in (
             ("+ Add Output", self.addOutputRow),
-            ("Delete", lambda: self._deleteSelectedRow(self.outputsTable)),
-            ("Plot Now", self.openWaveformPlotter),
+            ("Remove", lambda: self._deleteSelectedRow(self.outputsTable)),
         ):
             btn = QPushButton(label)
             btn.clicked.connect(fn)
@@ -1439,7 +1566,7 @@ class SimMainWindow(QMainWindow):
         topHSplit.addWidget(outGroup)
 
         # 3. Bottom-Left: Simulation Variables
-        varGroup = QGroupBox("Simulation Variables")
+        varGroup = QGroupBox("Variables")
         varLay = QVBoxLayout(varGroup)
         self.varsTable = QTableWidget(0, 2)
         self.varsTable.setHorizontalHeaderLabels(["Variable", "Value"])
@@ -1460,7 +1587,7 @@ class SimMainWindow(QMainWindow):
         botHSplit.addWidget(varGroup)
 
         # 4. Bottom-Right: Parametric Sweeps
-        swpGroup = QGroupBox("Parametric Sweeps (Outer -> Inner)")
+        swpGroup = QGroupBox("Sweeps (outer to inner)")
         swpLay = QVBoxLayout(swpGroup)
         self.sweepsTable = QTableWidget(0, 3)
         self.sweepsTable.setHorizontalHeaderLabels(["On", "Parameter", "Start:Stop:Step / List"])
@@ -1481,12 +1608,160 @@ class SimMainWindow(QMainWindow):
         swpLay.addLayout(swpBtnRow)
         botHSplit.addWidget(swpGroup)
 
+        for index, share in enumerate((2, 5, 5)):  # conditions, what to run, what to plot
+            topHSplit.setStretchFactor(index, share)
+        topHSplit.setSizes([280, 620, 620])
         outerVSplit.addWidget(topHSplit)
         outerVSplit.addWidget(botHSplit)
+        # variables and sweeps are for later runs: out of the way until asked for
+        self.advancedPanes = botHSplit
+        self.advancedToggle = QPushButton("Variables, Sweeps And Corners")
+        self.advancedToggle.setCheckable(True)
+        self.advancedToggle.setFlat(True)
+        self.advancedToggle.toggled.connect(botHSplit.setVisible)
+        botHSplit.setVisible(False)
         lay = QVBoxLayout(gridContainer)
         lay.setContentsMargins(4, 4, 4, 4)
-        lay.addWidget(outerVSplit)
+        lay.addWidget(self._buildFlowStrip())
+        lay.addWidget(outerVSplit, 1)
+        toggleRow = QHBoxLayout()
+        toggleRow.addWidget(self.advancedToggle)
+        toggleRow.addStretch()
+        lay.addLayout(toggleRow)
         self.mainSplitter.addWidget(gridContainer)
+
+    def _buildConditions(self) -> QWidget:
+        """Corner, temperature and the design's variables, each a labelled
+        field, so the conditions of a run are read at a glance."""
+        group = QGroupBox("Conditions")
+        column = QVBoxLayout(group)
+        self.conditionsForm = QFormLayout()
+        self.conditionsForm.addRow("Corner:", self.cornerCombo)
+        temperature = QHBoxLayout()
+        temperature.addWidget(self.tempEdit)
+        temperature.addWidget(self.tempUnitCombo)
+        temperature.addStretch()
+        self.conditionsForm.addRow("Temperature:", temperature)
+        self.conditionsForm.addRow("Simulator:", self.simCombo)
+        self.conditionsForm.addRow("", self.postLayoutCheck)
+        column.addLayout(self.conditionsForm)
+        self.variablesForm = QFormLayout()  # one field for each design variable
+        column.addLayout(self.variablesForm)
+        add = QPushButton("+ Variable")
+        add.setToolTip("A name the schematic's values may use, such as vdd in a source's voltage")
+        add.clicked.connect(self.addVariableField)
+        row = QHBoxLayout()
+        row.addWidget(add)
+        row.addStretch()
+        column.addLayout(row)
+        column.addStretch(1)
+        group.setMinimumWidth(250)
+        return group
+
+    def _rebuildVariableFields(self) -> None:
+        """The variables as labelled fields. The table under Variables,
+        Sweeps And Corners holds the same values; a field writes to its row."""
+        while self.variablesForm.rowCount():
+            self.variablesForm.removeRow(0)
+        self.variableFields = {}
+        for r in range(self.varsTable.rowCount()):
+            nameItem, valueItem = self.varsTable.item(r, 0), self.varsTable.item(r, 1)
+            name = nameItem.text().strip() if nameItem else ""
+            if not name:
+                continue
+            field = QLineEdit(valueItem.text() if valueItem else "")
+            field.editingFinished.connect(
+                lambda row=r, f=field: self.varsTable.setItem(row, 1, QTableWidgetItem(f.text())))
+            self.variableFields[name] = field
+            self.variablesForm.addRow(f"{name}:", field)
+
+    def addVariableField(self) -> None:
+        name, ok = QInputDialog.getText(self, "Add Variable", "Name of the variable:")
+        name = name.strip()
+        if not ok or not name:
+            return
+        self._syncStateFromUi()
+        variables = self.benchState.setdefault("variables", [])
+        if not any(v.get("name") == name for v in variables):
+            variables.append({"name": name, "value": "0"})
+        self._refreshUiFromState()
+        self.variableFields[name].setFocus()
+        self.variableFields[name].selectAll()
+
+    def _buildFlowStrip(self) -> QWidget:
+        """The three steps of a run, left to right: choose analyses, run, look."""
+        strip = QFrame()
+        strip.setObjectName("flowStrip")
+        strip.setStyleSheet(
+            "#flowStrip { border: 1px solid palette(mid); border-radius: 6px; }"
+            "QLabel[step='true'] { font-weight: bold; }")
+        strip.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        column = QVBoxLayout(strip)
+        column.setContentsMargins(10, 8, 10, 8)
+        column.setSpacing(6)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        column.addLayout(row)
+
+        def step(text: str) -> QLabel:
+            label = QLabel(text)
+            label.setProperty("step", True)
+            return label
+
+        row.addWidget(step("1  Add"))
+        self.quickButtons = {}
+        for kind in QUICK_ANALYSES:
+            button = QPushButton(f"+ {ANALYSIS_NAMES[kind]}")
+            button.setToolTip(f"Add {ANALYSIS_NAMES[kind]} with settings taken from the schematic")
+            button.clicked.connect(lambda _=False, k=kind: self.addQuickAnalysis(k))
+            self.quickButtons[kind] = button
+            row.addWidget(button)
+        row.addSpacing(10)
+        row.addWidget(step("2"))
+        self.runButton = QPushButton("\u25B6  Run  (F7)")
+        self.runButton.setMinimumHeight(34)
+        self.runButton.setMinimumWidth(110)
+        self.runButton.setStyleSheet(
+            "QPushButton { background: #2e9e5b; color: white; font-weight: bold;"
+            " border-radius: 5px; padding: 4px 14px; }"
+            "QPushButton:hover { background: #37b468; }")
+        self.runButton.clicked.connect(self.netlistAndRun)
+        row.addWidget(self.runButton)
+        self.stopButton = QPushButton("Stop")
+        self.stopButton.clicked.connect(self.stopSimulation)
+        row.addWidget(self.stopButton)
+        row.addSpacing(10)
+        row.addWidget(step("3"))
+        self.plotButton = QPushButton("Show Results  (F8)")
+        self.plotButton.setMinimumHeight(34)
+        self.plotButton.clicked.connect(self.plotLastResults)
+        row.addWidget(self.plotButton)
+        row.addStretch(1)
+        self.statusLine.setStyleSheet("font-weight: bold;")
+        column.addWidget(self.statusLine)  # what happened, under the steps
+        return strip
+
+    def addQuickAnalysis(self, kind: str) -> None:
+        """Add an analysis with one press, or switch it back on if it is
+        already in the list."""
+        self._syncStateFromUi()
+        self.benchState["autoAnalyses"] = False
+        analyses = self.benchState.setdefault("analyses", [])
+        for analysis in analyses:
+            if str(analysis.get("type", "")).lower() == kind:
+                analysis["enabled"] = True
+                self._refreshUiFromState()
+                self.statusLine.setText(f"{ANALYSIS_NAMES[kind]} is in the list. Press Run.")
+                return
+        deck = ""
+        try:
+            if self._resolveSchematicEditor(openIfNeeded=False) is not None:
+                deck = self._generateCoreNetlistBody("Ngspice")
+        except Exception:
+            deck = ""  # the defaults will do
+        analyses.append(suggestedAnalysis(kind, deck))
+        self._refreshUiFromState()
+        self.statusLine.setText(f"Added {ANALYSIS_NAMES[kind]}. Press Run.")
 
     @staticmethod
     def _deleteSelectedRow(table: QTableWidget) -> None:
@@ -1505,6 +1780,16 @@ class SimMainWindow(QMainWindow):
         self.benchState["tempUnit"] = self.tempUnitCombo.currentText()
         self.benchState["simulator"] = self.simCombo.currentText()
         self.benchState["postLayout"] = self.postLayoutCheck.isChecked()
+        corner = self.cornerCombo.currentText().strip()
+        if corner:  # the first corner is the one a plain run uses
+            others = [c for c in (self.benchState.get("pvt") or {}).get("corners", [])
+                      if c != corner]
+            self.benchState.setdefault("pvt", {})["corners"] = [corner] + others
+        for name, field in getattr(self, "variableFields", {}).items():
+            for r in range(self.varsTable.rowCount()):  # a field still being typed in
+                item = self.varsTable.item(r, 0)
+                if item is not None and item.text().strip() == name:
+                    self.varsTable.setItem(r, 1, QTableWidgetItem(field.text()))
 
         varsOut: list[dict] = []
         for r in range(self.varsTable.rowCount()):
@@ -1552,7 +1837,10 @@ class SimMainWindow(QMainWindow):
             if r < self.analysesTable.rowCount():
                 cIt = self.analysesTable.item(r, 0)
                 if cIt is not None:
-                    an["enabled"] = cIt.checkState() == Qt.CheckState.Checked
+                    on = cIt.checkState() == Qt.CheckState.Checked
+                    if on != bool(an.get("enabled", True)):
+                        self.benchState["autoAnalyses"] = False  # the user's choice now
+                    an["enabled"] = on
         return self.benchState
 
     def _refreshUiFromState(self) -> None:
@@ -1561,6 +1849,8 @@ class SimMainWindow(QMainWindow):
         self.tempEdit.setText(str(st.get("temperature", 27.0)))
         self.tempUnitCombo.setCurrentText(str(st.get("tempUnit", "C")))
         self.postLayoutCheck.setChecked(bool(st.get("postLayout", False)))
+        corners = (st.get("pvt") or {}).get("corners") or ["TT"]
+        self.cornerCombo.setCurrentText(str(corners[0]))
 
         # Analyses
         analyses = st.get("analyses", [])
@@ -1571,9 +1861,9 @@ class SimMainWindow(QMainWindow):
                 Qt.CheckState.Checked if an.get("enabled", True) else Qt.CheckState.Unchecked
             )
             self.analysesTable.setItem(r, 0, chk)
-            self.analysesTable.setItem(r, 1, QTableWidgetItem(str(an.get("type", "tran"))))
-            summary = ", ".join(f"{k}={v}" for k, v in (an.get("params", {}) or {}).items())
-            self.analysesTable.setItem(r, 2, QTableWidgetItem(summary))
+            kind = str(an.get("type", "tran")).lower()
+            self.analysesTable.setItem(r, 1, QTableWidgetItem(ANALYSIS_NAMES.get(kind, kind)))
+            self.analysesTable.setItem(r, 2, QTableWidgetItem(analysisInWords(an)))
 
         # Outputs
         outputs = st.get("outputs", [])
@@ -1593,12 +1883,17 @@ class SimMainWindow(QMainWindow):
             self.outputsTable.setItem(r, 3, sChk)
             self.outputsTable.setItem(r, 4, QTableWidgetItem(""))
 
+        if hasattr(self, "advancedToggle"):  # show them when the bench uses them
+            self.advancedToggle.setChecked(
+                self.advancedToggle.isChecked() or bool(st.get("variables") or st.get("sweeps")))
+
         # Variables
         variables = st.get("variables", [])
         self.varsTable.setRowCount(len(variables))
         for r, var in enumerate(variables):
             self.varsTable.setItem(r, 0, QTableWidgetItem(str(var.get("name", ""))))
             self.varsTable.setItem(r, 1, QTableWidgetItem(str(var.get("value", ""))))
+        self._rebuildVariableFields()
 
         # Sweeps
         sweeps = st.get("sweeps", [])
@@ -1623,6 +1918,7 @@ class SimMainWindow(QMainWindow):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._syncStateFromUi()
             self.benchState.setdefault("analyses", []).append(dlg.toAnalysisDict())
+            self.benchState["autoAnalyses"] = False
             self._refreshUiFromState()
 
     def editSelectedAnalysis(self) -> None:
@@ -1635,6 +1931,7 @@ class SimMainWindow(QMainWindow):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._syncStateFromUi()
             self.benchState["analyses"][row] = dlg.toAnalysisDict()
+            self.benchState["autoAnalyses"] = False
             self._refreshUiFromState()
 
     def deleteSelectedAnalysis(self) -> None:
@@ -1643,6 +1940,7 @@ class SimMainWindow(QMainWindow):
         if 0 <= row < len(analyses):
             self._syncStateFromUi()
             analyses.pop(row)
+            self.benchState["autoAnalyses"] = False
             self._refreshUiFromState()
 
     def addOutputRow(self, name: str = "", expr: str = "") -> None:
@@ -1796,6 +2094,8 @@ class SimMainWindow(QMainWindow):
         if isinstance(payload, list) and len(payload) >= 2 and isinstance(payload[1], dict):
             merged = defaultRevbenchData()[1]
             merged.update(copy.deepcopy(payload[1]))
+            # a saved bench keeps the analyses it was saved with
+            merged["autoAnalyses"] = bool(payload[1].get("autoAnalyses", False))
             self.benchState = merged
             self._refreshUiFromState()
 
@@ -2161,7 +2461,28 @@ class SimMainWindow(QMainWindow):
     # Simulation Execution (External Xyce/Ngspice/VACASK or Built-in MNA)
     # ------------------------------------------------------------------
 
+    def chooseAnalyses(self) -> bool:
+        """On a bench nobody has set up, pick the analyses from the
+        schematic's sources. True when they were picked here."""
+        if not self.benchState.get("autoAnalyses"):
+            return False
+        try:
+            if self._resolveSchematicEditor(openIfNeeded=True) is None:
+                return False
+            deck = self._generateCoreNetlistBody("Ngspice")
+        except Exception:
+            return False
+        self._syncStateFromUi()
+        self.benchState["analyses"] = chosenAnalyses(deck)
+        if any(a["type"] == "sp" for a in self.benchState["analyses"]) \
+                and self.benchState.get("simulator", "Auto") == "Auto":
+            self.benchState["simulator"] = "Ngspice"  # the one with S-parameters
+        self._refreshUiFromState()
+        self.benchState["autoAnalyses"] = True  # still ours to choose next time
+        return True
+
     def netlistAndRun(self) -> None:
+        self.chooseAnalyses()
         self.generateNetlistFile(showEditor=False)
         self.runExistingNetlist()
 
@@ -2359,6 +2680,7 @@ class SimMainWindow(QMainWindow):
         if not results:
             self.statusLine.setText("The simulator finished without writing any results (see Log)")
             return
+        self.lastResults = list(results)  # kept so they can be plotted again without a run
         # the analysis listed first in the bench is the one to lead with,
         # whatever order the simulator wrote them in
         first = next((an.get("type", "tran") for an in self.benchState.get("analyses", [])
@@ -2407,12 +2729,13 @@ class SimMainWindow(QMainWindow):
                     res = calc.evaluate(expr)
                     if np.ndim(res) == 0:
                         self.outputsTable.setItem(
-                            row, 4, QTableWidgetItem(f"{float(res):.5g}")
+                            row, 4, QTableWidgetItem(valueInWords(float(res), expr))
                         )
                     else:
                         arr = np.real(np.asarray(res))
                         self.outputsTable.setItem(
-                            row, 4, QTableWidgetItem(f"[{arr[-1]:.4g}]")
+                            row, 4, QTableWidgetItem(
+                                f"{valueInWords(arr[-1], expr)} at the end")
                         )
                 except Exception as exc:
                     self.outputsTable.setItem(row, 4, QTableWidgetItem(f"err: {exc}"))
@@ -2457,6 +2780,24 @@ class SimMainWindow(QMainWindow):
         self._wavePlotWindow().setDataset(
             self.lastDataset, initialExpressions=initialExpressions)
         return self._showPlotWindow()
+
+    def hasResults(self) -> bool:
+        return bool(getattr(self, "lastResults", None)) or self.lastDataset is not None
+
+    def plotLastResults(self) -> revplot.WaveformPlotWindow | None:
+        """Bring the results of the last run back without running again.
+
+        The waveform window is shown as it was left; if it was closed, it
+        is made again and every analysis of the last run is put back in it.
+        """
+        if not self.hasResults():
+            self.statusLine.setText("Nothing to plot yet: run a simulation first.")
+            return None
+        if self._livePlotWindow() is not None:
+            return self._showPlotWindow()
+        results = getattr(self, "lastResults", None) or [self.lastDataset]
+        self._onSimulationResults(results)
+        return self._livePlotWindow()
 
     def _wavePlotWindow(self) -> revplot.WaveformPlotWindow:
         """The one waveform window of this bench: plots, calculator, log and
@@ -2656,6 +2997,31 @@ def simulatorModelSettings(flavor: str, projectDir: Path | None = None,
     for entry in section.get("osdi", []) or []:
         result["osdi"].append(expand(entry))
     return result
+
+
+def kitCorners(projectDir: Path | None = None) -> list[str]:
+    """The process corners the active kit's model files name, typical first."""
+    try:
+        from revoedaEditor.backend.pdkLoader import _get_pdk_path
+        folders = [_get_pdk_path(), projectDir]
+    except Exception:
+        folders = [projectDir]
+    found: list[str] = []
+    for folder in folders:
+        if folder is None:
+            continue
+        try:
+            data = json.loads(
+                (Path(folder) / "modelLibSettings.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for entry in (data.get("simulators", {}) if isinstance(data, dict) else {}).values():
+            for library in (entry.get("modelLibraries", []) if isinstance(entry, dict) else []):
+                for name in (library.get("cornerSections") or {}) if isinstance(library, dict) else {}:
+                    if str(name).upper() not in found:
+                        found.append(str(name).upper())
+    found.sort(key=lambda name: (name != "TT", name))
+    return found or ["TT"]
 
 
 def deckHasSources(deckText: str) -> bool:

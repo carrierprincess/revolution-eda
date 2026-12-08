@@ -1,5 +1,6 @@
 """The application is dark unless told otherwise."""
 
+import pytest
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QApplication
 
@@ -8,6 +9,14 @@ import revoedaEditor.gui.theme as theme
 
 def lightness(palette, role):
     return palette.color(getattr(QPalette.ColorRole, role)).lightness()
+
+
+@pytest.fixture(autouse=True)
+def nothingRemembered(monkeypatch):
+    kept = {}
+    monkeypatch.setattr(theme, "remembered", lambda: kept.get("theme"))
+    monkeypatch.setattr(theme, "remember", lambda name: kept.update(theme=name))
+    return kept
 
 
 def test_dark_is_the_default(monkeypatch):
@@ -55,3 +64,42 @@ def test_applying_a_theme_colors_the_application_and_system_leaves_it_alone(qtbo
     finally:
         app.setStyle(style)
         app.setPalette(before)
+
+
+def test_a_remembered_choice_is_used_and_the_environment_overrides_it(monkeypatch):
+    monkeypatch.delenv("REVOEDA_THEME", raising=False)
+    theme.remember("light")
+    assert theme.chosen() == "light"
+    monkeypatch.setenv("REVOEDA_THEME", "dark")
+    assert theme.chosen() == "dark"
+
+
+def test_the_options_menu_switches_the_theme_at_once_and_remembers_it(qtbot, monkeypatch):
+    import revoedaEditor.gui.revoedaMain as revoedaMain
+    from PySide6.QtGui import QActionGroup
+    from PySide6.QtWidgets import QMainWindow
+
+    monkeypatch.delenv("REVOEDA_THEME", raising=False)
+    app = QApplication.instance()
+    before, style = QPalette(app.palette()), app.style().objectName()
+    host = QMainWindow()
+    qtbot.addWidget(host)
+    host.themeActions = QActionGroup(host)
+    for name in theme.CHOICES:
+        action = host.themeActions.addAction(name)
+        action.setCheckable(True)
+        action.setData(name)
+    host._adaptIcons = lambda: None
+    try:
+        revoedaMain.MainWindow.setTheme(host, "light")
+        assert app.palette().color(QPalette.ColorRole.Window).lightness() > 200
+        assert theme.chosen() == "light" and host.themeActions.checkedAction().data() == "light"
+        revoedaMain.MainWindow.setTheme(host, "dark")
+        assert app.palette().color(QPalette.ColorRole.Window).lightness() < 60
+        revoedaMain.MainWindow.setTheme(host, "system")
+        assert app.palette() == before  # the desktop's own colors, as they were
+    finally:
+        app.setStyle(style)
+        app.setPalette(before)
+        if hasattr(app, "_desktopLook"):
+            del app._desktopLook

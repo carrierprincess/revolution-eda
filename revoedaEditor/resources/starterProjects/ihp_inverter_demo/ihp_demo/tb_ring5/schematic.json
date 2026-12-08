@@ -1,7 +1,7 @@
 [
 {"viewType": "schematic", "schemaVersion": "1.0"},
 {"snapGrid": [10, 10]},
-{"type": "txt", "st": [-240, -140], "tc": "Five-stage ring oscillator testbench (Press Ctrl+R -> Run)", "ff": "Arial", "fs": "Regular", "th": 12, "ta": "Left", "to": "R0", "ang": 0, "fl": [1, 1]},
+{"type": "txt", "st": [-240, -140], "tc": "Five-stage ring oscillator testbench (Press F7 to Run)", "ff": "Arial", "fs": "Regular", "th": 12, "ta": "Left", "to": "R0", "ang": 0, "fl": [1, 1]},
 {"type": "sys", "lib": "analogLib", "cell": "vdc", "view": "symbol", "nam": "VSUP", "ic": 1, "ld": {"@instName": ["VSUP", true], "@VDC": ["1.2", true]}, "loc": [-240, 0], "ang": 0, "ign": 0, "fl": [1, 1]},
 {"type": "sys", "lib": "ihp_demo", "cell": "ring5", "view": "symbol", "nam": "X1", "ic": 3, "ld": {"@instName": ["X1", true], "@cellName": ["ring5", false]}, "loc": [100, 0], "ang": 0, "ign": 0, "fl": [1, 1]},
 {"type": "sys", "lib": "analogLib", "cell": "cap", "view": "symbol", "nam": "CL", "ic": 4, "ld": {"@instName": ["CL", true], "@C": ["5f", true]}, "loc": [260, 30], "ang": 0, "ign": 0, "fl": [1, 1]},

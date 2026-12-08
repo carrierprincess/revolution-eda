@@ -274,6 +274,46 @@ def _vdc_symbol() -> list[dict]:
     ]
 
 
+def _port_symbol() -> list[dict]:
+    """RF port for S-parameter analysis: a source with its own reference
+    impedance. PLUS@(0,-40), MINUS@(0,40)."""
+    return [
+        *_sym_header(),
+        _line(0, -40, 0, -20),
+        _circle(0, 0, 20, 0),
+        # a resistor zigzag inside the circle: the port's impedance
+        _line(0, -20, 0, -12),
+        _line(0, -12, -6, -8),
+        _line(-6, -8, 6, -2),
+        _line(6, -2, -6, 4),
+        _line(-6, 4, 6, 10),
+        _line(6, 10, 0, 13),
+        _line(0, 13, 0, 20),
+        _line(0, 20, 0, 40),
+        _pin("PLUS", 0, -40, "Inout", "Signal"),
+        _pin("MINUS", 0, 40, "Inout", "Ground"),
+        _attr("pinOrder", "PLUS,MINUS"),
+        _attr("SpiceNetlistLine",
+              "@instName %pinOrder DC @VDC AC @ACMAG portnum @NUM z0 @Z0"),
+        _attr(
+            "paramDefs",
+            json.dumps(
+                [
+                    {"name": "NUM", "type": "string", "default": "1"},
+                    {"name": "Z0", "type": "string", "default": "50"},
+                    {"name": "VDC", "type": "string", "default": "0"},
+                    {"name": "ACMAG", "type": "string", "default": "1"},
+                ]
+            ),
+        ),
+        _nlp_label("@instName", "[@instName]", "VP1", "VP1", 24, -14, True, 10),
+        _nlp_label("@NUM", "[@NUM:port %:port 1]", "1", "port 1", 24, 4, True, 9),
+        _nlp_label("@Z0", "[@Z0:Z0=%:Z0=50]", "50", "Z0=50", 24, 18, True, 9),
+        _nlp_label("@VDC", "[@VDC]", "0", "0", 24, 32, False, 8),
+        _nlp_label("@ACMAG", "[@ACMAG]", "1", "1", 24, 42, False, 8),
+    ]
+
+
 def _vpulse_symbol() -> list[dict]:
     """Pulse voltage source symbol: PLUS@(0,-40), MINUS@(0,40)."""
     return [
@@ -404,7 +444,7 @@ def _cmos_inverter_schematic() -> list[dict]:
         {"viewType": "schematic", "schemaVersion": "1.0"},
         {"snapGrid": [10, 10]},
         # Title banner annotation
-        _sch_text("CMOS Inverter — 180nm (Press Ctrl+Shift+R to Simulate)", 50, -230, 11),
+        _sch_text("CMOS Inverter — 180nm (Press F7 to Simulate)", 50, -230, 11),
         # PMOS pull-up transistor @ (200, -80): G@(160,-80), S@(220,-120), B@(220,-80), D@(220,-40)
         {
             "type": "sys",
@@ -521,7 +561,7 @@ def _tb_cmos_inverter_schematic() -> list[dict]:
     return [
         {"viewType": "schematic", "schemaVersion": "1.0"},
         {"snapGrid": [10, 10]},
-        _sch_text("CMOS Inverter Transient & DC Sweep Testbench (Press Ctrl+Shift+R -> Run)", -240, -140, 12),
+        _sch_text("CMOS Inverter Transient & DC Sweep Testbench (Press F7 to Run)", -240, -140, 12),
         # VDD supply 1.8V
         {
             "type": "sys",
@@ -687,6 +727,7 @@ def _write_analog_lib(project_dir: Path) -> None:
     _write_json(analog_dir / "res" / "symbol.json", _res_symbol())
     _write_json(analog_dir / "vdc" / "symbol.json", _vdc_symbol())
     _write_json(analog_dir / "vpulse" / "symbol.json", _vpulse_symbol())
+    _write_json(analog_dir / "port" / "symbol.json", _port_symbol())
     _write_json(analog_dir / "gnd" / "symbol.json", _gnd_symbol())
 
 
@@ -743,6 +784,11 @@ def addNewStarterCells(project_dir: Path) -> list[str]:
         if cell.is_dir() and not (demo_dir / cell.name).exists():
             shutil.copytree(cell, demo_dir / cell.name)
             added.append(cell.name)
+    # symbols the analog library has gained since the project was written
+    analog_dir = project_dir / "libraries" / "analogLib"
+    if analog_dir.is_dir() and not (analog_dir / "port").exists():
+        _write_json(analog_dir / "port" / "symbol.json", _port_symbol())
+        added.append("port")
     if added:
         logging.getLogger("revoeda").info(
             f"Added new example cells to {project_dir.name}: {', '.join(added)}")

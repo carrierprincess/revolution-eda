@@ -34,6 +34,8 @@ from PySide6.QtGui import (
     QDesktopServices,
     QIcon,
     QImage,
+    QActionGroup,
+    QKeySequence,
     QPalette,
     QPixmap,
 )
@@ -529,6 +531,9 @@ class MainWindow(QMainWindow):
         self.menuInterface.addAction(self.layoutWorkbenchAction)
         self.menuInterface.addAction(self.vectorIconsAction)
         self.menuInterface.addAction(self.adaptIconsAction)
+        self.menuTheme = self.menuOptions.addMenu("Theme")
+        for action in self.themeActions.actions():
+            self.menuTheme.addAction(action)
         self.menuHelp.addAction(self.helpAction)
         self.menuHelp.addAction(self.licenseAction)
         self.menuHelp.addAction(self.checkUpdatesAction)
@@ -611,6 +616,17 @@ class MainWindow(QMainWindow):
         self.compactLibraryAction.setCheckable(True)
         self.layersDockAction = QAction("Layers Panel As Side Dock", self)
         self.layersDockAction.setCheckable(True)
+        import revoedaEditor.gui.theme as theme
+        self.themeActions = QActionGroup(self)
+        using = getattr(QApplication.instance(), "themeName", None) or theme.chosen()
+        for name, text in (("dark", "Dark"), ("light", "Light"),
+                           ("system", "Follow The Desktop")):
+            action = QAction(text, self)
+            action.setCheckable(True)
+            action.setData(name)
+            action.setChecked(name == using)
+            self.themeActions.addAction(action)
+        self.themeActions.triggered.connect(lambda action: self.setTheme(action.data()))
         self.adaptIconsAction = QAction("Lighten Icons On Dark Theme", self)
         self.adaptIconsAction.setCheckable(True)
         self.vectorIconsAction = QAction("Sharp Vector Icons", self)
@@ -627,8 +643,13 @@ class MainWindow(QMainWindow):
         self.layoutWorkbenchAction.setToolTip(
             "Zoom about the cursor, middle-drag panning, world view, "
             "magnifier, layer hopping and the workbench layout keys")
-        self.quickRunSimAction = QAction(QIcon(":/icons/application-run.png"), "Run Sim (Ctrl+Shift+R)", self)
-        self.quickPlotAction = QAction(QIcon(":/icons/application-wave.png"), "Waveforms", self)
+        self.quickRunSimAction = QAction(QIcon(":/icons/application-run.png"), "Run Sim (F7)", self)
+        self.quickRunSimAction.setShortcut(QKeySequence(Qt.Key.Key_F7))
+        self.quickRunSimAction.setToolTip("Netlist and run the simulation (F7)")
+        self.quickPlotAction = QAction(QIcon(":/icons/application-wave.png"), "Plot", self)
+        self.quickPlotAction.setShortcut(QKeySequence(Qt.Key.Key_F8))
+        self.quickPlotAction.setToolTip(
+            "Plot the results of the last simulation without running again (F8)")
 
     def _createWorkspaceToolBar(self):
         self.workspaceToolbar = QToolBar("Workspace Cockpit", self)
@@ -641,7 +662,7 @@ class MainWindow(QMainWindow):
         self.openProjectAction.setIconText("Open Project")
         self.libraryBrowserAction.setIconText("Library")
         self.quickRunSimAction.setIconText("Run Sim")
-        self.quickPlotAction.setIconText("Waveforms")
+        self.quickPlotAction.setIconText("Plot")
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.workspaceToolbar)
         self.workspaceToolbar.addAction(self.openProjectAction)
         self.workspaceToolbar.addAction(self.libraryBrowserAction)
@@ -890,11 +911,49 @@ class MainWindow(QMainWindow):
             win = revsim.startRevoedasim(target)
         else:
             self.registerWorkspaceWindow(win)
+        wanted = self.__dict__.pop("_nextRunPostLayout", None)
+        if wanted is not None:  # asked for by the parasitics panel
+            win.postLayoutCheck.setChecked(bool(wanted))
         QTimer.singleShot(0, win.netlistAndRun)
 
+    def simulateWithParasitics(self) -> None:
+        """Run the simulation of the cell in front with its extracted wiring."""
+        self._nextRunPostLayout = True
+        self._launchQuickSim()
+
     def _launchQuickPlot(self) -> None:
+        """Plot: the results of the last simulation, without running again.
+
+        The bench in front is asked first, then the bench of the cell in
+        front, then whichever bench ran last. With no results anywhere, the
+        waveform window opens empty, for a results file to be loaded into.
+        """
         from revoedaEditor.features import plot as revplot
+        from revoedaEditor.features import sim as revsim
+
+        benches = []
+        for bench in list(getattr(self, "_simWindows", [])):
+            try:
+                if bench.hasResults():
+                    benches.append(bench)
+            except RuntimeError:  # the bench was closed and deleted
+                continue
+        activeSub = self.centralW.mdiArea.activeSubWindow()
+        front = activeSub.widget() if activeSub is not None else None
+        chosen = front if isinstance(front, revsim.SimMainWindow) and front in benches else None
+        if chosen is None and front is not None:
+            cell = (getattr(front, "libName", None), getattr(front, "cellName", None))
+            chosen = next((b for b in reversed(benches)
+                           if (b.benchState.get("design", {}).get("lib"),
+                               b.benchState.get("design", {}).get("cell")) == cell), None)
+        if chosen is None and benches:
+            chosen = benches[-1]
+        if chosen is not None:
+            chosen.plotLastResults()
+            return
         revplot.openStandalonePlotter(self)
+        self.statusBar().showMessage(
+            "No simulation results yet. Run Sim, or open a results file in this window.", 8000)
 
     def registerWorkspaceWindow(self, widget: QWidget, autoTile: bool = False) -> QMdiSubWindow | None:
         """Embed an editor, simulator, or waveform window inside the central QMdiArea."""
@@ -1389,6 +1448,20 @@ class MainWindow(QMainWindow):
         self._setInterfaceOption("vectorIcons", vector)
         self._adaptIcons()
 
+    def setTheme(self, name: str) -> None:
+        """Change the colors of the whole application now and remember the
+        choice for the next start."""
+        import revoedaEditor.gui.theme as theme
+
+        app = QApplication.instance()
+        theme.remember(name)
+        app.themeName = theme.apply(app, name)
+        for action in self.themeActions.actions():
+            action.setChecked(action.data() == name)
+        self._adaptIcons()  # icons are lightened on a dark palette only
+        self.statusBar().showMessage(
+            f"Theme: {self.themeActions.checkedAction().text()}", 5000)
+
     def _setAdaptIcons(self, adapt: bool) -> None:
         self._setInterfaceOption("adaptIcons", adapt)
         self._adaptIcons()
@@ -1425,7 +1498,11 @@ class MainWindow(QMainWindow):
                 lswWidget = candidate
         if self._dockedLsw is not None and self._dockedLsw[0] is lswWidget:
             return
+        # layers mean nothing to a simulation or its waves, and those windows
+        # want the width
+        wantsRoom = type(widget).__name__ in ("SimMainWindow", "WaveformPlotWindow")
         if (lswWidget is None and self._dockedLsw is not None
+                and not wantsRoom
                 and self.layersDockAction.isChecked()
                 and not self._tabbedWorkspace()
                 and id(self._dockedLsw[2]) in self._mdiSubWindows):

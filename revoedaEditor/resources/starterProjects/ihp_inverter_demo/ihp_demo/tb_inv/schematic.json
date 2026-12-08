@@ -15,7 +15,7 @@
       -240,
       -140
     ],
-    "tc": "CMOS Inverter Transient & DC Sweep Testbench (Press Ctrl+R -> Run)",
+    "tc": "CMOS Inverter Transient & DC Sweep Testbench (Press F7 to Run)",
     "ff": "Arial",
     "fs": "Regular",
     "th": 12,
