@@ -39,8 +39,10 @@ import polars as pl
 import pyqtgraph as pg
 import pyqtgraph.exporters
 from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QSize
 from PySide6.QtGui import QAction, QBrush, QColor, QFont, QPalette, QPen
 from PySide6.QtWidgets import (
+    QSizePolicy,
     QMenu,
     QApplication,
     QCheckBox,
@@ -1506,6 +1508,8 @@ class _PlotTab(QWidget):
 
         self.cursorReadout = QLabel("Cursors are off. The crosshair button puts two markers on the plot to read differences.")
         self.cursorReadout.setStyleSheet("font-family: monospace; padding: 3px;")
+        # a long line of text must not set how narrow the window may be
+        self.cursorReadout.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(self.cursorReadout)
 
         self.primaryPlot: pg.PlotItem | None = None
@@ -1991,10 +1995,17 @@ class SignalCalculatorDialog(QDialog):
 class WaveformPlotWindow(QMainWindow):
     """High-speed multi-tab waveform viewer for RevoEDA."""
 
+    NARROWEST = 860  # the same on every system, whatever its fonts ask for
+
+    def minimumSizeHint(self) -> QSize:
+        asked = super().minimumSizeHint()
+        return QSize(min(asked.width(), self.NARROWEST), asked.height())
+
     def __init__(self, dataset: SimulationDataset | None = None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("RevoEDA — Waveform Viewer")
         self.resize(1080, 680)
+        self.setMinimumWidth(640)  # stated, so the contents' own wishes do not decide it
         self.dataset = dataset or SimulationDataset()
         self.darkTheme = True
 
