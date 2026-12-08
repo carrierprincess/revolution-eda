@@ -691,3 +691,15 @@ def test_the_smith_chart_draws_the_noise_circles_of_an_amplifier(qtbot):
     smith = window.fixedTabs["Smith"]
     assert [step for step, _c, _r in smith.noiseCircles] == [0.5, 1.0, 2.0]
     assert "NFmin=" in smith.readout.text() and "Rn/50=" in smith.readout.text()
+
+
+def test_bare_node_names_in_a_results_file_read_as_voltages(tmp_path):
+    text = ("Title: t\nDate: d\nPlotname: Transient Analysis\nFlags: real\n"
+            "No. Variables: 5\nNo. Points: 2\nVariables:\n"
+            "\t0\ttime\ttime\n\t1\tvout\tvoltage\n\t2\tv(vin)\tvoltage\n"
+            "\t3\tvsup#branch\tcurrent\n\t4\tX1.M1:GP\tvoltage\n"
+            "Values:\n0\t0\n\t1\n\t2\n\t3\n\t4\n1\t1e-9\n\t1\n\t2\n\t3\n\t4\n")
+    path = tmp_path / "bare.raw"
+    path.write_text(text)
+    names = list(plot.loadSimulationFile(path).runs[0].vectors)
+    assert names == ["time", "v(vout)", "v(vin)", "vsup#branch", "v(X1.M1:GP)"]

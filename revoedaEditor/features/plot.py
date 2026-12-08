@@ -252,7 +252,17 @@ def _parseSpiceRawBytes(data: bytes, sourcePath: Path | None = None) -> Simulati
             if inVars:
                 parts = line.split()
                 if len(parts) >= 3 and parts[0].isdigit():
-                    varSpecs.append((parts[1], parts[2]))
+                    name, kind = parts[1], parts[2]
+                    # a node voltage is v(node) whatever wrote the file: some
+                    # simulators give the bare node name. Not the sweep
+                    # variable, which comes first, nor a result that already
+                    # reads as one (v(out), S_1_1, a branch current)
+                    bare = re.fullmatch(r"[A-Za-z_][\w.:#$\[\]<>!+-]*", name) is not None
+                    if (varSpecs and kind.lower() == "voltage" and bare
+                            and "#" not in name and not re.match(r"(?i)[szyh]_\d+_\d+$", name)
+                            and name.lower() not in ("nf", "nfmin", "sopt", "rn")):
+                        name = f"v({name})"
+                    varSpecs.append((name, kind))
                     continue
                 inVars = False
             if ":" in line:
