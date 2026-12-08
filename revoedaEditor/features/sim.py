@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PySide6.QtCore import QProcess, Qt
+from PySide6.QtCore import QProcess, QProcessEnvironment, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -69,6 +69,7 @@ from quantiphy import Quantity
 import revoedaEditor.backend.dataDefinitions as ddef
 import revoedaEditor.backend.libBackEnd as libb
 import revoedaEditor.backend.libraryMethods as libm
+import revoedaEditor.backend.bundledSimulators as bundled
 from revoedaEditor.features import plot as revplot
 from revoedaEditor.netlisting.spectreNetlist import spectreNetlist
 from revoedaEditor.netlisting.vacaskNetlist import vacaskNetlist
@@ -1483,7 +1484,8 @@ class SimMainWindow(QMainWindow):
 
         # The conditions of a run; laid out as a form by _buildConditions
         self.simCombo = QComboBox()
-        self.simCombo.addItems(["Auto", "Xyce", "VACASK", "Ngspice", "Built-in SPICE"])
+        self.simCombo.addItems(["Auto", "Xyce", "VACASK", "Ngspice", "Built-in SPICE"]
+                               + [s.name for s in bundled.available()])
         self.simCombo.currentTextChanged.connect(self._onSimulatorChanged)
         self.cornerCombo = QComboBox()
         self.cornerCombo.setEditable(True)  # a kit may name corners this list lacks
@@ -2220,10 +2222,27 @@ class SimMainWindow(QMainWindow):
         out.mkdir(parents=True, exist_ok=True)
         return out
 
+    def _bundledSimulator(self):
+        """The simulator shipped with this build that the next run uses, if
+        it uses one: the one chosen by name, or on Auto the preferred one
+        when it can run every analysis asked for."""
+        choice = self.simCombo.currentText()
+        chosen = bundled.named(choice)
+        if chosen is not None or choice != "Auto":
+            return chosen
+        if str(self.benchState.get("simulatorBin", "")).strip():
+            return None
+        kinds = [a.get("type", "tran") for a in self.benchState.get("analyses", [])
+                 if a.get("enabled", True)]
+        return next((s for s in bundled.available() if s.preferred and s.runs(kinds)), None)
+
     def _selectedSimulatorFlavor(self) -> str:
         choice = self.simCombo.currentText()
         if choice in ("Xyce", "VACASK", "Ngspice", "Built-in SPICE"):
             return choice
+        shipped = self._bundledSimulator()
+        if shipped is not None:
+            return shipped.deck  # the netlist dialect it reads
         # Auto-detect installed simulator binary
         custom = str(self.benchState.get("simulatorBin", "")).strip()
         if custom:
@@ -2512,7 +2531,14 @@ class SimMainWindow(QMainWindow):
             return
 
         customBin = str(self.benchState.get("simulatorBin", "")).strip()
-        if flavor == "Xyce":
+        shipped = self._bundledSimulator()
+        environment: dict[str, str] = {}
+        if shipped is not None:
+            exe = str(shipped.executable)
+            rawOut = self.lastNetlistPath.with_suffix(".raw")
+            args = shipped.command(self.lastNetlistPath, rawOut)
+            environment = shipped.environment()
+        elif flavor == "Xyce":
             exe = customBin or shutil.which("Xyce") or shutil.which("xyce")
             rawOut = self.lastNetlistPath.with_suffix(".raw")
             args = ["-r", str(rawOut), str(self.lastNetlistPath)]
@@ -2532,13 +2558,20 @@ class SimMainWindow(QMainWindow):
         self.statusLine.setText(f"Running {Path(exe).name} on {self.lastNetlistPath.name}...")
         proc = QProcess(self)
         proc.setWorkingDirectory(str(self.lastNetlistPath.parent))
+        if environment:
+            env = QProcessEnvironment.systemEnvironment()
+            for name, value in environment.items():
+                env.insert(name, value)
+            proc.setProcessEnvironment(env)
+        if rawOut.is_file():
+            rawOut.unlink()  # a run that writes nothing must not show the last one's results
         self.activeProcess = proc
 
         def _onFinished(code: int, _status) -> None:
             outBytes = bytes(proc.readAllStandardOutput()) + bytes(proc.readAllStandardError())
             self.lastLogText = outBytes.decode("utf-8", errors="replace")
             self.activeProcess = None
-            if code == 0 and rawOut.is_file():
+            if code == 0 and rawOut.is_file() and rawOut.stat().st_size > 0:
                 self._onSimulationResults(revplot.loadSimulationResults(rawOut))
             else:
                 self.statusLine.setText(f"Simulator exited with code {code} (see Log)")

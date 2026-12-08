@@ -17,6 +17,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtWidgets import QApplication
 
+# the suite measures the application itself, whatever simulators a build ships
+import os as _os
+_os.environ.setdefault("REVOEDA_SIMULATOR_PATH", "none")
+
 
 class _QtBot:
     """Minimal stand-in for pytest-qt's QtBot fixture."""

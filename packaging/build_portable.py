@@ -49,6 +49,8 @@ def _common_pyinstaller_flags() -> list[str]:
         _data_arg("registry", "registry"),
         _data_arg(".env.example", "."),
         _data_arg("LICENSE.txt", "."),
+        # simulators this build ships, when the folder has been filled in
+        *([_data_arg("simulators", "simulators")] if (REPO_ROOT / "simulators").is_dir() else []),
         _data_arg("revoedaEditor/LICENSE.txt", "revoedaEditor"),
         _data_arg("revoedaEditor/resources", "revoedaEditor/resources"),
         _data_arg("revoedaEditor/fileio/schemas", "revoedaEditor/fileio/schemas"),

@@ -55,3 +55,6 @@ drcSettings.json
 .VSCodeCounter/
 *.swp
 *.swo
+
+# Simulators a build carries (binaries, added at build time)
+simulators/
