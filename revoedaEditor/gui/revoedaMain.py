@@ -219,11 +219,13 @@ class mainwContainer(QWidget):
 
         self.workspaceSplitter = QSplitter(Qt.Orientation.Vertical, self)
         self.workspaceSplitter.addWidget(self.mdiArea)
-        self.console.setMinimumHeight(110)
+        # the message pane starts as a thin strip: the last couple of lines
+        # and the prompt. It can be dragged taller, or turned off.
+        self.console.setMinimumHeight(44)
         self.workspaceSplitter.addWidget(self.console)
-        self.workspaceSplitter.setStretchFactor(0, 5)
-        self.workspaceSplitter.setStretchFactor(1, 1)
-        self.workspaceSplitter.setSizes([740, 170])
+        self.workspaceSplitter.setStretchFactor(0, 1)
+        self.workspaceSplitter.setStretchFactor(1, 0)
+        self.workspaceSplitter.setSizes([2000, 56])
         gLayout.addWidget(self.workspaceSplitter, 1)
         self.setLayout(gLayout)
 
@@ -274,6 +276,7 @@ class MainWindow(QMainWindow):
             # Setup central widget
             self.centralW = mainwContainer(self)
             self.setCentralWidget(self.centralW)
+            self.centralW.console.setVisible(self.toggleConsoleAction.isChecked())
 
             # Setup status bar
             self.mainW_statusbar = self.statusBar()
@@ -512,6 +515,7 @@ class MainWindow(QMainWindow):
             "warnings and errors")
         self.consoleInfoAction.toggled.connect(self._setConsoleInfo)
         self.menuOptions.addAction(self.consoleInfoAction)
+        self.menuOptions.addAction(self.toggleConsoleAction)
         self.menuWindow.addAction(self.tileWindowsAction)
         self.menuWindow.addAction(self.cascadeWindowsAction)
         self.menuWindow.addAction(self.tabbedModeAction)
@@ -607,9 +611,12 @@ class MainWindow(QMainWindow):
         self.toggleLibraryDockAction = QAction("Library Manager Dock", self)
         self.toggleLibraryDockAction.setCheckable(True)
         self.toggleLibraryDockAction.setChecked(True)
-        self.toggleConsoleAction = QAction("Bottom CIW Console", self)
+        self.toggleConsoleAction = QAction("Message Pane", self)
+        self.toggleConsoleAction.setToolTip(
+            "The strip of messages and the command prompt along the bottom")
         self.toggleConsoleAction.setCheckable(True)
-        self.toggleConsoleAction.setChecked(True)
+        self.toggleConsoleAction.setChecked(
+            str(edf.appSettings().value("interface/messagePane", "true")).lower() != "false")
         self.mergeMenusAction = QAction("Editor Menus In Main Menu Bar", self)
         self.mergeMenusAction.setCheckable(True)
         self.compactLibraryAction = QAction("Compact Library Panel", self)
@@ -849,6 +856,7 @@ class MainWindow(QMainWindow):
 
     def _toggleConsolePane(self, visible: bool) -> None:
         self.centralW.console.setVisible(visible)
+        edf.appSettings().setValue("interface/messagePane", "true" if visible else "false")
 
     def _launchQuickSim(self) -> None:
         from revoedaEditor.features import sim as revsim
