@@ -458,8 +458,10 @@ class schematicItems:
                     return None
 
     def createDraftSymbol(self, item: dict, symbolInstance: shp.schematicSymbol):
+        # the saved outline is optional: a placeholder still needs a body
+        box = item.get("br") or (-40, -40, 40, 40)
         rectItem = shp.symbolRectangle(
-            QPoint(item["br"][0], item["br"][1]), QPoint(item["br"][2], item["br"][3])
+            QPoint(int(box[0]), int(box[1])), QPoint(int(box[2]), int(box[3]))
         )
         fixedFont = self.scene.fixedFont
         textItem = shp.text(

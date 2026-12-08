@@ -509,13 +509,18 @@ class schematicEditor(edw.editorWindow):
     def loadSchematic(self, register: bool = True):
         try:
             self.logger.info(f'Loading schematic from {self.cellName} - {self.viewName}')
-            self.centralW.scene.loadDesign(self._resolveLoadPath())
+            scene = self.centralW.scene
+            scene.droppedRecords = 0
+            loaded = scene.loadDesign(self._resolveLoadPath())
+            # a scene that holds less than its file must not be saved over it
+            self._loadFailed = loaded is False or scene.droppedRecords > 0
             if register:
                 viewNameTuple = ddef.viewNameTuple(self.libItem.libraryName,
                                                    self.cellItem.cellName,
                                                    self.viewName)
                 self.appMainW.openViews[viewNameTuple] = self
         except Exception as e:
+            self._loadFailed = True
             self.logger.error(f"Error during loading schematic for {self.cellName}: {e}")
 
     def createConfigView(self, newConfigDict: dict, processedCells: set,
@@ -612,7 +617,7 @@ class schematicEditor(edw.editorWindow):
 
     def closeEvent(self, event):
         try:
-            if self._lockHeld:
+            if self._lockHeld and not getattr(self, "_loadFailed", False):
                 self.saveIfChanged(self.centralW.scene.saveSchematic, self.file)
             if self.parentEditor is not None:
                 self.parentEditor.centralW.scene.reloadScene()

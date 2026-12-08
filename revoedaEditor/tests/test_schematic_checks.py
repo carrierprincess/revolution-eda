@@ -386,3 +386,41 @@ def test_no_kit_symbol_pin_is_off_the_grid():
         for item in json.loads(path.read_text()):
             if isinstance(item, dict) and item.get("type") == "pin":
                 assert all(value % 10 == 0 for value in item["st"]), (path.parent.name, item["nam"])
+
+
+# --- a file is never saved over by a scene that holds less than it -------------
+
+def test_an_instance_of_a_missing_symbol_loads_as_a_placeholder_without_a_saved_outline(scene):
+    import revoedaEditor.fileio.loadJSON as lj
+
+    record = {"type": "sys", "lib": "nowhere", "cell": "gone", "view": "symbol", "nam": "I1",
+              "ic": 1, "ld": {}, "loc": [0, 0], "ang": 0, "ign": 0, "fl": [1, 1]}
+    placeholder = shp.schematicSymbol([], {})
+    lj.schematicItems(scene).createDraftSymbol(record, placeholder)
+    assert placeholder.draft is True
+    assert placeholder.boundingRect().width() >= 80
+
+
+def test_a_record_that_cannot_be_rebuilt_is_counted(scene):
+    import json
+    import revoedaEditor.fileio.schematicEncoder as schenc
+
+    wire = _addNet(scene, 0, 0, 100, 0)
+    good = json.loads(json.dumps(wire, cls=schenc.schematicEncoder))
+    scene.removeItem(wire)
+    scene.droppedRecords = 0
+    scene.createSchematicItems([good, {"type": "scn"}])  # the second has no ends
+    assert scene.droppedRecords == 1
+    assert len(scene.findSceneNetsSet()) == 1
+
+
+def test_editors_do_not_save_on_close_after_a_failed_load():
+    import inspect
+    import revoedaEditor.gui.layoutEditor as led
+    import revoedaEditor.gui.schematicEditor as sed
+    import revoedaEditor.gui.symbolEditor as syed
+
+    for module, name in ((sed, "schematicEditor"), (syed, "symbolEditor"), (led, "layoutEditor")):
+        editor = getattr(module, name)
+        close = inspect.getsource(editor.closeEvent)
+        assert "_loadFailed" in close and "saveIfChanged" in close, name

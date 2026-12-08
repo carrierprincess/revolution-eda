@@ -834,12 +834,14 @@ class layoutEditor(edw.editorWindow):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         QApplication.processEvents()
         try:
-            self.centralW.scene._safeLoadDesign(self._resolveLoadPath())
+            loaded = self.centralW.scene._safeLoadDesign(self._resolveLoadPath())
+            self._loadFailed = loaded is False
             viewNameTuple = ddef.viewNameTuple(
                 self.libItem.libraryName, self.cellItem.cellName, self.viewName
             )
             self.appMainW.openViews[viewNameTuple] = self
         except Exception as e:
+            self._loadFailed = True
             self.logger.error(f"Error during loading layout for {self.cellName}: {e}")
         finally:
             QApplication.restoreOverrideCursor()
@@ -1074,7 +1076,8 @@ class layoutEditor(edw.editorWindow):
 
     def closeEvent(self, event):
         try:
-            if not getattr(self, '_isPcellPreview', False) and self._lockHeld:
+            if (not getattr(self, '_isPcellPreview', False) and self._lockHeld
+                    and not getattr(self, "_loadFailed", False)):
                 self.saveIfChanged(self.centralW.scene.saveLayoutCell, self.file)
             if self.parentEditor is not None:
                 self.parentEditor.centralW.scene.reloadScene()

@@ -2266,7 +2266,16 @@ class schematicScene(editorScene):
     def createSchematicItems(self, itemsList: List[Dict]):
         factory = lj.schematicItems(self)
         for itemDict in itemsList:
-            itemShape = factory.create(itemDict)
+            try:
+                itemShape = factory.create(itemDict)
+            except Exception as error:
+                # one damaged record must not take the rest of the sheet with it
+                self.logger.error(f"Could not rebuild a schematic record: {error!r}")
+                itemShape = None
+            if itemShape is None and isinstance(itemDict, dict) and itemDict.get("type"):
+                # a record that could not be rebuilt: the scene no longer
+                # holds everything the file does
+                self.droppedRecords = getattr(self, "droppedRecords", 0) + 1
             if (isinstance(itemShape,
                            shp.schematicSymbol) and itemShape.counter > self.instanceCounter):
                 self.instanceCounter = itemShape.counter + 1

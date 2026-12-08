@@ -219,11 +219,13 @@ class symbolEditor(edw.editorWindow):
         """
         try:
             self.logger.info(f'Loading symbol from {self.cellName} - {self.viewName}')
-            self.centralW.scene.loadDesign(self._resolveLoadPath())
+            loaded = self.centralW.scene.loadDesign(self._resolveLoadPath())
+            self._loadFailed = loaded is False
             viewNameTuple = ddef.viewNameTuple(self.libItem.libraryName, self.cellItem.cellName,
                                                self.viewName)
             self.appMainW.openViews[viewNameTuple] = self
         except Exception as e:
+            self._loadFailed = True
             self.logger.error(f"Error during loading symbol for {self.cellName}: {e}")
 
     def createLabelClick(self):
@@ -266,7 +268,7 @@ class symbolEditor(edw.editorWindow):
         Closes the application.
         """
         try:
-            if self._lockHeld:
+            if self._lockHeld and not getattr(self, "_loadFailed", False):
                 self.saveIfChanged(self.centralW.scene.saveSymbolCell, self.file)
             if self.parentEditor is not None:
                 self.parentEditor.centralW.scene.reloadScene()
