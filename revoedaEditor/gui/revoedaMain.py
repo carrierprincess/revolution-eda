@@ -85,6 +85,7 @@ import revoedaEditor.fileio.importSpice as impspice
 import revoedaEditor.fileio.importVacask as impvacask
 import revoedaEditor.fileio.importVeriloga as impvlga
 import revoedaEditor.fileio.importXschem as impx
+import revoedaEditor.gui.progress as prog
 from revoedaEditor.gui.newProject import newProjectDialog
 import revoedaEditor.gui.fileDialogues as fd
 import revoedaEditor.backend.itemIcons as itemIcons
@@ -1644,15 +1645,20 @@ class MainWindow(QMainWindow):
         techFile = techFile or lmag.techFile(self)
         if not techFile:
             return None
+        progress = prog.Progress(self, "Reading LEF")
         try:
+            progress()
             lef = implef.readLefFiles(abstracts)
             report = implef.Report()
             made = gdstk.Library(unit=1e-6, precision=1e-9)
             tops = []
             if designs:
                 for file in designs:
-                    design = lefdef.readDef(file.read_text(encoding="utf-8", errors="replace"))
-                    one, top, oneReport = implef.defLibrary(design, lef, techFile)
+                    design = lefdef.readDef(
+                        file.read_text(encoding="utf-8", errors="replace"),
+                        lambda done, total: progress(done, total, f"Reading {file.name}"))
+                    one, top, oneReport = implef.defLibrary(
+                        design, lef, techFile, progress=progress)
                     tops.append(top)
                     report.cells += oneReport.cells
                     report.notes.update(oneReport.notes)
@@ -1663,6 +1669,8 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self.logger.error(f"LEF/DEF import failed: {e}")
             return None
+        finally:
+            progress.close()
         libraryName = libraryName or re.sub(r"[^A-Za-z0-9_.\-]", "_", files[0].parent.name) \
             or "lefImport"
         libraryPath = Path(self.libraryDict.get(libraryName)

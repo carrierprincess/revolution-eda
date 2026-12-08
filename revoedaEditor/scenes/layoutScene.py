@@ -48,6 +48,7 @@ import revoedaEditor.gui.editFunctions as edf
 import revoedaEditor.gui.fileDialogues as fd
 import revoedaEditor.gui.layoutDialogues as ldlg
 import revoedaEditor.gui.propertyDialogues as pdlg
+import revoedaEditor.gui.progress as prog
 from revoedaEditor.backend.pdkLoader import lazyPDKModule
 from revoedaEditor.gui.alignItems import alignItemsDialogue, alignToLine
 from revoedaEditor.scenes.editorScene import editorScene
@@ -2106,8 +2107,14 @@ class layoutScene(editorScene):
         refSet = getattr(self, "itemsRefSet", None)
         refAdd = refSet.add if refSet is not None else None
         addItem = self.addItem
+        editor = getattr(self, "editorWindow", None)
+        progress = prog.Progress(
+            getattr(editor, "appMainW", None),
+            f"Loading {getattr(editor, 'cellName', 'layout')}", len(decoded_data))
         try:
-            for item in decoded_data:
+            for count, item in enumerate(decoded_data):
+                if count % 500 == 0:
+                    progress(count)
                 if isinstance(item, dict):
                     try:
                         shape = factory_create(item)
@@ -2124,6 +2131,7 @@ class layoutScene(editorScene):
                         self.logger.error(
                             f"Layout record skipped on load: {e}")
         finally:
+            progress.close()
             self.setItemIndexMethod(index_method)
             if hasattr(self, "_applyObjectFilters"):
                 self._applyObjectFilters()

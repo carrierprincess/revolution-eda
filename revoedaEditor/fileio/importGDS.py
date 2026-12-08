@@ -19,6 +19,7 @@ import revoedaEditor.backend.libraryMethods as libm
 import revoedaEditor.common.layoutShapes as lshp
 import revoedaEditor.fileio.layoutEncoder as layenc
 import revoedaEditor.fileio.schemaValidation as sv
+import revoedaEditor.gui.progress as prog
 from revoedaEditor.backend.pdkLoader import lazyPDKModule
 
 fabproc = lazyPDKModule("process")
@@ -122,10 +123,19 @@ class gdsImporter:
         return libb.createCellviewItem("layout", viewPath)
 
     def importGDS(self):
-        for cell in self._topCells:
-            cellItem = self._cellItemFor(cell.name)
-            viewItem = self._viewItemFor(cellItem)
-            self._processInstance(cell, viewItem)
+        # how much there is to write: every shape and placement of every cell
+        total = sum(len(cell.polygons) + len(cell.paths) + len(cell.references)
+                    + len(cell.labels) for cell in self._gdsLibrary.cells)
+        self._written = 0
+        self._progress = prog.Progress(self._parent, "Writing layouts", total)
+        try:
+            for cell in self._topCells:
+                cellItem = self._cellItemFor(cell.name)
+                viewItem = self._viewItemFor(cellItem)
+                self._processInstance(cell, viewItem)
+        finally:
+            self._progress.close()
+            self._progress = None
         self._parent.logger.info(f"Imported {self.inputFile.stem} GDS File")
         if self.skippedLayers:
             listed = ", ".join(f"{a}:{b}" for a, b in sorted(self.skippedLayers))
@@ -175,7 +185,12 @@ class gdsImporter:
             records = chain(
                 headerRecords, mergeRecords, self._processShapes(cell, viewItem))
             # Process instances
+            progress = getattr(self, "_progress", None)
             for record in records:
+                if progress is not None:
+                    self._written += 1
+                    if self._written % 500 == 0:
+                        progress(self._written)
                 if need_comma:
                     file.write(",\n")
                 json.dump(record, file, cls=layenc.gdsImportEncoder, indent=4)

@@ -37,10 +37,14 @@ import re
 from dataclasses import dataclass, field
 
 
-def _tokens(text: str) -> list:
-    """The words of a file: comments dropped, quoted strings kept whole."""
+def _tokens(text: str, progress=None) -> list:
+    """The words of a file: comments dropped, quoted strings kept whole.
+    ``progress(done, total)`` is called as the lines go by."""
     words = []
-    for line in text.splitlines():
+    lines = text.splitlines()
+    for count, line in enumerate(lines):
+        if progress is not None and count % 20000 == 0:
+            progress(count, len(lines))
         for quoted, plain in re.findall(r'"((?:[^"\\]|\\.)*)"|([^\s"]+)', line):
             if plain.startswith("#"):
                 break
@@ -52,8 +56,8 @@ def _tokens(text: str) -> list:
 
 
 class _Reader:
-    def __init__(self, text: str):
-        self.words = _tokens(text)
+    def __init__(self, text: str, progress=None):
+        self.words = _tokens(text, progress)
         self.at = 0
 
     def more(self) -> bool:
@@ -487,9 +491,13 @@ def _routing(net: Net, words: list, kind: str, special: bool, viaNames) -> None:
         at += 1  # past NEW
 
 
-def readDef(text: str) -> Def:
+def readDef(text: str, progress=None) -> Def:
+    """A DEF file's text as a design. ``progress(done, total)`` is called as
+    the reading goes on: splitting into words is the first two fifths."""
     design = Def()
-    reader = _Reader(text)
+    report = progress or (lambda done, total: None)
+    reader = _Reader(text, lambda done, total: report(2 * done, 5 * max(1, total)))
+    count = 0
     while reader.more():
         key = reader.word()
         if key == "DESIGN":
@@ -507,6 +515,9 @@ def readDef(text: str) -> Def:
             reader.statement()
             while reader.more() and reader.peek() != "END":
                 words = reader.statement()
+                count += 1
+                if count % 5000 == 0:
+                    report(2 * len(reader.words) + 3 * reader.at, 5 * len(reader.words))
                 if words[:1] != ["-"]:
                     continue
                 parts = _parts(words[1:])

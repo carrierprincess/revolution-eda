@@ -128,9 +128,10 @@ def _otherLayer(shapes: list, layer: str, routing: set) -> str:
 
 
 def designPaint(design: lefdef.Def, lef: lefdef.Lef, tech: mtech.Tech, style: mtech.Style,
-                notes: Counter):
+                notes: Counter, progress=None):
     """A design's own wires, vias and pins on the editor's layers, in
-    nanometers: what is drawn, the pin labels, and the outline as a property."""
+    nanometers: what is drawn, the pin labels, and the outline as a property.
+    ``progress(done, total)`` is called as the nets go by."""
     report = Report(notes=notes)
     scale = 1000 / design.units  # nanometers in a database unit
     routing = {name for name, layer in lef.layers.items() if layer.kind == "ROUTING"} \
@@ -156,7 +157,9 @@ def designPaint(design: lefdef.Def, lef: lefdef.Lef, tech: mtech.Tech, style: mt
         if right > left and top > bottom:
             boxes.setdefault(kind, []).append(gdstk.rectangle((left, bottom), (right, top)))
 
-    for net in design.nets:
+    for count, net in enumerate(design.nets):
+        if progress is not None and count % 500 == 0:
+            progress(count, len(design.nets))
         for wire in net.wires:
             layer = wire.layer
             if wire.after:
@@ -211,10 +214,14 @@ def designPaint(design: lefdef.Def, lef: lefdef.Lef, tech: mtech.Tech, style: mt
     return paint.layers, labels, properties
 
 
-def defLibrary(design: lefdef.Def, lef: lefdef.Lef, techFile, styleName: str = ""):
+def defLibrary(design: lefdef.Def, lef: lefdef.Lef, techFile, styleName: str = "",
+               progress=None):
     """A placed and routed design as a layout: one cell for the design, which
     places a cell for each kind of component it uses. Returns the library,
-    the design cell's name and a report."""
+    the design cell's name and a report. ``progress(done, total, text)`` is
+    called as the work goes on; a total of 0 means a step of unknown length."""
+    tell = progress or (lambda done, total, text: None)
+    tell(0, 0, "Reading the cells the design places")
     tech = mtech.readTech(techFile)
     style = tech.outputStyle(styleName)
     report = Report()
@@ -222,12 +229,17 @@ def defLibrary(design: lefdef.Def, lef: lefdef.Lef, techFile, styleName: str = "
     report.notes.update(_made.notes)
     cells = {cell.name: cell for cell in library.cells}
     scale = 1000 / design.units  # nanometers in a database unit
-    paint, labels, properties = designPaint(design, lef, tech, style, report.notes)
+    paint, labels, properties = designPaint(
+        design, lef, tech, style, report.notes,
+        lambda done, total: tell(done, total, "Drawing wires and vias"))
+    tell(0, 0, "Working out mask layers")
     result = mtech.masks(tech, style, paint, labels, properties, 1.0)
     report.notes.update(result.notes)
     name = design.design or "design"
     top = impmag.cellOf(name, result)
-    for component in design.components:
+    for count, component in enumerate(design.components):
+        if count % 5000 == 0:
+            tell(count, len(design.components), "Placing cells")
         if not component.status:
             report.notes["component not placed: left out"] += 1
             continue
