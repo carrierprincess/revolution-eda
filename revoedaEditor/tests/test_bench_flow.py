@@ -115,3 +115,37 @@ def test_the_corner_list_comes_from_the_kit(tmp_path):
         "modelLibraries": [{"modelPath": "m.lib", "cornerSections": {"ss": "s", "tt": "t", "ff": "f"}}]}}}))
     corners = sim.kitCorners(tmp_path)
     assert corners[0] == "TT" and {"SS", "FF"} <= set(corners)
+
+
+def test_a_run_can_be_repeated_at_every_corner_and_other_temperatures(qtbot):
+    bench = sim.SimMainWindow()
+    qtbot.addWidget(bench)
+    assert bench.cornerPoints() == []  # nothing asked for: one run
+    bench.cornerCombo.setCurrentText("TT")
+    bench.allCornersCheck.setChecked(True)
+    bench.extraTempsEdit.setText("-40, 125, 27")
+    bench._syncStateFromUi()
+    points = bench.cornerPoints()
+    others = [c for c in sim.kitCorners(bench._projectDir()) if c != "TT"]
+    # the point already run is left out, and a temperature named twice counts once
+    assert ("TT", 27.0) not in points and points[:2] == [("TT", -40.0), ("TT", 125.0)]
+    assert len(points) == 3 * (len(others) + 1) - 1
+    assert bench._pointLabel("FF", -40.0) == "FF -40 °C"
+    saved = bench.toRevbenchJson()[1]
+    assert saved["allCorners"] is True and saved["extraTemps"] == [-40.0, 125.0, 27.0]
+
+
+def test_a_corner_point_is_netlisted_with_its_own_models_and_temperature(qtbot):
+    bench = sim.SimMainWindow()
+    qtbot.addWidget(bench)
+    bench.simCombo.setCurrentText("Ngspice")
+    nominal = bench.buildCompleteNetlistText(coreBodyText="R1 a 0 1k\n")
+    bench._conditions = ("FF", 125.0)
+    point = bench.buildCompleteNetlistText(coreBodyText="R1 a 0 1k\n")
+    bench._conditions = None
+    assert ".TEMP 27" in nominal and ".TEMP 125" in point
+    sections = {"FF": sim.simulatorModelSettings("Ngspice", bench._projectDir(), "FF"),
+                "TT": sim.simulatorModelSettings("Ngspice", bench._projectDir(), "TT")}
+    if sections["FF"]["libraries"] != sections["TT"]["libraries"]:  # the kit has corners
+        fast = sections["FF"]["libraries"][0][1]
+        assert fast and f" {fast}" in point and f" {fast}" not in nominal

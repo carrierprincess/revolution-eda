@@ -27,11 +27,13 @@ def shipped(tmp_path, monkeypatch):
     (folder / "gone.json").write_text(json.dumps({"name": "Gone", "executable": "nowhere/bin"}))
     (folder / "broken.json").write_text("{ not json")
     monkeypatch.setenv("REVOEDA_SIMULATOR_PATH", str(folder))
+    # only this folder: whatever the build under test ships is left out
+    monkeypatch.setattr(bundled, "APP_FOLDER", tmp_path / "no_app_folder")
     return folder
 
 
 def test_a_simulator_is_found_from_its_description(shipped, tmp_path):
-    (toy,) = bundled.available(tmp_path / "no_app_folder")  # missing and broken ones are skipped
+    (toy,) = bundled.available()  # missing and broken ones are skipped
     assert toy.name == "Toy" and toy.executable == shipped / "toy" / "bin" / "toy"
     assert toy.command(tmp_path / "a.cir", tmp_path / "a.raw") == [
         str(tmp_path / "a.cir"), "-o", str(tmp_path / "a.raw")]

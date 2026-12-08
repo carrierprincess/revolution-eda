@@ -52,6 +52,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DECKS = ("Ngspice", "Xyce", "VACASK")
+# where the application itself is: the unpacked bundle in a packaged build
+APP_FOLDER = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
 
 
 @dataclass
@@ -88,7 +90,7 @@ def folders(base: Path | None = None) -> list[Path]:
     if os.environ.get("REVOEDA_SIMULATOR_PATH", "").strip().lower() == "none":
         return found
     if base is None:
-        base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+        base = APP_FOLDER
     found.append(Path(base) / "simulators")
     for extra in os.environ.get("REVOEDA_SIMULATOR_PATH", "").split(os.pathsep):
         if extra.strip():

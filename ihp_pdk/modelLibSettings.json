@@ -6,27 +6,62 @@
         {
           "select": true,
           "modelPath": "${PDK_ROOT}/models/ngspice/cornerMOSlv.lib",
-          "modelSection": "mos_tt"
+          "modelSection": "mos_tt",
+          "cornerSections": {
+            "TT": "mos_tt",
+            "FF": "mos_ff",
+            "SS": "mos_ss",
+            "SF": "mos_sf",
+            "FS": "mos_fs"
+          }
         },
         {
           "select": true,
           "modelPath": "${PDK_ROOT}/models/ngspice/cornerMOShv.lib",
-          "modelSection": "mos_tt"
+          "modelSection": "mos_tt",
+          "cornerSections": {
+            "TT": "mos_tt",
+            "FF": "mos_ff",
+            "SS": "mos_ss",
+            "SF": "mos_sf",
+            "FS": "mos_fs"
+          }
         },
         {
           "select": true,
           "modelPath": "${PDK_ROOT}/models/ngspice/cornerRES.lib",
-          "modelSection": "res_typ"
+          "modelSection": "res_typ",
+          "cornerSections": {
+            "TT": "res_typ",
+            "FF": "res_bcs",
+            "SS": "res_wcs",
+            "SF": "res_typ",
+            "FS": "res_typ"
+          }
         },
         {
           "select": true,
           "modelPath": "${PDK_ROOT}/models/ngspice/cornerCAP.lib",
-          "modelSection": "cap_typ"
+          "modelSection": "cap_typ",
+          "cornerSections": {
+            "TT": "cap_typ",
+            "FF": "cap_bcs",
+            "SS": "cap_wcs",
+            "SF": "cap_typ",
+            "FS": "cap_typ"
+          }
         },
         {
           "select": true,
           "modelPath": "${PDK_ROOT}/models/ngspice/cornerHBT.lib",
-          "modelSection": "hbt_typ"
+          "modelSection": "hbt_typ",
+          "cornerSections": {
+            "TT": "hbt_typ",
+            "FF": "hbt_bcs",
+            "SS": "hbt_wcs",
+            "SF": "hbt_typ",
+            "FS": "hbt_typ"
+          }
         }
       ],
       "osdi": [

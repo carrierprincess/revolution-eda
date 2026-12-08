@@ -1337,6 +1337,9 @@ class SimMainWindow(QMainWindow):
         self.lastLogText: str = ""
         self.lastDataset: revplot.SimulationDataset | None = None
         self.activeProcess: QProcess | None = None
+        self._conditions = None  # (corner, temperature in C) of a corner point being netlisted
+        self._lastCoreBody = None
+        self._cornerProcesses = []
         self.plotWindow: revplot.WaveformPlotWindow | None = None
         self._pluginActions: list[QAction] = []
 
@@ -1490,6 +1493,14 @@ class SimMainWindow(QMainWindow):
         self.cornerCombo = QComboBox()
         self.cornerCombo.setEditable(True)  # a kit may name corners this list lacks
         self.cornerCombo.addItems(kitCorners(self._projectDir()))
+        self.allCornersCheck = QCheckBox("and every other corner")
+        self.allCornersCheck.setToolTip(
+            "After the run, repeat it at each of the kit's other corners and lay the\n"
+            "results side by side in the Corners tab")
+        self.extraTempsEdit = QLineEdit()
+        self.extraTempsEdit.setPlaceholderText("and also at, e.g. -40, 125")
+        self.extraTempsEdit.setToolTip(
+            "Further temperatures to repeat the run at, in the unit beside it")
         self.tempEdit = QLineEdit("27.0")
         self.tempEdit.setFixedWidth(64)
         self.tempUnitCombo = QComboBox()
@@ -1639,11 +1650,15 @@ class SimMainWindow(QMainWindow):
         group = QGroupBox("Conditions")
         column = QVBoxLayout(group)
         self.conditionsForm = QFormLayout()
-        self.conditionsForm.addRow("Corner:", self.cornerCombo)
+        corner = QHBoxLayout()
+        corner.addWidget(self.cornerCombo)
+        corner.addWidget(self.allCornersCheck)
+        corner.addStretch()
+        self.conditionsForm.addRow("Corner:", corner)
         temperature = QHBoxLayout()
         temperature.addWidget(self.tempEdit)
         temperature.addWidget(self.tempUnitCombo)
-        temperature.addStretch()
+        temperature.addWidget(self.extraTempsEdit, 1)
         self.conditionsForm.addRow("Temperature:", temperature)
         self.conditionsForm.addRow("Simulator:", self.simCombo)
         self.conditionsForm.addRow("", self.postLayoutCheck)
@@ -1788,6 +1803,14 @@ class SimMainWindow(QMainWindow):
         self.benchState["tempUnit"] = self.tempUnitCombo.currentText()
         self.benchState["simulator"] = self.simCombo.currentText()
         self.benchState["postLayout"] = self.postLayoutCheck.isChecked()
+        self.benchState["allCorners"] = self.allCornersCheck.isChecked()
+        extra = []
+        for part in re.split(r"[,;\s]+", self.extraTempsEdit.text().strip()):
+            try:
+                extra.append(float(part))
+            except ValueError:
+                pass
+        self.benchState["extraTemps"] = extra
         corner = self.cornerCombo.currentText().strip()
         if corner:  # the first corner is the one a plain run uses
             others = [c for c in (self.benchState.get("pvt") or {}).get("corners", [])
@@ -1857,6 +1880,8 @@ class SimMainWindow(QMainWindow):
         self.tempEdit.setText(str(st.get("temperature", 27.0)))
         self.tempUnitCombo.setCurrentText(str(st.get("tempUnit", "C")))
         self.postLayoutCheck.setChecked(bool(st.get("postLayout", False)))
+        self.allCornersCheck.setChecked(bool(st.get("allCorners", False)))
+        self.extraTempsEdit.setText(", ".join(f"{t:g}" for t in st.get("extraTemps", [])))
         corners = (st.get("pvt") or {}).get("corners") or ["TT"]
         self.cornerCombo.setCurrentText(str(corners[0]))
 
@@ -2297,9 +2322,12 @@ class SimMainWindow(QMainWindow):
             if self.benchState.get("tempUnit") == "K"
             else tempVal
         )
+        if self._conditions is not None:  # one point of a corner run
+            tempC = self._conditions[1]
 
         if coreBodyText is None:
             coreBodyText = self._generateCoreNetlistBody(flavor)
+        self._lastCoreBody = coreBodyText
 
         if flavor == "VACASK":
             return self._appendVacaskControlBlock(coreBodyText, tempC, paramOverrides)
@@ -2353,6 +2381,8 @@ class SimMainWindow(QMainWindow):
             # nothing chosen on the bench: use what the PDK or project
             # declares for this simulator
             corners = (self.benchState.get("pvt") or {}).get("corners") or [""]
+            if self._conditions is not None:
+                corners = [self._conditions[0]]
             settings = simulatorModelSettings(flavor, self._projectDir(), str(corners[0]))
             for path, section in settings["libraries"]:
                 headerCards.append(
@@ -2530,27 +2560,7 @@ class SimMainWindow(QMainWindow):
             self._runWithBuiltinEngine(self.lastNetlistPath)
             return
 
-        customBin = str(self.benchState.get("simulatorBin", "")).strip()
-        shipped = self._bundledSimulator()
-        environment: dict[str, str] = {}
-        if shipped is not None:
-            exe = str(shipped.executable)
-            rawOut = self.lastNetlistPath.with_suffix(".raw")
-            args = shipped.command(self.lastNetlistPath, rawOut)
-            environment = shipped.environment()
-        elif flavor == "Xyce":
-            exe = customBin or shutil.which("Xyce") or shutil.which("xyce")
-            rawOut = self.lastNetlistPath.with_suffix(".raw")
-            args = ["-r", str(rawOut), str(self.lastNetlistPath)]
-        elif flavor == "VACASK":
-            exe = customBin or shutil.which("vacask")
-            rawOut = self.lastNetlistPath.with_suffix(".raw")
-            args = [str(self.lastNetlistPath)]
-        else:
-            exe = customBin or shutil.which("ngspice")
-            rawOut = self.lastNetlistPath.with_suffix(".raw")
-            args = ["-b", "-r", str(rawOut), str(self.lastNetlistPath)]
-
+        exe, args, rawOut, environment = self._simulatorCommand(self.lastNetlistPath, flavor)
         if not exe:
             self._runWithBuiltinEngine(self.lastNetlistPath)
             return
@@ -2572,12 +2582,166 @@ class SimMainWindow(QMainWindow):
             self.lastLogText = outBytes.decode("utf-8", errors="replace")
             self.activeProcess = None
             if code == 0 and rawOut.is_file() and rawOut.stat().st_size > 0:
-                self._onSimulationResults(revplot.loadSimulationResults(rawOut))
+                results = revplot.loadSimulationResults(rawOut)
+                self._onSimulationResults(results)
+                self._runCorners(results)
             else:
                 self.statusLine.setText(f"Simulator exited with code {code} (see Log)")
 
         proc.finished.connect(_onFinished)
         proc.start(exe, args)
+
+    def _simulatorCommand(self, deck: Path, flavor: str):
+        """How the chosen simulator is run on a deck: the executable (None
+        when it is not on this machine), its arguments, the results file it
+        writes and the environment variables it needs."""
+        customBin = str(self.benchState.get("simulatorBin", "")).strip()
+        shipped = self._bundledSimulator()
+        rawOut = deck.with_suffix(".raw")
+        if shipped is not None:
+            return (str(shipped.executable), shipped.command(deck, rawOut), rawOut,
+                    shipped.environment())
+        if flavor == "Xyce":
+            exe = customBin or shutil.which("Xyce") or shutil.which("xyce")
+            return exe, ["-r", str(rawOut), str(deck)], rawOut, {}
+        if flavor == "VACASK":
+            return customBin or shutil.which("vacask"), [str(deck)], rawOut, {}
+        exe = customBin or shutil.which("ngspice")
+        return exe, ["-b", "-r", str(rawOut), str(deck)], rawOut, {}
+
+    # ------------------------------------------------------------------
+    # The same run at other corners and temperatures
+    # ------------------------------------------------------------------
+
+    def _nominalConditions(self) -> tuple[str, float]:
+        corners = (self.benchState.get("pvt") or {}).get("corners") or ["TT"]
+        temp = float(self.benchState.get("temperature", 27.0))
+        if self.benchState.get("tempUnit") == "K":
+            temp -= 273.15
+        return str(corners[0]), temp
+
+    def cornerPoints(self) -> list[tuple[str, float]]:
+        """Every (corner, temperature in C) the run is asked to be repeated
+        at, the one already run left out."""
+        corner, temp = self._nominalConditions()
+        kelvin = self.benchState.get("tempUnit") == "K"
+        corners = [corner]
+        if self.benchState.get("allCorners"):
+            corners += [c for c in kitCorners(self._projectDir()) if c.upper() != corner.upper()]
+        temps = [temp]
+        for extra in self.benchState.get("extraTemps", []):
+            extra = float(extra) - 273.15 if kelvin else float(extra)
+            if all(abs(extra - t) > 1e-9 for t in temps):
+                temps.append(extra)
+        return [(c, t) for c in corners for t in temps][1:]
+
+    def _pointLabel(self, corner: str, tempC: float) -> str:
+        shown = tempC + 273.15 if self.benchState.get("tempUnit") == "K" else tempC
+        unit = "K" if self.benchState.get("tempUnit") == "K" else "\u00b0C"
+        return f"{corner} {shown:g} {unit}"
+
+    def _figuresOf(self, results: list[revplot.SimulationDataset], deck: str) -> dict:
+        """The summary figures of one run, by section."""
+        wanted = []
+        for row in range(self.outputsTable.rowCount()):
+            eIt, pIt = self.outputsTable.item(row, 1), self.outputsTable.item(row, 2)
+            expr = eIt.text().strip() if eIt else ""
+            if expr and (pIt is None or pIt.checkState() == Qt.CheckState.Checked):
+                wanted.append(expr)
+        found: dict[str, list] = {}
+        kinds = {}
+        for ds in results:
+            if not ds.runs:
+                continue
+            title = revplot.WaveformPlotWindow.kindOf(ds)
+            kinds[title] = ds
+            section, rows = revplot.summarize(title, ds, wanted or revplot.defaultSignals(ds))
+            if section and rows:
+                found[section] = rows
+        best = kinds.get("Waves") or kinds.get("Op Point")
+        if best is not None:
+            try:
+                rows = revplot.supplyRows(deck, best.runs[0])
+                if rows:
+                    found["Supplies"] = rows
+            except Exception:
+                pass
+        return found
+
+    def _runCorners(self, nominal: list[revplot.SimulationDataset]) -> None:
+        """Repeat the run just finished at every other point asked for,
+        several at a time, and lay the figures of all of them side by side."""
+        points = self.cornerPoints()
+        flavor = self._selectedSimulatorFlavor()
+        if not points or self.lastNetlistPath is None or flavor in ("Built-in SPICE", "VACASK"):
+            return
+        base = self.lastNetlistPath
+        figures: list = [(self._pointLabel(*self._nominalConditions()),
+                          self._figuresOf(nominal, base.read_text(encoding="utf-8")))]
+        figures += [None] * len(points)
+        waiting = list(enumerate(points, start=1))
+        self._cornerProcesses = []
+        state = {"done": 0, "failed": []}
+        most = max(1, min(4, (os.cpu_count() or 2) // 2))
+
+        def finish() -> None:
+            shown = [f for f in figures if f is not None]
+            self._wavePlotWindow().setCornerResults(shown)
+            text = f"Corners complete: {len(shown)} of {len(figures)} points"
+            if state["failed"]:
+                text += ", no result at " + ", ".join(state["failed"])
+            self.statusLine.setText(text)
+
+        def startNext() -> None:
+            while waiting and len(self._cornerProcesses) < most:
+                index, (corner, tempC) = waiting.pop(0)
+                label = self._pointLabel(corner, tempC)
+                deck = base.with_name(
+                    f"{base.stem}_{re.sub(r'[^A-Za-z0-9]+', '_', label).strip('_')}{base.suffix}")
+                self._conditions = (corner, tempC)
+                try:
+                    text = self.buildCompleteNetlistText(coreBodyText=self._lastCoreBody)
+                finally:
+                    self._conditions = None
+                deck.write_text(text, encoding="utf-8")
+                exe, args, rawOut, environment = self._simulatorCommand(deck, flavor)
+                if not exe:
+                    return
+                if rawOut.is_file():
+                    rawOut.unlink()
+                proc = QProcess(self)
+                proc.setWorkingDirectory(str(deck.parent))
+                if environment:
+                    env = QProcessEnvironment.systemEnvironment()
+                    for name, value in environment.items():
+                        env.insert(name, value)
+                    proc.setProcessEnvironment(env)
+
+                def done(code, _status, proc=proc, index=index, label=label,
+                         rawOut=rawOut, text=text) -> None:
+                    if proc not in self._cornerProcesses:
+                        return  # stopped
+                    self._cornerProcesses.remove(proc)
+                    try:
+                        if code != 0 or not rawOut.is_file() or rawOut.stat().st_size == 0:
+                            raise ValueError("no results")
+                        figures[index] = (label, self._figuresOf(
+                            revplot.loadSimulationResults(rawOut), text))
+                    except Exception:
+                        state["failed"].append(label)
+                    state["done"] += 1
+                    self.statusLine.setText(
+                        f"Corners: {state['done']} of {len(points)} done...")
+                    startNext()
+                    if not waiting and not self._cornerProcesses:
+                        finish()
+
+                proc.finished.connect(done)
+                self._cornerProcesses.append(proc)
+                proc.start(exe, args)
+
+        self.statusLine.setText(f"Corners: running {len(points)} more points...")
+        startNext()
 
     def _runWithBuiltinEngine(
             self, netlistPath: Path) -> revplot.SimulationDataset | None:
@@ -2706,6 +2870,9 @@ class SimMainWindow(QMainWindow):
         return combinedDs
 
     def stopSimulation(self) -> None:
+        running, self._cornerProcesses = list(getattr(self, "_cornerProcesses", [])), []
+        for proc in running:
+            proc.kill()
         if self.activeProcess is not None:
             self.activeProcess.kill()
             self.activeProcess = None

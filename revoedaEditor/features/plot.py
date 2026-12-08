@@ -819,6 +819,52 @@ def transferRows(x: np.ndarray, signals: list[tuple[str, np.ndarray]],
     return rows
 
 
+def leadingValue(text: str) -> float | None:
+    """The first number in a figure as it is shown, prefix applied:
+    ``69.5 ps`` -> 6.95e-11. None when it does not start with a number."""
+    found = re.match(r"\s*(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*([TGMkmunpf]?)(?=[A-Za-z/%]|\s|$)", text)
+    if not found:
+        return None
+    scale = {"T": 1e12, "G": 1e9, "M": 1e6, "k": 1e3, "": 1.0, "m": 1e-3, "u": 1e-6,
+             "n": 1e-9, "p": 1e-12, "f": 1e-15}[found.group(2)]
+    return float(found.group(1)) * scale
+
+
+def summarize(title: str, dataset: "SimulationDataset",
+              exprs: list[str]) -> tuple[str, list[tuple[str, str]]]:
+    """The figures an analysis is run for, under the name of the analysis.
+    ``title`` is the tab the result belongs in. A figure that cannot be
+    worked out is left out, not guessed."""
+    run = dataset.runs[0]
+    calc = SignalCalculator(run)
+    signals = []
+    for expr in exprs:
+        try:
+            value = np.asarray(calc.evaluate(expr))
+        except Exception:
+            continue
+        if value.ndim == 1 and len(value) == len(run.x):
+            signals.append((expr, value))
+    try:
+        if title == "Waves":
+            return "Transient", waveRows(run.x, signals)
+        if title == "DC":
+            return "DC sweep", transferRows(run.x, signals, run.indepName)
+        if title == "Bode":
+            rows = []
+            for name, value in signals[:4]:
+                rows += readoutRows(name, measureBode(run.x, value))
+            return "Frequency response", rows
+        if title == "S-Params":
+            rows = []
+            for line in measureSParams(run):
+                rows += readoutRows("", line)
+            return "S-parameters", rows
+    except Exception:
+        pass
+    return "", []
+
+
 def defaultSignals(dataset: "SimulationDataset", most: int = 4) -> list[str]:
     """The signals to show when none were asked for: the design's own nodes
     that move, inputs before outputs. Supplies that sit still and nodes
@@ -1652,6 +1698,12 @@ class WaveformPlotWindow(QMainWindow):
         self.summaryTable.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._summary: dict[str, list[tuple[str, str]]] = {}
         self._keepOpen(self.tabs.addTab(self.summaryTable, "Summary"))
+        # the same figures at every corner, side by side; shown after a corner run
+        self.cornerTable = QTableWidget(0, 0)
+        self.cornerTable.verticalHeader().setVisible(False)
+        self.cornerTable.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._corners: list = []
+        self._keepOpen(self.tabs.addTab(self.cornerTable, "Corners"))
         for title, kind, hint in self.FIXED_TABS:
             tab = _PlotTab(SimulationDataset(), darkTheme=self.darkTheme, parent=self, kind=kind)
             tab.hint = hint
@@ -1717,33 +1769,53 @@ class WaveformPlotWindow(QMainWindow):
 
     def _summarize(self, title: str, dataset: SimulationDataset, exprs: list[str]) -> None:
         """Work out the figures an analysis is run for."""
-        run = dataset.runs[0]
-        calc = SignalCalculator(run)
-        signals = []
-        for expr in exprs:
-            try:
-                value = np.asarray(calc.evaluate(expr))
-            except Exception:
-                continue
-            if value.ndim == 1 and len(value) == len(run.x):
-                signals.append((expr, value))
-        try:
-            if title == "Waves":
-                self.setSummary("Transient", waveRows(run.x, signals))
-            elif title == "DC":
-                self.setSummary("DC sweep", transferRows(run.x, signals, run.indepName))
-            elif title == "Bode":
-                rows = []
-                for name, value in signals[:4]:
-                    rows += readoutRows(name, measureBode(run.x, value))
-                self.setSummary("Frequency response", rows)
-            elif title == "S-Params":
-                rows = []
-                for line in measureSParams(run):
-                    rows += readoutRows("", line)
-                self.setSummary("S-parameters", rows)
-        except Exception:
-            pass  # a figure that cannot be worked out is left out, not guessed
+        section, rows = summarize(title, dataset, exprs)
+        if section:
+            self.setSummary(section, rows)
+
+    def setCornerResults(self, points: list[tuple[str, dict]]) -> None:
+        """Lay the figures of every corner side by side: a row for each
+        figure, a column for each corner, and the spread across them.
+        ``points`` holds (label, {section: [(figure, value), ...]}), the
+        nominal corner first."""
+        self._corners = list(points)
+        table = self.cornerTable
+        table.clear()
+        figures: list[tuple[str, str]] = []
+        for _label, found in points:
+            for section, rows in found.items():
+                for name, _value in rows:
+                    if (section, name) not in figures:
+                        figures.append((section, name))
+        table.setColumnCount(len(points) + 2)
+        # the spread is what a corner run is for, so it sits beside the name
+        table.setHorizontalHeaderLabels(["Result", "Spread"] + [label for label, _f in points])
+        table.setRowCount(len(figures))
+        for row, (section, name) in enumerate(figures):
+            table.setItem(row, 0, QTableWidgetItem(name))
+            numbers = []
+            for column, (label, found) in enumerate(points, start=2):
+                value = dict(found.get(section, [])).get(name, "")
+                table.setItem(row, column, QTableWidgetItem(value))
+                number = leadingValue(value)
+                if number is not None:
+                    numbers.append((number, label, value))
+            if len(numbers) >= 2:
+                low, high = min(numbers), max(numbers)
+                spread = ("the same everywhere" if low[0] == high[0] else
+                          f"{low[2].split(' to ')[0].split(' at ')[0]} ({low[1]}) to "
+                          f"{high[2].split(' to ')[0].split(' at ')[0]} ({high[1]})")
+                table.setItem(row, 1, QTableWidgetItem(spread))
+        table.resizeColumnsToContents()
+        if hasattr(self, "opTable"):
+            self._showFilledTabs()
+        if points:
+            self.tabs.setCurrentWidget(table)
+
+    def cornerRows(self) -> list[list[str]]:
+        table = self.cornerTable
+        return [[table.item(r, c).text() if table.item(r, c) else ""
+                 for c in range(table.columnCount())] for r in range(table.rowCount())]
 
     def _showFilledTabs(self) -> None:
         """Show a tab only for an analysis that has results, so a run is not
@@ -1757,6 +1829,8 @@ class WaveformPlotWindow(QMainWindow):
         self.tabs.setTabVisible(self.tabs.indexOf(self.opTable), self.opTable.rowCount() > 0)
         self.tabs.setTabVisible(self.tabs.indexOf(self.summaryTable),
                                 self.summaryTable.rowCount() > 0)
+        self.tabs.setTabVisible(self.tabs.indexOf(self.cornerTable),
+                                self.cornerTable.rowCount() > 0)
 
     def _fillOpPoint(self, dataset: SimulationDataset) -> None:
         rows = [(name, value, "V") for name, value in sorted(dataset.dcOpVoltages.items())] \
@@ -1973,6 +2047,7 @@ class WaveformPlotWindow(QMainWindow):
         self._opSolved = False
         self._summary.clear()
         self.setSummary("", [])
+        self.cornerTable.setRowCount(0)
 
     def _useDataset(self, dataset: SimulationDataset) -> None:
         """Make a result the one the signal list and the calculator work on."""
@@ -2094,7 +2169,7 @@ class WaveformPlotWindow(QMainWindow):
 
     def _closeTab(self, idx: int) -> None:
         w = self.tabs.widget(idx)
-        if w is self.opTable or w is self.summaryTable or w in self.fixedTabs.values():
+        if w in (self.opTable, self.summaryTable, self.cornerTable) or w in self.fixedTabs.values():
             return
         self.tabs.removeTab(idx)
         if w is not None:

@@ -39,7 +39,7 @@ def transfer():
             "v-sweep": vin, "V(out)": 1.8 / (1 + np.exp((vin - 0.9) * 25))})])
 
 
-FIXED = ["Summary", "Waves", "Spectrum", "DC", "Bode", "S-Params", "Smith", "Op Point"]
+FIXED = ["Summary", "Corners", "Waves", "Spectrum", "DC", "Bode", "S-Params", "Smith", "Op Point"]
 
 
 def titles(window):
@@ -81,10 +81,10 @@ def test_the_fixed_tabs_do_not_close(qtbot):
     window = plot.WaveformPlotWindow(transient())
     qtbot.addWidget(window)
     window._closeTab(0)
-    window._closeTab(7)
+    window._closeTab(len(FIXED) - 1)
     assert titles(window) == FIXED
     window.plotExpressionsInTab(["V(in)"], title="mine", newTab=True)
-    window._closeTab(8)
+    window._closeTab(len(FIXED))
     assert titles(window)[-1] == "Op Point"
 
 
@@ -600,3 +600,33 @@ def test_the_signals_shown_by_default_are_the_designs_own_that_move():
         "time": t, "v(vout)": 1.2 - t * 1e9, "v(vdd)": np.full(11, 1.2),
         "v(n.x1.xmp1.nsg13_lv_pmos#NOI)": np.zeros(11), "v(vin)": t * 1e9, "i(vsup)": -t})])
     assert plot.defaultSignals(ds) == ["v(vin)", "v(vout)"]  # input first, no supply, no internals
+
+
+def test_corner_results_sit_side_by_side_with_their_spread(qtbot):
+    window = plot.WaveformPlotWindow()
+    qtbot.addWidget(window)
+    assert not window.tabs.isTabVisible(window.tabs.indexOf(window.cornerTable))
+    window.setCornerResults([
+        ("TT 27 °C", {"Transient": [("Delay", "69.5 ps"), ("Frequency", "100 MHz")]}),
+        ("FF 27 °C", {"Transient": [("Delay", "58.4 ps"), ("Frequency", "100 MHz")]}),
+        ("SS 27 °C", {"Transient": [("Delay", "1.2 ns"), ("Frequency", "100 MHz")],
+                      "Supplies": [("Power", "5 uW")]}),
+    ])
+    assert window.tabs.isTabVisible(window.tabs.indexOf(window.cornerTable))
+    assert window.tabs.currentWidget() is window.cornerTable
+    rows = {row[0]: row[1:] for row in window.cornerRows()}
+    # the prefix counts: 1.2 ns is the slowest, not the smallest number
+    assert rows["Delay"] == ["58.4 ps (FF 27 °C) to 1.2 ns (SS 27 °C)",
+                             "69.5 ps", "58.4 ps", "1.2 ns"]
+    assert rows["Frequency"][0] == "the same everywhere"
+    assert rows["Power"] == ["", "", "", "5 uW"]  # one corner only: no spread to give
+    window.beginResults()
+    assert window.cornerRows() == []
+
+
+def test_a_shown_figure_is_read_back_with_its_prefix():
+    assert plot.leadingValue("69.5 ps") == pytest.approx(69.5e-12)
+    assert plot.leadingValue("-17 V/V at 612 mV") == pytest.approx(-17.0)
+    assert plot.leadingValue("3.869 uA") == pytest.approx(3.869e-6)
+    assert plot.leadingValue("100 MHz") == pytest.approx(1e8)
+    assert plot.leadingValue("no edge") is None
