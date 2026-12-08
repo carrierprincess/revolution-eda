@@ -151,7 +151,8 @@
         "ta": { "type": "string" },
         "to": { "type": "string" },
         "ang": { "type": "number" },
-        "fl": { "$ref": "#/$defs/flipTuple" }
+        "fl": { "$ref": "#/$defs/flipTuple" },
+        "nl": { "type": "boolean" }
       }
     }
   }

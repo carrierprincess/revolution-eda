@@ -1324,6 +1324,9 @@ class text(symbolShape):
 
     textAlignments = ["Left", "Center", "Right"]
     textOrients = ["R0", "R90", "R180", "R270"]
+    # on a schematic's top sheet, text marked this way is written into the
+    # SPICE netlist as it is
+    inNetlist = False
 
     def __init__(self, start: QPoint, textContent: str, fontFamily: str,
                  fontStyle: str, textHeight: str, textAlign: str,

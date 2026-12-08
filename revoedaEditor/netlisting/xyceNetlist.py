@@ -270,6 +270,20 @@ class xyceNetlist(NetlistBase):
                     if netName.endswith("!")}
             for elementSymbol in sceneSymbolSet:
                 self.processElementSymbol(elementSymbol, schematicEdObj, cirFile)
+            # Text on the top sheet marked for the netlist (sources written
+            # by hand, model includes, analysis commands) goes in as it is.
+            if not self._lvsMode:
+                for block in self.netlistText(schematicScene):
+                    cirFile.write(f"{block}\n")
+
+    @staticmethod
+    def netlistText(schematicScene) -> list[str]:
+        """The sheet's texts that are marked to be written into the netlist,
+        top to bottom then left to right."""
+        marked = [item for item in schematicScene.items()
+                  if isinstance(item, shp.text) and getattr(item, "inNetlist", False)]
+        marked.sort(key=lambda item: (item.scenePos().y(), item.scenePos().x()))
+        return [item.textContent.rstrip() for item in marked if item.textContent.strip()]
 
     def processElementSymbol(self, elementSymbol, schematic, cirFile):
         """Process a single element symbol during netlisting.
@@ -496,8 +510,14 @@ class xyceNetlist(NetlistBase):
                 return [f"{baseName}<{i}>" for i in
                         range(netTuple[0], netTuple[1] + netStep, netStep)]
 
+            def pinWidth(pinName):
+                _base, bounds = self.parseArrayNotation(pinName)
+                return 1 if bounds == (-1, -1) else abs(bounds[0] - bounds[1]) + 1
+
             # Expand nets per pin
             expandedPinNets = [expandNet(netName) for netName in elementSymbol.pinNetMap.values()]
+            pinWidths = [pinWidth(pinName) for pinName in elementSymbol.pinNetMap]
+            lvsPinWidths = pinWidths
 
             # 'lvsPinOrder' reorders the same pin nets for the LVS line when
             # the extracted terminal order differs from pinOrder (e.g.
@@ -505,17 +525,26 @@ class xyceNetlist(NetlistBase):
             expandedLvsPinNets = expandedPinNets
             lvsPinOrder = (elementSymbol.symattrs or {}).get("lvsPinOrder")
             if lvsPinOrder:
-                expandedLvsPinNets = [
-                    expandNet(elementSymbol.pinNetMap[pinName])
-                    for pinName in (pin.strip() for pin in str(lvsPinOrder).split(","))
-                    if pinName in elementSymbol.pinNetMap
-                ]
+                lvsPinNames = [pinName for pinName in
+                               (pin.strip() for pin in str(lvsPinOrder).split(","))
+                               if pinName in elementSymbol.pinNetMap]
+                expandedLvsPinNets = [expandNet(elementSymbol.pinNetMap[pinName])
+                                      for pinName in lvsPinNames]
+                lvsPinWidths = [pinWidth(pinName) for pinName in lvsPinNames]
 
-            def selectNets(expandedNets, index):
+            def selectNets(expandedNets, index, widths):
                 """Pick per-instance nets honoring array broadcast rules."""
                 pickedNets = []
-                for nets in expandedNets:
-                    if len(nets) == arraySize:
+                for nets, width in zip(expandedNets, widths):
+                    if width > 1:
+                        # a bus pin takes one net per bit: its own slice of
+                        # a net as wide as all the instances together, or
+                        # the whole net when every instance shares it
+                        if len(nets) == width * arraySize:
+                            pickedNets.extend(nets[index * width:(index + 1) * width])
+                        else:
+                            pickedNets.extend((nets + [nets[-1]] * width)[:width])
+                    elif len(nets) == arraySize:
                         pickedNets.append(nets[index])  # 1-to-1 matching across array width
                     elif len(nets) == 1:
                         pickedNets.append(nets[0])  # Scalar broadcasted to all array nodes
@@ -530,10 +559,10 @@ class xyceNetlist(NetlistBase):
             exprNets = list(exprNets or ())
             if arraySize == 1:
                 # Scalar instance logic
-                flatNetsList = " ".join([nets[0] for nets in expandedPinNets]
+                flatNetsList = " ".join(selectNets(expandedPinNets, 0, pinWidths)
                                         + exprNets)
                 flatLvsNetsList = " ".join(
-                    [nets[0] for nets in expandedLvsPinNets] + exprNets)
+                    selectNets(expandedLvsPinNets, 0, lvsPinWidths) + exprNets)
                 symbolLines.append(processLine(createInstanceLine(
                     baseInstName, flatNetsList, flatLvsNetsList)))
             else:
@@ -541,10 +570,10 @@ class xyceNetlist(NetlistBase):
                 arrayIndices = list(range(arrayTuple[0], arrayTuple[1] + arrayStep, arrayStep))
 
                 for j, i in enumerate(arrayIndices):
-                    specificNetsList = " ".join(selectNets(expandedPinNets, j)
+                    specificNetsList = " ".join(selectNets(expandedPinNets, j, pinWidths)
                                                 + exprNets)
                     specificLvsNetsList = " ".join(
-                        selectNets(expandedLvsPinNets, j) + exprNets)
+                        selectNets(expandedLvsPinNets, j, lvsPinWidths) + exprNets)
                     symbolLines.append(
                         processLine(createInstanceLine(
                             f"{baseInstName}<{i}>", specificNetsList,

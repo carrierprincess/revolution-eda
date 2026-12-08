@@ -477,6 +477,7 @@ class schematicEditor(edw.editorWindow):
             noteOrient = textDlg.textOrientCB.currentText()
             self.centralW.scene.textTuple = (noteText, noteFontFamily, noteFontStyle,
                                              noteFontSize, noteAlign, noteOrient,)
+            self.centralW.scene.textInNetlist = textDlg.inNetlistCB.isChecked()
             self.centralW.scene.editModes.setMode("drawText")
 
     def createSymbolClick(self, s):

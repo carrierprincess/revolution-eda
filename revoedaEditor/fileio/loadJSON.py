@@ -307,6 +307,7 @@ class schematicItems:
         text.setPos(QPoint(item["st"][0], item["st"][1]))
         text.flipTuple = item.get('fl', (1, 1))
         text.angle = item.get('ang', 0)
+        text.inNetlist = bool(item.get("nl", False))
 
         return text
 

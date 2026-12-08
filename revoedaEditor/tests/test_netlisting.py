@@ -369,3 +369,67 @@ def test_extracted_schematic_sheet_pins_keep_device_endpoints(qapp):
 
 if __name__ == "__main__":
     pytest.main()
+
+
+def test_text_marked_for_the_netlist_is_written_on_the_top_sheet(qapp, libraryModel, tmp_path):
+    scene = makeSchematicScene()
+    marked = shp.text(QPoint(0, 100), "vdd vdd 0 1.8\n.tran 1n 10n", "Arial", "Regular",
+                      "10", "Left", "R0")
+    marked.inNetlist = True
+    plain = shp.text(QPoint(0, 0), "just a remark", "Arial", "Regular", "10", "Left", "R0")
+    scene.addItem(marked)
+    scene.addItem(plain)
+    path = tmp_path / "out.cir"
+    xyceNetlist(_fakeEditor(scene, libraryModel), path).writeNetlist()
+    written = path.read_text()
+    assert "vdd vdd 0 1.8\n.tran 1n 10n\n" in written
+    assert "just a remark" not in written
+    # the layout comparison netlist is the circuit alone
+    xyceNetlist(_fakeEditor(scene, libraryModel), path, False, True).writeNetlist()
+    assert ".tran" not in path.read_text()
+
+
+def test_the_netlist_mark_on_a_text_survives_save_and_load(qapp):
+    import json
+    import revoedaEditor.fileio.loadJSON as lj
+    import revoedaEditor.fileio.schematicEncoder as schenc
+
+    scene = makeSchematicScene()
+    marked = shp.text(QPoint(0, 0), ".op", "Arial", "Regular", "10", "Left", "R0")
+    marked.inNetlist = True
+    scene.addItem(marked)
+    record = json.loads(json.dumps(marked, cls=schenc.schematicEncoder))
+    assert record["nl"] is True
+    again = lj.schematicItems(scene).create(record)
+    assert again.inNetlist is True
+    plain = shp.text(QPoint(0, 0), "x", "Arial", "Regular", "10", "Left", "R0")
+    scene.addItem(plain)
+    assert "nl" not in json.loads(json.dumps(plain, cls=schenc.schematicEncoder))
+
+
+def _busSymbol(qapp, instName):
+    return _makeSymbol(qapp, instName=instName,
+                       symattrs={"SpiceNetlistLine": "@instName %pinOrder cell"},
+                       pins=(("D<3:0>", QPoint(0, 0)), ("EN", QPoint(60, 0))),
+                       labels=(("[@instName]", instName),))
+
+
+def test_a_bus_pin_puts_every_bit_on_the_instance_line(qapp, netlister):
+    symbolItem = _busSymbol(qapp, "x1")
+    symbolItem.pinNetMap = {"D<3:0>": "data<3:0>", "EN": "en"}
+    assert netlister.createXyceSymbolLine(symbolItem) == \
+        ["x1 data<3> data<2> data<1> data<0> en cell"]
+
+
+def test_repeated_instances_share_or_split_a_bus(qapp, netlister):
+    symbolItem = _busSymbol(qapp, "x1<1:0>")
+    # a net as wide as both instances together is split between them
+    symbolItem.pinNetMap = {"D<3:0>": "data<7:0>", "EN": "en<1:0>"}
+    assert netlister.createXyceSymbolLine(symbolItem) == [
+        "x1<1> data<7> data<6> data<5> data<4> en<1> cell",
+        "x1<0> data<3> data<2> data<1> data<0> en<0> cell"]
+    # a net as wide as the pin goes whole to each
+    symbolItem.pinNetMap = {"D<3:0>": "data<3:0>", "EN": "en"}
+    assert netlister.createXyceSymbolLine(symbolItem) == [
+        "x1<1> data<3> data<2> data<1> data<0> en cell",
+        "x1<0> data<3> data<2> data<1> data<0> en cell"]

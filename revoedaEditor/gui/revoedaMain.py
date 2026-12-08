@@ -75,7 +75,7 @@ import revoedaEditor.fileio.importSpectre as impspectre
 import revoedaEditor.fileio.importSpice as impspice
 import revoedaEditor.fileio.importVacask as impvacask
 import revoedaEditor.fileio.importVeriloga as impvlga
-import revoedaEditor.fileio.importXschemSym as impxsym
+import revoedaEditor.fileio.importXschem as impx
 from revoedaEditor.gui.newProject import newProjectDialog
 import revoedaEditor.gui.fileDialogues as fd
 import revoedaEditor.backend.itemIcons as itemIcons
@@ -548,7 +548,7 @@ class MainWindow(QMainWindow):
             importVerilogaIcon, "Import Layer Properties File (.lyp)...", self
         )
         self.importXschSymAction = QAction(
-            importVerilogaIcon, "Import Xschem Symbols...", self
+            importVerilogaIcon, "Import Xschem Schematics and Symbols...", self
         )
         self.importGDSAction = QAction(importVerilogaIcon, "Import GDS...", self)
         self.importGDSAction.setToolTip("Import GDS to Layout")
@@ -1534,25 +1534,27 @@ class MainWindow(QMainWindow):
             imlyp.parseLyp(lypFile, outputFile)
 
     def importXschSymClick(self):
-        importDlg = fd.xschemSymIimportDialogue(
-            self, self.libraryBrowser.designView.libraryModel
-        )
+        files, _ = QFileDialog.getOpenFileNames(
+            self, "Import Xschem Schematics and Symbols", str(self.runPath),
+            "Xschem files (*.sch *.sym)")
+        if files:
+            self.importXschemFiles([Path(name) for name in files])
 
-        if importDlg.exec() == QDialog.DialogCode.Accepted:
-            symbolFiles = importDlg.symFileEdit.text().split(",")
-            importLibraryName = importDlg.libNamesCB.currentText()
-            scaleFactor = float(importDlg.scaleEdit.text().strip())
-
-            for symbolFile in symbolFiles:
-                symbolFileObj = Path(symbolFile.strip())
-                importObj = impxsym.importXschemSym(
-                    self,
-                    symbolFileObj,
-                    self.libraryBrowser.designView,
-                    importLibraryName,
-                )
-                importObj.scaleFactor = scaleFactor
-                importObj.importSymFile()
+    def importXschemFiles(self, files, destination=None):
+        """Read xschem schematic and symbol files into libraries of this
+        project, and list the new libraries. Returns the import's report."""
+        destination = Path(destination) if destination else self.runPath / "libraries"
+        taken = {name for name, path in self.libraryDict.items()
+                 if Path(path).parent != destination}
+        report = impx.importFiles(files, destination, impx.stockFolders(), taken)
+        for library in sorted({name for name, _cell in report.schematics + report.symbols}):
+            self.libraryDict[library] = destination / library
+        self.libraryBrowser.writeLibDefFile(
+            self.libraryDict, self.libraryBrowser.libFilePath)
+        self.libraryBrowser.designView.reworkDesignLibrariesView(self.libraryDict)
+        for line in report.lines():
+            self.logger.info(f"Xschem import: {line}")
+        return report
 
     def importGDSClick(self):
         dlg = fd.gdsImportDialogue(self)

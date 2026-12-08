@@ -1235,62 +1235,6 @@ class technologyFileImportDialogue(QDialog):
             self.laytFileEdit.setText(laytFileName)
 
 
-class xschemSymIimportDialogue(QDialog):
-    def __init__(self, parent, model):
-        super().__init__(parent)
-        self.parent = parent
-        self.logger = self.parent.logger
-        self.model = model
-        # print(self.model)
-        self.setWindowTitle("Xschem Symbol File Importer")
-        self.setMinimumSize(500, 300)
-        mainLayout = QVBoxLayout()
-        fileBox = QGroupBox("Import Xschem Symbol Files")
-        fileDialogLayout = QHBoxLayout()
-        fileDialogLayout.addWidget(edf.boldLabel("Xschem Symbol Files:"))
-        self.symFileEdit = edf.longLineEdit()
-        fileDialogLayout.addWidget(self.symFileEdit)
-        self.symFileButton = QPushButton("...")
-        self.symFileButton.clicked.connect(self.onFileButtonClicked)
-        fileDialogLayout.addWidget(self.symFileButton)
-        fileBox.setLayout(fileDialogLayout)
-        mainLayout.addWidget(fileBox)
-        libraryBox = QGroupBox("Select Library")
-        libraryBoxLayout = QFormLayout()
-        self.libNamesCB = QComboBox()
-        self.libNamesCB.setModel(self.model)
-        self.libNamesCB.setModelColumn(0)
-        self.libNamesCB.setCurrentIndex(0)
-        libraryBoxLayout.addRow(edf.boldLabel("Library:"), self.libNamesCB)
-        libraryBox.setLayout(libraryBoxLayout)
-        mainLayout.addWidget(libraryBox)
-        parameterBox = QGroupBox("Import Parameters")
-        parameterBoxLayout = QFormLayout()
-        self.scaleEdit = edf.longLineEdit()
-        self.scaleEdit.setText("4")
-        parameterBoxLayout.addRow(edf.boldLabel("Scale Factor"), self.scaleEdit)
-        parameterBox.setLayout(parameterBoxLayout)
-        mainLayout.addWidget(parameterBox)
-        QBtn = (
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-
-        self.buttonBox = QDialogButtonBox(QBtn)
-        self.buttonBox.accepted.connect(self.accept)
-        self.buttonBox.rejected.connect(self.reject)
-        mainLayout.addWidget(self.buttonBox)
-        self.setLayout(mainLayout)
-
-    def onFileButtonClicked(self):
-        fileDialog = QFileDialog()
-        fileDialog.setNameFilter("Xschem Symbol Files (*.sym)")
-        fileDialog.setFileMode(QFileDialog.ExistingFiles)
-        if fileDialog.exec():
-            symFileNames = fileDialog.selectedFiles()
-            if symFileNames:
-                self.symFileEdit.setText(", ".join(symFileNames))
-
-
 class fileInfoDialogue(QDialog):
     def __init__(self, filePath: pathlib.Path, parent=None):
         super().__init__(parent)

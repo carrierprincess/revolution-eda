@@ -1146,6 +1146,11 @@ class noteTextEdit(QDialog):
         self.textOrientCB = QComboBox()
         self.textOrientCB.addItems(shp.text.textOrients)
         formLayout.addRow(edf.boldLabel("Text Orientation"), self.textOrientCB)
+        self.inNetlistCB = QCheckBox("Write this text into the netlist")
+        self.inNetlistCB.setToolTip(
+            "On the top sheet, the text goes into the SPICE netlist as it is: "
+            "sources, model includes, analysis commands.")
+        formLayout.addRow(self.inNetlistCB)
         mainLayout.addLayout(formLayout)
         mainLayout.addSpacing(40)
         self.buttonBox = QDialogButtonBox(QBtn)

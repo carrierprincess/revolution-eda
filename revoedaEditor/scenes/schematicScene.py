@@ -1949,6 +1949,7 @@ class schematicScene(editorScene):
         Changed the method name not to clash with qgraphicsscene addText method.
         """
         text = shp.text(pos, *textTuple)
+        text.inNetlist = bool(getattr(self, "textInNetlist", False))
         self.addUndoStack(text)
         return text
 
@@ -2594,6 +2595,7 @@ class schematicScene(editorScene):
         dlg.fontsizeCB.setCurrentText(item.textHeight)
         dlg.textAlignmCB.setCurrentText(item.textAlignment)
         dlg.textOrientCB.setCurrentText(item.textOrient)
+        dlg.inNetlistCB.setChecked(bool(getattr(item, "inNetlist", False)))
         if dlg.exec() == QDialog.DialogCode.Accepted:
             # item.prepareGeometryChange()
             start = item.mapToScene(item.start)
@@ -2603,6 +2605,7 @@ class schematicScene(editorScene):
                                dlg.fontsizeCB.currentText(),
                                dlg.textAlignmCB.currentText(),
                                dlg.textOrientCB.currentText(), )
+            newText.inNetlist = dlg.inNetlistCB.isChecked()
             self.rotateAnItem(start, newText, int(float(item.textOrient[1:])))
             self.undoStack.push(us.addDeleteShapeUndo(self, newText, item))
         return item

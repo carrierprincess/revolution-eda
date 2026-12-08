@@ -99,7 +99,7 @@ class schematicEncoder(json.JSONEncoder):
         return record
 
     def _encodeText(self, item: shp.text) -> Dict[str, Any]:
-        return {
+        record = {
             "type": "txt",
             "st": self._subtract_point(item.mapToScene(item.start), item.scene().origin),
             "tc": item.textContent,
@@ -111,6 +111,9 @@ class schematicEncoder(json.JSONEncoder):
             "ang": item.angle,
             "fl": item.flipTuple,
         }
+        if getattr(item, "inNetlist", False):
+            record["nl"] = True  # this text is written into the netlist
+        return record
 
     @staticmethod
     def _subtract_point(point: QPointF, origin: QPointF) -> tuple:
