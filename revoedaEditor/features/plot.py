@@ -38,7 +38,7 @@ import polars as pl
 import pyqtgraph as pg
 import pyqtgraph.exporters
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QAction, QBrush, QColor, QFont, QPen
+from PySide6.QtGui import QAction, QBrush, QColor, QFont, QPalette, QPen
 from PySide6.QtWidgets import (
     QMenu,
     QApplication,
@@ -1873,22 +1873,41 @@ class WaveformPlotWindow(QMainWindow):
         return [[table.item(r, c).text() if table.item(r, c) else ""
                  for c in range(table.columnCount())] for r in range(table.rowCount())]
 
+    EMPTY_TABLES = (
+        ("summaryTable", "Run the testbench to see what it found here, as figures."),
+        ("cornerTable", "Tick \"and every other corner\", or add temperatures, to compare "
+                        "the results across them here."),
+        ("monteCarloTable", "Set Monte Carlo to a number of samples to see the spread of "
+                            "each result here."),
+        ("opTable", "Run an operating point to see every node voltage and branch "
+                    "current here."),
+    )
+
     def _showFilledTabs(self) -> None:
-        """Show a tab only for an analysis that has results, so a run is not
-        met by a row of empty graphs. With nothing at all, Waves stays, with
-        its hint."""
-        filled = {title: bool(tab.curves) for title, tab in self.fixedTabs.items()}
-        if not any(filled.values()) and not self.opTable.rowCount():
-            filled["Waves"] = True
-        for title, tab in self.fixedTabs.items():
-            self.tabs.setTabVisible(self.tabs.indexOf(tab), filled[title])
-        self.tabs.setTabVisible(self.tabs.indexOf(self.opTable), self.opTable.rowCount() > 0)
-        self.tabs.setTabVisible(self.tabs.indexOf(self.summaryTable),
-                                self.summaryTable.rowCount() > 0)
-        self.tabs.setTabVisible(self.tabs.indexOf(self.cornerTable),
-                                self.cornerTable.rowCount() > 0)
-        self.tabs.setTabVisible(self.tabs.indexOf(self.monteCarloTable),
-                                self.monteCarloTable.rowCount() > 0)
+        """Every kind of result has its tab from the start, so what the
+        window can show is in view before anything has run. A tab with
+        nothing in it yet is dimmed and says how to fill it."""
+        dim = self.palette().color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text)
+        lit = self.palette().color(QPalette.ColorRole.Text)
+        bar = self.tabs.tabBar()
+        for tab in self.fixedTabs.values():
+            index = self.tabs.indexOf(tab)
+            bar.setTabTextColor(index, lit if tab.curves else dim)
+            bar.setTabToolTip(index, "" if tab.curves else tab.hint)
+        for name, hint in self.EMPTY_TABLES:
+            table = getattr(self, name)
+            if not hasattr(table, "emptyHint"):
+                table.emptyHint = QLabel(hint, table.viewport())
+                table.emptyHint.setWordWrap(True)
+                table.emptyHint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                table.emptyHint.setEnabled(False)
+                holder = QVBoxLayout(table.viewport())
+                holder.addWidget(table.emptyHint)
+            filled = table.rowCount() > 0
+            table.emptyHint.setVisible(not filled)
+            index = self.tabs.indexOf(table)
+            bar.setTabTextColor(index, lit if filled else dim)
+            bar.setTabToolTip(index, "" if filled else hint)
 
     def _fillOpPoint(self, dataset: SimulationDataset) -> None:
         rows = [(name, value, "V") for name, value in sorted(dataset.dcOpVoltages.items())] \

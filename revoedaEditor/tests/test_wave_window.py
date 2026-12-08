@@ -524,15 +524,20 @@ def test_the_axes_fit_the_traces_when_they_are_first_drawn(qtbot, tmp_path):
     assert high < 1e-4  # a 5 us run, not the empty plot's 0 to 1
 
 
-def test_only_the_tabs_with_results_are_shown(qtbot, tmp_path):
+def test_every_tab_is_there_from_the_start_and_the_empty_ones_say_how_to_fill_them(qtbot, tmp_path):
     empty = plot.WaveformPlotWindow(parent=None)
     qtbot.addWidget(empty)
     shown = lambda w: [w.tabs.tabText(i) for i in range(w.tabs.count()) if w.tabs.isTabVisible(i)]
-    assert shown(empty) == ["Waves"]  # somewhere to load a results file into
+    lit = lambda w: [w.tabs.tabText(i) for i in range(w.tabs.count())
+                     if not w.tabs.tabBar().tabToolTip(i)]
+    assert shown(empty) == FIXED and lit(empty) == []
+    assert "S-parameter" in empty.tabs.tabBar().tabToolTip(FIXED.index("Smith"))
+    assert "Monte Carlo" in empty.monteCarloTable.emptyHint.text()
     bench = benchWithResults(qtbot, tmp_path)  # a transient and an AC sweep
     qtbot.addWidget(bench.plotWindow)
-    assert shown(bench.plotWindow)[:4] == ["Summary", "Waves", "Spectrum", "Bode"]
-    assert "Smith" not in shown(bench.plotWindow) and "DC" not in shown(bench.plotWindow)
+    assert shown(bench.plotWindow)[:len(FIXED)] == FIXED
+    assert lit(bench.plotWindow)[:4] == ["Summary", "Waves", "Spectrum", "Bode"]
+    assert "Smith" not in lit(bench.plotWindow) and "DC" not in lit(bench.plotWindow)
 
 
 def test_the_title_has_no_empty_brackets(qtbot, tmp_path):
@@ -577,10 +582,10 @@ def test_the_summary_tab_appears_with_what_ran(qtbot, tmp_path):
     assert "Frequency response" in summary
     labels = [label for label, _value in summary["Frequency response"]]
     assert any(label.startswith("-3 dB bandwidth of ") for label in labels)
-    assert window.tabs.isTabVisible(window.tabs.indexOf(window.summaryTable))
+    assert window.summaryTable.emptyHint.isHidden()
     empty = plot.WaveformPlotWindow(parent=None)
     qtbot.addWidget(empty)
-    assert not empty.tabs.isTabVisible(empty.tabs.indexOf(empty.summaryTable))
+    assert not empty.summaryTable.emptyHint.isHidden()
 
 
 def test_the_window_fits_a_narrow_workspace_and_has_no_idle_buttons(qtbot):
@@ -605,14 +610,14 @@ def test_the_signals_shown_by_default_are_the_designs_own_that_move():
 def test_corner_results_sit_side_by_side_with_their_spread(qtbot):
     window = plot.WaveformPlotWindow()
     qtbot.addWidget(window)
-    assert not window.tabs.isTabVisible(window.tabs.indexOf(window.cornerTable))
+    assert not window.cornerTable.emptyHint.isHidden()
     window.setCornerResults([
         ("TT 27 °C", {"Transient": [("Delay", "69.5 ps"), ("Frequency", "100 MHz")]}),
         ("FF 27 °C", {"Transient": [("Delay", "58.4 ps"), ("Frequency", "100 MHz")]}),
         ("SS 27 °C", {"Transient": [("Delay", "1.2 ns"), ("Frequency", "100 MHz")],
                       "Supplies": [("Power", "5 uW")]}),
     ])
-    assert window.tabs.isTabVisible(window.tabs.indexOf(window.cornerTable))
+    assert window.cornerTable.emptyHint.isHidden()
     assert window.tabs.currentWidget() is window.cornerTable
     rows = {row[0]: row[1:] for row in window.cornerRows()}
     # the prefix counts: 1.2 ns is the slowest, not the smallest number
@@ -635,7 +640,7 @@ def test_a_shown_figure_is_read_back_with_its_prefix():
 def test_monte_carlo_shows_how_far_each_figure_moves(qtbot):
     window = plot.WaveformPlotWindow()
     qtbot.addWidget(window)
-    assert not window.tabs.isTabVisible(window.tabs.indexOf(window.monteCarloTable))
+    assert not window.monteCarloTable.emptyHint.isHidden()
     designed = {"Transient": [("Delay", "70 ps"), ("Shape", "no edge")]}
     samples = [{"Transient": [("Delay", text)]} for text in ("68 ps", "70 ps", "72 ps")]
     window.setMonteCarloResults(designed, samples + [{"Transient": []}])
