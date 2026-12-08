@@ -29,8 +29,9 @@
             progress(index + 1)
 
 The bar appears only once the work has run for a moment, so quick jobs do
-not flash it. It is redrawn at most a few times a second, and while it is
-up the window takes no clicks or keys. Without a window, or without a
+not flash it. It is redrawn at most a few times a second, and it paints
+only itself: the rest of the application waits for the work, as it would
+without a bar. Without a window, or without a
 status bar on it, every call does nothing: file readers can report
 progress without knowing whether anyone is watching.
 """
@@ -39,7 +40,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEventLoop
+from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QApplication, QLabel, QProgressBar
 
 DELAY = 0.4  # seconds of work before the bar is shown
@@ -86,7 +87,8 @@ class Progress:
         self._draw()
 
     def _draw(self) -> None:
-        if self._bar is None:
+        fresh = self._bar is None
+        if fresh:
             self._label = QLabel()
             self._bar = QProgressBar()
             self._bar.setMaximumWidth(260)
@@ -102,7 +104,14 @@ class Progress:
             self._bar.setValue(min(1000, int(1000 * self.done / self.total)))
         else:
             self._bar.setRange(0, 0)  # how much is left is not known
-        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        # Paint the bar and nothing else. Letting the application work through
+        # its waiting events here would also run whatever the job has queued
+        # (a scene that is half filled, say), many times over.
+        if fresh:
+            QApplication.sendPostedEvents(self._status, QEvent.Type.LayoutRequest)
+            self._status.repaint()
+        self._label.repaint()
+        self._bar.repaint()
 
     def close(self) -> None:
         if self._bar is not None:
