@@ -20,6 +20,8 @@ from PySide6.QtWidgets import QApplication
 # the suite measures the application itself, whatever simulators a build ships
 import os as _os
 _os.environ.setdefault("REVOEDA_SIMULATOR_PATH", "none")
+# no test asks the network whether a newer release is out
+_os.environ.setdefault("REVOEDA_DISABLE_UPDATE_CHECK", "1")
 
 
 class _QtBot:

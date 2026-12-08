@@ -887,6 +887,9 @@ def main():
         help="Internal flag: show splash screen during project switch",
     )
     args, qt_args = parser.parse_known_args()
+    if args.smoke_test or args.run_testbench:
+        # a scripted run asks the network for nothing
+        os.environ.setdefault("REVOEDA_DISABLE_UPDATE_CHECK", "1")
 
     # Determine project directory
     project_dir = Path(args.project).expanduser().resolve() if args.project else None

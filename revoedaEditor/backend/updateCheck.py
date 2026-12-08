@@ -4,19 +4,27 @@
 # Copyright (c) 2024-2026 Revolution Semiconductor
 # Copyright (c) 2026 carrierprincess
 
-"""Application update check against the GitHub releases API.
+"""Application update check against the release file on the project's site.
+
+The site serves one small JSON file naming the newest release:
+``{"version": "2.1.0", "url": "https://...", "notes": "..."}``. Reading it
+sends nothing about the user or the machine. The address belongs to the
+project and stays the same wherever the source is hosted, and the file can
+name a pre-release.
 
 ``fetchLatestRelease`` is Qt-free and blocking — it runs on a worker thread
-via :class:`startThread`. ``appUpdateChecker`` mirrors the plugin registry
-check in ``pluginsLoader``: throttled to once per calendar day through
-QSettings, disabled with ``REVOEDA_DISABLE_UPDATE_CHECK``, and overridable
-with ``REVOEDA_UPDATE_URL`` for non-GitHub manifests returning the same
-shape (``tag_name``/``html_url`` or ``version``/``url``).
+via :class:`startThread`. ``appUpdateChecker`` is throttled to once per
+calendar day through QSettings. The check at start-up is on unless the
+user turns it off in the Help menu (``automaticChecks``); every check is
+off when ``REVOEDA_DISABLE_UPDATE_CHECK`` is set. ``REVOEDA_UPDATE_URL``
+names another file of the same shape; the GitHub release shape
+(``tag_name``/``html_url``) is read too.
 """
 
 import json
 import logging
 import os
+import re
 import urllib.request
 from datetime import date
 
@@ -27,11 +35,49 @@ import revoedaEditor.backend.editFunctions as edf
 from revoedaEditor.backend import pluginApi
 from revoedaEditor.backend.startThread import startThread
 
-GITHUB_REPO = "carrierprincess/revolution-eda"
-DEFAULT_RELEASES_URL = (
-    f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-)
-RELEASES_PAGE_URL = f"https://github.com/{GITHUB_REPO}/releases"
+DEFAULT_RELEASES_URL = "https://revoeda.com/dl/latest.json"
+RELEASES_PAGE_URL = "https://revoeda.com/"
+_KEY_AUTOMATIC = "appUpdateCheck/automatic"
+
+
+_STAGES = {"dev": 0, "a": 1, "alpha": 1, "b": 2, "beta": 2, "rc": 3}
+_STAGE_RE = re.compile(r"\d+(?:\.\d+)*[-.]?(dev|alpha|beta|rc|a|b)[-.]?(\d*)", re.IGNORECASE)
+
+
+def _releaseKey(text: str) -> tuple:
+    """A release's place in line: its numbers, then alpha < beta < rc < final."""
+    numbers = pluginApi.parseVersion(text)
+    stage = _STAGE_RE.search(text or "")
+    if stage is None:
+        return numbers, 9, 0  # a final release
+    return numbers, _STAGES[stage.group(1).lower()], int(stage.group(2) or 0)
+
+
+def releaseNewer(candidate: str, current: str) -> bool:
+    """True when ``candidate`` is a later release than ``current``.
+
+    2.0.0 is later than 2.0.0-beta.1, which is later than 2.0.0-alpha.2.
+    """
+    a, b = _releaseKey(candidate), _releaseKey(current)
+    if not a[0]:
+        return False
+    width = max(len(a[0]), len(b[0]))
+    pad = lambda numbers: tuple(numbers) + (0,) * (width - len(numbers))
+    return (pad(a[0]), a[1], a[2]) > (pad(b[0]), b[1], b[2])
+
+
+def automaticChecks() -> bool:
+    """Whether the app looks for a newer release by itself at start-up."""
+    if os.environ.get("REVOEDA_DISABLE_UPDATE_CHECK"):
+        return False
+    value = edf.appSettings().value(_KEY_AUTOMATIC, True)
+    return str(value).lower() not in ("false", "0")
+
+
+def setAutomaticChecks(on: bool) -> None:
+    settings = edf.appSettings()
+    settings.setValue(_KEY_AUTOMATIC, bool(on))
+    settings.sync()
 
 
 def fetchLatestRelease(url: str = DEFAULT_RELEASES_URL,
@@ -46,7 +92,7 @@ def fetchLatestRelease(url: str = DEFAULT_RELEASES_URL,
         url,
         headers={
             "Accept": "application/vnd.github+json",
-            "User-Agent": "revolution-eda-update-check",
+            "User-Agent": "revoeda-update-check",
         },
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -127,7 +173,7 @@ class appUpdateChecker(QObject):
         settings.setValue(self._KEY_LATEST, json.dumps(self.latestRelease))
         settings.sync()
         version = self.latestRelease.get("version", "")
-        if version and pluginApi.versionNewer(version, self._appVersion):
+        if version and releaseNewer(version, self._appVersion):
             logging.getLogger("revoeda").info(
                 f"Application update available: "
                 f"{self._appVersion} -> {version} "

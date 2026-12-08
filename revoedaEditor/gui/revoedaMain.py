@@ -382,7 +382,7 @@ class MainWindow(QMainWindow):
             self._appUpdateChecker.checkFinished.connect(
                 self._onAppUpdateFinished)
             self._appUpdateChecker.checkFailed.connect(self._onAppUpdateFailed)
-            if os.environ.get("REVOEDA_AUTO_UPDATE_CHECK") == "1":
+            if updateCheck.automaticChecks():
                 self._appUpdateChecker.checkForUpdates()
 
             # Final initialization
@@ -541,6 +541,7 @@ class MainWindow(QMainWindow):
         self.menuHelp.addAction(self.helpAction)
         self.menuHelp.addAction(self.licenseAction)
         self.menuHelp.addAction(self.checkUpdatesAction)
+        self.menuHelp.addAction(self.autoUpdateCheckAction)
         self.menuHelp.addAction(self.aboutAction)
         self.menuOptions.addAction(self.optionsAction)
 
@@ -602,6 +603,12 @@ class MainWindow(QMainWindow):
         licenseIcon = QIcon(":/icons/document-text.png")
         self.licenseAction = QAction(licenseIcon, "License...", self)
         self.checkUpdatesAction = QAction("Check for Updates...", self)
+        self.autoUpdateCheckAction = QAction("Check for Updates Automatically", self)
+        self.autoUpdateCheckAction.setCheckable(True)
+        self.autoUpdateCheckAction.setChecked(updateCheck.automaticChecks())
+        self.autoUpdateCheckAction.setToolTip(
+            "Once a day at start-up, read the release file on revoeda.com. "
+            "Nothing about you or this machine is sent.")
         self.tileWindowsAction = QAction("Tile Windows", self)
         self.cascadeWindowsAction = QAction("Cascade Windows", self)
         self.tabbedModeAction = QAction("Tabbed Workspace View", self)
@@ -714,6 +721,7 @@ class MainWindow(QMainWindow):
         self.aboutAction.triggered.connect(self.aboutClick)
         self.licenseAction.triggered.connect(self.licenseClick)
         self.checkUpdatesAction.triggered.connect(self.checkUpdatesClick)
+        self.autoUpdateCheckAction.toggled.connect(updateCheck.setAutomaticChecks)
         self.tileWindowsAction.triggered.connect(self._tileFromMenu)
         self.cascadeWindowsAction.triggered.connect(self._cascadeFromMenu)
         self.tabbedModeAction.toggled.connect(self.setTabbedWorkspaceMode)
@@ -2044,7 +2052,7 @@ class MainWindow(QMainWindow):
             self._manualUpdateFound = True
             return
         dismissed = edf.appSettings().value("appUpdateCheck/dismissed", "")
-        if dismissed and not pluginApi.versionNewer(
+        if dismissed and not updateCheck.releaseNewer(
             release.get("version", ""), dismissed
         ):
             return

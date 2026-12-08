@@ -141,3 +141,36 @@ def test_fetch_error_signals(checker):
     checker._onFetchError((OSError, ("boom",), "boom"))
     assert failed == ["boom"]
     assert finished == [{}]
+
+
+def test_the_release_file_is_on_the_projects_own_site():
+    assert updateCheck.DEFAULT_RELEASES_URL == "https://revoeda.com/dl/latest.json"
+    assert updateCheck.RELEASES_PAGE_URL.startswith("https://revoeda.com")
+
+
+def test_the_start_up_check_is_on_until_it_is_turned_off(qapp, tmp_path, monkeypatch):
+    from revoedaEditor.backend import editFunctions as edf
+    monkeypatch.setattr(edf, "APP_SETTINGS_FILE", tmp_path / "settings.ini")
+    monkeypatch.delenv("REVOEDA_DISABLE_UPDATE_CHECK", raising=False)
+    assert updateCheck.automaticChecks() is True
+    updateCheck.setAutomaticChecks(False)
+    assert updateCheck.automaticChecks() is False
+    updateCheck.setAutomaticChecks(True)
+    assert updateCheck.automaticChecks() is True
+    monkeypatch.setenv("REVOEDA_DISABLE_UPDATE_CHECK", "1")
+    assert updateCheck.automaticChecks() is False
+
+
+@pytest.mark.parametrize("candidate, current, newer", [
+    ("2.0.0", "2.0.0-alpha.1", True),
+    ("v2.0.0-beta.1", "2.0.0-alpha.3", True),
+    ("2.0.0-alpha.2", "2.0.0-alpha.1", True),
+    ("2.0.0rc1", "2.0.0b2", True),
+    ("2.0.0-alpha.1", "2.0.0", False),
+    ("2.0.0", "2.0.0", False),
+    ("2.0.1-alpha.1", "2.0.0", True),
+    ("2.1", "2.0.9", True),
+    ("", "2.0.0", False),
+])
+def test_a_pre_release_comes_before_the_release_it_leads_to(candidate, current, newer):
+    assert updateCheck.releaseNewer(candidate, current) is newer
