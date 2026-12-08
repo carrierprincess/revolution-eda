@@ -671,3 +671,23 @@ def test_stacked_plots_still_measure_every_signal(qtbot):
     lines = tab.readout.text().splitlines()
     assert len(names) > 1 and [line.split(":")[0] for line in lines] == names[:4]
     assert "'Cursors'" not in tab.cursorReadout.text()  # there is no button of that name
+
+
+def test_noise_circles_pass_through_the_sources_that_cost_that_much():
+    gammaOpt, nfMin, rn = 0.2 + 0.1j, 1.5, 12.0
+    fMin = 10 ** (nfMin / 10)
+    for step, center, radius in plot.noiseCircles(gammaOpt, nfMin, rn):
+        for angle in (0.0, 1.0, 2.5, 4.0):
+            source = center + radius * np.exp(1j * angle)
+            figure = fMin + 4 * (rn / 50) * abs(source - gammaOpt) ** 2 / (
+                (1 - abs(source) ** 2) * abs(1 + gammaOpt) ** 2)
+            assert 10 * np.log10(figure) == pytest.approx(nfMin + step, abs=1e-9)
+    assert plot.noiseCircles(gammaOpt, nfMin, 0.0) == []
+
+
+def test_the_smith_chart_draws_the_noise_circles_of_an_amplifier(qtbot):
+    window = plot.WaveformPlotWindow(twoPort())
+    qtbot.addWidget(window)
+    smith = window.fixedTabs["Smith"]
+    assert [step for step, _c, _r in smith.noiseCircles] == [0.5, 1.0, 2.0]
+    assert "NFmin=" in smith.readout.text() and "Rn/50=" in smith.readout.text()

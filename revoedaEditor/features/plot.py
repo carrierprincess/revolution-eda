@@ -1122,6 +1122,46 @@ def measureSParams(run: "SweepRun") -> list[str]:
 
 
 SMITH_VALUES = (0.2, 0.5, 1.0, 2.0, 5.0)
+NOISE_STEPS = (0.5, 1.0, 2.0)  # dB above the minimum noise figure
+
+
+def noiseCircles(gammaOpt: complex, nfMinDb: float, rnOhm: float,
+                 steps=NOISE_STEPS, z0: float = 50.0) -> list[tuple[float, complex, float]]:
+    """The source reflections that cost a given amount of noise figure:
+    for each step above the minimum, the step, and the center and radius
+    of its circle on the Smith chart."""
+    fMin = 10.0 ** (nfMinDb / 10.0)
+    rn = rnOhm / z0
+    circles = []
+    if rn <= 0.0:
+        return circles
+    for step in steps:
+        f = 10.0 ** ((nfMinDb + step) / 10.0)
+        n = (f - fMin) / (4.0 * rn) * abs(1.0 + gammaOpt) ** 2
+        inside = n * (n + 1.0 - abs(gammaOpt) ** 2)
+        if inside < 0.0:
+            continue
+        circles.append((step, gammaOpt / (1.0 + n), math.sqrt(inside) / (1.0 + n)))
+    return circles
+
+
+def noiseParameters(run: "SweepRun", index: int, z0: float = 50.0):
+    """The optimum source reflection, minimum noise figure in dB and noise
+    resistance in ohms at one point of a sweep, or None without noise data."""
+    opt, low = _named(run, "sopt"), _named(run, "nfmin")
+    if opt is None or low is None or len(opt) <= index or len(low) <= index:
+        return None
+    gammaOpt, nfMin = complex(opt[index]), float(np.real(low[index]))
+    rn = _named(run, "rn")
+    if rn is not None and len(rn) > index:
+        return gammaOpt, nfMin, float(np.real(rn[index]))
+    # no noise resistance in the results: it follows from the noise figure
+    # with a matched source, when the optimum is not the match itself
+    nf = _named(run, "nf")
+    if nf is None or len(nf) <= index or abs(gammaOpt) < 1e-6:
+        return None
+    excess = 10.0 ** (float(np.real(nf[index])) / 10.0) - 10.0 ** (nfMin / 10.0)
+    return gammaOpt, nfMin, z0 * excess * abs(1.0 + gammaOpt) ** 2 / (4.0 * abs(gammaOpt) ** 2)
 
 
 def smithGrid() -> list[tuple[np.ndarray, np.ndarray]]:
@@ -1406,6 +1446,37 @@ class _PlotTab(QWidget):
                         f"{traceName} at {_eng(float(run.x[middle]), 'Hz')}:  "
                         f"|G|={abs(gamma[middle]):.3f} at {math.degrees(np.angle(gamma[middle])):.1f} deg"
                         f"  Z={impedanceText(complex(gamma[middle]))}")
+        self.noiseCircles = []
+        if self.dataset.runs and len(self.dataset.runs[0].x):
+            run = self.dataset.runs[0]
+            middle = len(run.x) // 2
+            noise = noiseParameters(run, middle)
+            if noise is not None:
+                gammaOpt, nfMin, rn = noise
+                amber = QColor("#fbbf24")
+                dashed = pg.mkPen(color=amber, width=1.4, style=Qt.PenStyle.DashLine)
+                turn = np.linspace(0.0, 2.0 * np.pi, 181)
+                self.noiseCircles = noiseCircles(gammaOpt, nfMin, rn)
+                for step, center, radius in self.noiseCircles:
+                    ring = center + radius * np.exp(1j * turn)
+                    # only the part a passive source can reach
+                    ring = np.where(np.abs(ring) <= 1.0, ring, np.nan + 0j)
+                    p.plot(np.real(ring), np.imag(ring), pen=dashed, connect="finite",
+                           antialias=True)
+                    tag = pg.TextItem(f"+{step:g} dB", color=amber, anchor=(0.5, 1.0))
+                    top = center + 1j * radius
+                    if abs(top) <= 1.0:
+                        tag.setPos(top.real, top.imag)
+                        p.addItem(tag)
+                best = pg.ScatterPlotItem([gammaOpt.real], [gammaOpt.imag], size=11,
+                                          brush=pg.mkBrush(None), pen=pg.mkPen(amber, width=2))
+                p.addItem(best)
+                measured.append(
+                    f"Noise at {_eng(float(run.x[middle]), 'Hz')}:  NFmin={nfMin:.2f} dB"
+                    f"  Rn/50={rn / 50.0:.2f}  |Gopt|={abs(gammaOpt):.2f}"
+                    f"  best source Z={impedanceText(gammaOpt)}")
+                measured.append("The ring is the source that gives the least noise; each "
+                                "dashed circle is the sources that cost that much more.")
         p.setRange(xRange=(-1.08, 1.08), yRange=(-1.08, 1.08), padding=0)
         if measured:
             measured.append("Impedances are for 50 ohm ports. The dot on each trace is the frequency read out.")
