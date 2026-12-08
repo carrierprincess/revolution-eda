@@ -25,6 +25,7 @@ import os
 import math
 import re
 import shutil
+import time
 import sys
 
 import shiboken6
@@ -33,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PySide6.QtCore import QProcess, QProcessEnvironment, Qt
+from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -70,6 +71,7 @@ from PySide6.QtWidgets import (
 from quantiphy import Quantity
 
 import revoedaEditor.backend.dataDefinitions as ddef
+import revoedaEditor.common.shapes as shp
 import revoedaEditor.backend.libBackEnd as libb
 import revoedaEditor.backend.libraryMethods as libm
 import revoedaEditor.backend.bundledSimulators as bundled
@@ -230,6 +232,21 @@ def defaultRevbenchData(libName: str = "", cellName: str = "",
 # ---------------------------------------------------------------------------
 # Built-In Pure-NumPy Modified Nodal Analysis (MNA) SPICE Engine
 # ---------------------------------------------------------------------------
+
+
+LIVE_DELAY_MS = 500  # after the last edit, before the operating point is solved again
+_ANALYSIS_CARDS = (".TRAN", ".AC", ".DC", ".OP", ".SP", ".NOISE", ".HB", ".PRINT", ".PZ", ".TF")
+
+
+def operatingPointOnly(deck: str) -> str:
+    """``deck`` with its analyses taken out and the operating point asked for."""
+    kept = []
+    for line in deck.splitlines():
+        word = line.strip().split(None, 1)[0].upper() if line.strip() else ""
+        if word in _ANALYSIS_CARDS or word == ".END":
+            continue
+        kept.append(line)
+    return "\n".join(kept + [".OP", ".END"]) + "\n"
 
 
 def deckPath(path) -> str:
@@ -1365,6 +1382,13 @@ class SimMainWindow(QMainWindow):
         self.lastLogText: str = ""
         self.lastDataset: revplot.SimulationDataset | None = None
         self.activeProcess: QProcess | None = None
+        # the quick solve that keeps the operating point on the drawing
+        self._opProcess: QProcess | None = None
+        self._opAgain = False
+        self.lastOperatingPoint = None
+        self._liveTimer = QTimer(self)
+        self._liveTimer.setSingleShot(True)
+        self._liveTimer.timeout.connect(self.runOperatingPoint)
         # (corner, temperature in C, seed or None) of a repeated point being netlisted
         self._conditions = None
         self._lastCoreBody = None
@@ -1789,6 +1813,11 @@ class SimMainWindow(QMainWindow):
         self.plotButton = iconButtons.iconButton(
             "chart-line", "Show the results of the last run again (F8)", self.plotLastResults)
         row.addWidget(self.plotButton)
+        self.liveToggle = iconButtons.iconButton(
+            "activity", "Live DC: solve the operating point again after each edit and "
+            "keep the voltages on the drawing up to date", self.setLiveOperatingPoint,
+            checkable=True)
+        row.addWidget(self.liveToggle)
         row.addStretch(1)
         self.statusLine.setStyleSheet("font-weight: bold;")
         column.addWidget(self.statusLine)  # what happened, under the buttons
@@ -3216,9 +3245,145 @@ class SimMainWindow(QMainWindow):
         if sch is None:
             self.statusLine.setText("No linked schematic cellview found to back-annotate.")
             return 0
-        count = revplot.backAnnotateSchematic(sch, self.lastDataset.dcOpVoltages)
+        count = self._stampOperatingPoint(sch, self.lastDataset)
         self.statusLine.setText(f"Back-annotated {count} DC node voltage(s) onto schematic.")
         return count
+
+    # ------------------------------------------------------------------
+    # The operating point on the drawing, kept up to date
+    # ------------------------------------------------------------------
+
+    def _stampOperatingPoint(self, sch, solved) -> int:
+        """Put a solved operating point on the bench's schematic and on every
+        other open schematic that draws a block of it. The count of figures."""
+        import shiboken6
+
+        count = revplot.backAnnotateSchematic(sch, solved.dcOpVoltages, solved.dcOpDevices)
+        self._watchSchematic(sch)
+        self._stamped = [sch]
+        opened = getattr(self.appMainW, "openViews", {}) if self.appMainW is not None else {}
+        for other in list(opened.values()):
+            scene = getattr(getattr(other, "centralW", None), "scene", None)
+            if other is sch or not shiboken6.isValid(other) or scene is None \
+                    or not hasattr(scene, "connectivity") or not solved.dcOpDevices:
+                continue
+            names = [item.instanceName for item in scene.items()
+                     if isinstance(item, shp.schematicSymbol)]
+            blocks = [block for block in revplot.blocksHolding(names, solved.dcOpDevices) if block]
+            if not blocks:
+                continue
+            count += revplot.backAnnotateSchematic(
+                other, solved.dcOpVoltages, solved.dcOpDevices, inside=blocks[0])
+            other.centralW.scene._dcAnnotationBlock = ".".join(blocks[0]).upper()
+            self._watchSchematic(other)
+            self._stamped.append(other)
+        return count
+
+    def _watchSchematic(self, sch) -> None:
+        """Hear of every edit to the drawing the figures are stamped on."""
+        scene = sch.centralW.scene
+        if getattr(scene, "_dcWatcher", None) is self:
+            return
+        scene._dcWatcher = self
+        scene.undoStack.indexChanged.connect(self._schematicEdited)
+
+    def _schematicEdited(self, *_ignored) -> None:
+        import shiboken6
+
+        sch = self._resolveSchematicEditor(openIfNeeded=False)
+        if sch is None:
+            return
+        for stamped in [sch] + list(getattr(self, "_stamped", [])):
+            if shiboken6.isValid(stamped):
+                revplot.dimSchematicAnnotations(stamped)  # solved before this edit
+        if self.liveToggle.isChecked():
+            self._liveTimer.start(LIVE_DELAY_MS)  # once the editing pauses
+
+    def setLiveOperatingPoint(self, on: bool) -> None:
+        if not on:
+            self._liveTimer.stop()
+            return
+        sch = self._resolveSchematicEditor(openIfNeeded=True)
+        if sch is None:
+            self.statusLine.setText("Live DC needs a schematic linked to this bench.")
+            self.liveToggle.setChecked(False)
+            return
+        self._watchSchematic(sch)
+        self.runOperatingPoint()
+
+    def operatingPointDeck(self) -> str:
+        """The deck of a run, asking for the operating point and nothing else."""
+        return operatingPointOnly(self.buildCompleteNetlistText())
+
+    def runOperatingPoint(self) -> bool:
+        """Solve only the DC point of the schematic as it stands and stamp it
+        on the drawing. It has its own files, so the results and plots of the
+        last full run stay as they are. True when a solve was started."""
+        if self._opProcess is not None:
+            self._opAgain = True  # edited while solving: once more after this one
+            return False
+        if self.activeProcess is not None:
+            return False  # a full run is going; its results come first
+        sch = self._resolveSchematicEditor(openIfNeeded=False)
+        flavor = self._selectedSimulatorFlavor()
+        if sch is None or flavor in ("VACASK", "Xyce"):
+            return False
+        try:
+            deckText = self.operatingPointDeck()
+        except Exception as exc:  # a drawing in the middle of an edit may not netlist
+            self.statusLine.setText(f"Live DC: the schematic does not netlist yet ({exc})")
+            return False
+        runDir = self._simulationRunDir()
+        stem = (self.benchState.get("design", {}).get("cell") or "simulation") + "_op"
+        deck = runDir / f"{stem}.cir"
+        deck.write_text(deckText, encoding="utf-8")
+        missing = missingDeckFiles(deckText)
+        exe, args, rawOut, environment = self._simulatorCommand(deck, "Ngspice")
+        if missing or not exe:
+            self.statusLine.setText(
+                f"Live DC: model file not found: {missing[0]}" if missing
+                else "Live DC needs a simulator on this machine.")
+            return False
+        if rawOut.is_file():
+            rawOut.unlink()
+        proc = QProcess(self)
+        proc.setWorkingDirectory(str(runDir))
+        if environment:
+            env = QProcessEnvironment.systemEnvironment()
+            for name, value in environment.items():
+                env.insert(name, value)
+            proc.setProcessEnvironment(env)
+        self._opProcess = proc
+        started = time.monotonic()
+
+        def finished(code: int, _status) -> None:
+            self._opProcess = None
+            again, self._opAgain = self._opAgain, False
+            if again:
+                self.runOperatingPoint()
+                return
+            target = self._resolveSchematicEditor(openIfNeeded=False)
+            if code != 0 or not rawOut.is_file() or target is None:
+                self.statusLine.setText("Live DC: the operating point did not solve (see Log).")
+                self.lastLogText = bytes(proc.readAllStandardOutput()
+                                         + proc.readAllStandardError()).decode("utf-8", "replace")
+                return
+            found = [ds for ds in revplot.loadSimulationResults(rawOut) if ds.dcOpVoltages]
+            # the plot that is the operating point itself, when there are several
+            found.sort(key=lambda ds: "operating point" not in (ds.plotName or "").lower())
+            solved = found[0] if found else None
+            if solved is None:
+                self.statusLine.setText("Live DC: the simulator wrote no operating point.")
+                return
+            self.lastOperatingPoint = solved
+            count = self._stampOperatingPoint(target, solved)
+            self.statusLine.setText(
+                f"DC point on the drawing: {count} figures, solved in "
+                f"{time.monotonic() - started:.1f} s")
+
+        proc.finished.connect(finished)
+        proc.start(exe, args)
+        return True
 
     def clearSchematicBackAnnotations(self) -> int:
         sch = self._resolveSchematicEditor(openIfNeeded=False)

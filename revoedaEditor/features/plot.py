@@ -38,7 +38,7 @@ import numpy as np
 import polars as pl
 import pyqtgraph as pg
 import pyqtgraph.exporters
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QAction, QBrush, QColor, QFont, QPalette, QPen
 from PySide6.QtWidgets import (
     QMenu,
@@ -70,6 +70,7 @@ from PySide6.QtWidgets import (
 )
 from quantiphy import Quantity
 
+import revoedaEditor.common.shapes as shp
 import revoedaEditor.connectivity as conn
 from revoedaEditor.gui import iconButtons
 
@@ -191,6 +192,8 @@ class SimulationDataset:
     runs: list[SweepRun] = field(default_factory=list)
     dcOpVoltages: dict[str, float] = field(default_factory=dict)
     dcOpCurrents: dict[str, float] = field(default_factory=dict)
+    # per device at the operating point: {"m.x1.xmn1": {"id": 1e-4, "gm": ...}}
+    dcOpDevices: dict[str, dict[str, float]] = field(default_factory=dict)
     sourcePath: Path | None = None
 
     @property
@@ -357,16 +360,26 @@ def _parseSpiceRawBytes(data: bytes, sourcePath: Path | None = None) -> Simulati
 
 def _populateDcFromRun(ds: SimulationDataset, run: SweepRun) -> None:
     """Populate DC operating point voltages/currents from initial sample when absent."""
+    # an operating point has no sweep: its first variable is a result too
+    solved = not run.indepName or "operating point" in (run.plotName or "").lower()
     for name, vec in run.vectors.items():
-        if name == run.indepName or len(vec) == 0:
+        if (name == run.indepName and not solved) or len(vec) == 0:
             continue
         val0 = float(np.real(vec[0]))
         low = name.lower()
+        device = _DEVICE_VALUE.match(low)
+        if device:
+            if solved:
+                ds.dcOpDevices.setdefault(device.group(1), {})[device.group(2)] = val0
+            continue
         if low.startswith("i(") or low.endswith("#branch"):
             ds.dcOpCurrents.setdefault(name, val0)
         else:
             clean = _canonicalNetName(name)
             ds.dcOpVoltages.setdefault(clean, val0)
+
+
+_DEVICE_VALUE = re.compile(r"^(?:v\()?@([^\[\]]+)\[([a-z0-9_]+)\]\)?$")
 
 
 def _canonicalNetName(sigName: str) -> str:
@@ -2514,13 +2527,131 @@ def clearSchematicAnnotations(schematicEditorWindow) -> int:
     return removed
 
 
+def dimSchematicAnnotations(schematicEditorWindow) -> int:
+    """Gray the figures on a drawing that was edited after they were solved,
+    so an old figure is not read as the present one."""
+    if schematicEditorWindow is None or not hasattr(schematicEditorWindow, "centralW"):
+        return 0
+    scene = schematicEditorWindow.centralW.scene
+    items = [item for item in getattr(scene, "_dcAnnotationItems", None) or []
+             if item.scene() is scene]
+    for item in items:
+        item.setOpacity(STALE_OPACITY)
+        item.setToolTip("From before the last edit. Run again to bring it up to date.")
+    scene._dcAnnotationsStale = bool(items)
+    return len(items)
+
+
+STALE_OPACITY = 0.3
+
+
+def _clearOf(taken: list[QRectF], anchor: QPointF, size: QRectF) -> QPointF:
+    """Where a label of ``size`` goes near ``anchor`` without covering one
+    already placed: beside the anchor first, then further out."""
+    w, h = size.width() + 6.0, size.height() + 3.0
+    for ring in range(4):
+        reach = ring * (h + 2.0)
+        for dx, dy in ((4.0, -h - 4.0 - reach), (4.0, 4.0 + reach),
+                       (-w - 4.0, -h - 4.0 - reach), (-w - 4.0, 4.0 + reach)):
+            spot = QRectF(anchor.x() + dx, anchor.y() + dy, w, h)
+            if not any(spot.intersects(other) for other in taken):
+                taken.append(spot)
+                return spot.topLeft()
+    spot = QRectF(anchor.x() + 4.0, anchor.y() - h - 4.0, w, h)
+    taken.append(spot)
+    return spot.topLeft()
+
+
+REGION_COLORS = {"SAT": "#4ade80", "LIN": "#fbbf24", "SUB": "#94a3b8", "OFF": "#94a3b8"}
+
+
+def deviceRegion(values: dict[str, float]) -> str:
+    """Where a transistor sits at its operating point: OFF, SUB (below
+    threshold), LIN (triode) or SAT. Empty when the simulator did not give
+    the threshold and saturation voltages it takes to tell."""
+    needed = ("vgs", "vds", "vth", "vdsat")
+    if any(name not in values for name in needed):
+        return ""
+    # a p-channel device has its drain below its source; models differ on
+    # whether they give its threshold a sign, so the sign is not relied on
+    pChannel = values["vds"] < -1e-9 or (abs(values["vds"]) <= 1e-9 and values["vth"] < 0)
+    drive = (-values["vgs"] if pChannel else values["vgs"]) - abs(values["vth"])
+    if drive < -0.06:
+        return "OFF"
+    if drive < 0.02:
+        return "SUB"
+    return "SAT" if abs(values["vds"]) >= 0.92 * abs(values["vdsat"]) else "LIN"
+
+
+def _devicePath(path: str) -> list[str]:
+    parts = path.split(".")
+    if len(parts) > 1 and parts[0] in ("m", "x", "n"):
+        parts = parts[1:]  # a letter some simulators put before the path
+    return parts
+
+
+def deviceOfInstance(instanceName: str, devices: dict[str, dict[str, float]],
+                     inside: tuple[str, ...] = ()):
+    """The solved values of the transistor a schematic instance netlists as,
+    or None. The simulator names it by the instance, with the letter the
+    netlist puts in front and the kit's inner device behind. ``inside`` is
+    the block the schematic is drawn for, as ``blocksHolding`` gives it; the
+    bench's own schematic is inside nothing."""
+    wanted = instanceName.lower()
+    depth = len(inside)
+    for path, values in devices.items():
+        parts = _devicePath(path)
+        if tuple(parts[:depth]) != inside or not 1 <= len(parts) - depth <= 2:
+            continue
+        if parts[depth] in (wanted, "x" + wanted, "m" + wanted):
+            return values
+    return None
+
+
+def blocksHolding(instanceNames, devices: dict[str, dict[str, float]]) -> list[tuple[str, ...]]:
+    """The blocks of the simulated circuit whose transistors are the ones a
+    schematic draws: () for the bench's own schematic, ("x1", "x3") for a
+    cell placed as X3 inside X1. In name order; a cell placed many times
+    gives one entry for each place."""
+    wanted = {name.lower() for name in instanceNames}
+    found: dict[tuple[str, ...], set[str]] = {}
+    strangers: set[tuple[str, ...]] = set()  # blocks with a transistor the schematic lacks
+    for path in devices:
+        parts = _devicePath(path)
+        for depth in range(len(parts)):
+            if not 1 <= len(parts) - depth <= 2:
+                continue
+            name = parts[depth]
+            plain = next((form for form in (name, name[1:] if name[:1] in ("x", "m") else "")
+                          if form in wanted), None)
+            if plain is None:
+                strangers.add(tuple(parts[:depth]))
+            else:
+                found.setdefault(tuple(parts[:depth]), set()).add(plain)
+    most = max((len(names) for block, names in found.items() if block not in strangers),
+               default=0)
+    return sorted(block for block, names in found.items()
+                  if block not in strangers and len(names) == most)
+
+
 def backAnnotateSchematic(schematicEditorWindow,
-                          dcVoltages: dict[str, float]) -> int:
-    """Overlay solved DC node voltages onto matching nets in ``schematicEditor``."""
+                          dcVoltages: dict[str, float],
+                          devices: dict[str, dict[str, float]] | None = None,
+                          inside: tuple[str, ...] = ()) -> int:
+    """Overlay the solved DC point on a schematic: the voltage of each net,
+    and beside each transistor its region and drain current. ``inside``
+    names the block a cell's schematic stands for in the simulated circuit;
+    its nets are then that block's own."""
     if schematicEditorWindow is None or not dcVoltages:
         return 0
+    if inside:
+        lead = ".".join(inside) + "."
+        dcVoltages = {name[len(lead):]: value for name, value in dcVoltages.items()
+                      if name.lower().startswith(lead)}
     clearSchematicAnnotations(schematicEditorWindow)
     scene = schematicEditorWindow.centralW.scene
+    scene._dcAnnotationsStale = False
+    taken: list[QRectF] = []
 
     normVoltages: dict[str, float] = {}
     for k, v in dcVoltages.items():
@@ -2528,25 +2659,24 @@ def backAnnotateSchematic(schematicEditorWindow,
         normVoltages[canon] = float(v)
         normVoltages[canon.lower()] = float(v)
 
-    segs, _ports = conn.fromItems(scene.items())
     connRes = scene.connectivity
+    wires = scene._connectivitySegById
 
-    # Pick longest wire segment per resolved net so each net gets one crisp badge
+    # the longest wire of each net carries the net's one label
     bestSegForNet: dict[str, tuple[float, tuple[float, float]]] = {}
-    for seg in segs:
-        netName, _strength = connRes.segName.get(seg.id, ("", 0))
-        if not netName:
+    for segId, (netName, _strength) in connRes.segName.items():
+        wire = wires.get(segId)
+        if not netName or wire is None:
             continue
-        dx = seg.p2[0] - seg.p1[0]
-        dy = seg.p2[1] - seg.p1[1]
-        length = math.hypot(dx, dy)
-        mid = (0.5 * (seg.p1[0] + seg.p2[0]), 0.5 * (seg.p1[1] + seg.p2[1]))
+        box = wire.sceneBoundingRect()
+        length = math.hypot(box.width(), box.height())
+        mid = (box.center().x(), box.center().y())
         prev = bestSegForNet.get(netName)
         if prev is None or length > prev[0]:
             bestSegForNet[netName] = (length, mid)
 
     placedItems: list[QGraphicsItemGroup] = []
-    font = QFont("Monospace", 7)
+    font = QFont("Monospace", 10)
     font.setBold(True)
 
     for netName, (_length, (mx, my)) in bestSegForNet.items():
@@ -2574,8 +2704,37 @@ def backAnnotateSchematic(schematicEditorWindow,
 
         group.addToGroup(bg)
         group.addToGroup(label)
-        group.setPos(QPointF(mx + 4.0, my - br.height() - 4.0))
+        group.setPos(_clearOf(taken, QPointF(mx, my), br) + QPointF(3.0, 1.5))
         group.setZValue(950.0)
+        scene.addItem(group)
+        placedItems.append(group)
+
+    for item in scene.items() if devices else ():
+        if not isinstance(item, shp.schematicSymbol):
+            continue
+        values = deviceOfInstance(item.instanceName, devices, inside)
+        if values is None or "id" not in values:
+            continue
+        region = deviceRegion(values)
+        try:
+            current = Quantity(abs(values["id"]), "A").render(prec=3)
+        except Exception:
+            current = f"{abs(values['id']):.3g} A"
+        group = QGraphicsItemGroup()
+        label = QGraphicsSimpleTextItem(f"{region} {current}".strip())
+        label.setFont(font)
+        label.setBrush(QBrush(QColor(REGION_COLORS.get(region, "#e2e8f0"))))
+        br = label.boundingRect()
+        bg = QGraphicsRectItem(br.adjusted(-3.0, -1.5, 3.0, 1.5))
+        bg.setBrush(QBrush(QColor(15, 23, 42, 215)))
+        bg.setPen(QPen(QColor(REGION_COLORS.get(region, "#64748b")), 0.8))
+        group.addToGroup(bg)
+        group.addToGroup(label)
+        box = item.sceneBoundingRect()
+        group.setPos(_clearOf(taken, QPointF(box.right(), box.center().y()), br)
+                     + QPointF(3.0, 1.5))
+        group.setZValue(950.0)
+        group.setToolTip("  ".join(f"{name}={value:.4g}" for name, value in sorted(values.items())))
         scene.addItem(group)
         placedItems.append(group)
 
