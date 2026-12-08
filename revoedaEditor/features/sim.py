@@ -2632,7 +2632,8 @@ class SimMainWindow(QMainWindow):
             self.benchState["allCorners"] = True
             self.benchState["monteCarlo"] = FIRST_RUN_SAMPLES
         if any(a["type"] == "sp" for a in self.benchState["analyses"]) \
-                and self.benchState.get("simulator", "Auto") == "Auto":
+                and self.benchState.get("simulator", "Auto") == "Auto" \
+                and self._bundledSimulator() is None:
             self.benchState["simulator"] = "Ngspice"  # the one with S-parameters
         self._refreshUiFromState()
         self.benchState["autoAnalyses"] = True  # still ours to choose next time

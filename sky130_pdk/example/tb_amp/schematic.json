@@ -1,0 +1,716 @@
+[
+ {
+  "viewType": "schematic",
+  "schemaVersion": "1.0"
+ },
+ {
+  "snapGrid": [
+   10,
+   10
+  ]
+ },
+ {
+  "type": "txt",
+  "st": [
+   -540,
+   -330
+  ],
+  "tc": "Common-source amplifier between two 50 Ohm ports: gain, S-parameters and Smith chart (Press Ctrl+R -> Run)",
+  "ff": "Arial",
+  "fs": "Regular",
+  "th": 12,
+  "ta": "Left",
+  "to": "R0",
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "vdc",
+  "view": "symbol",
+  "nam": "VSUP",
+  "ic": 1,
+  "ld": {
+   "@instName": [
+    "VSUP",
+    true
+   ],
+   "@VDC": [
+    "1.8",
+    true
+   ]
+  },
+  "loc": [
+   -540,
+   40
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "port",
+  "view": "symbol",
+  "nam": "VP1",
+  "ic": 2,
+  "ld": {
+   "@instName": [
+    "VP1",
+    true
+   ],
+   "@NUM": [
+    "1",
+    true
+   ],
+   "@Z0": [
+    "50",
+    true
+   ],
+   "@VDC": [
+    "0",
+    false
+   ],
+   "@ACMAG": [
+    "1",
+    false
+   ]
+  },
+  "loc": [
+   -420,
+   40
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "cap",
+  "view": "symbol",
+  "nam": "CIN",
+  "ic": 3,
+  "ld": {
+   "@instName": [
+    "CIN",
+    true
+   ],
+   "@C": [
+    "100n",
+    true
+   ]
+  },
+  "loc": [
+   -300,
+   -70
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "res",
+  "view": "symbol",
+  "nam": "RB",
+  "ic": 4,
+  "ld": {
+   "@instName": [
+    "RB",
+    true
+   ],
+   "@R": [
+    "100k",
+    true
+   ]
+  },
+  "loc": [
+   -180,
+   40
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "vdc",
+  "view": "symbol",
+  "nam": "VB",
+  "ic": 5,
+  "ld": {
+   "@instName": [
+    "VB",
+    true
+   ],
+   "@VDC": [
+    "0.8",
+    true
+   ]
+  },
+  "loc": [
+   -180,
+   140
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "sky130_fd_pr",
+  "cell": "nfet_01v8",
+  "view": "symbol",
+  "nam": "MN1",
+  "ic": 6,
+  "ld": {
+   "@instName": [
+    "MN1",
+    true
+   ],
+   "@w": [
+    "98",
+    true
+   ],
+   "@l": [
+    "0.15",
+    true
+   ],
+   "@nf": [
+    "14",
+    true
+   ],
+   "@m": [
+    "1",
+    true
+   ]
+  },
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "res",
+  "view": "symbol",
+  "nam": "RD",
+  "ic": 7,
+  "ld": {
+   "@instName": [
+    "RD",
+    true
+   ],
+   "@R": [
+    "470",
+    true
+   ]
+  },
+  "loc": [
+   80,
+   -180
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "cap",
+  "view": "symbol",
+  "nam": "CL",
+  "ic": 8,
+  "ld": {
+   "@instName": [
+    "CL",
+    true
+   ],
+   "@C": [
+    "2p",
+    true
+   ]
+  },
+  "loc": [
+   200,
+   -110
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "cap",
+  "view": "symbol",
+  "nam": "COUT",
+  "ic": 9,
+  "ld": {
+   "@instName": [
+    "COUT",
+    true
+   ],
+   "@C": [
+    "100n",
+    true
+   ]
+  },
+  "loc": [
+   260,
+   -110
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "port",
+  "view": "symbol",
+  "nam": "VP2",
+  "ic": 10,
+  "ld": {
+   "@instName": [
+    "VP2",
+    true
+   ],
+   "@NUM": [
+    "2",
+    true
+   ],
+   "@Z0": [
+    "50",
+    true
+   ],
+   "@VDC": [
+    "0",
+    false
+   ],
+   "@ACMAG": [
+    "0",
+    false
+   ]
+  },
+  "loc": [
+   380,
+   40
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "gnd",
+  "view": "symbol",
+  "nam": "GND1",
+  "ic": 11,
+  "ld": {},
+  "loc": [
+   -540,
+   180
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "scn",
+  "st": [
+   -540,
+   0
+  ],
+  "end": [
+   -540,
+   -260
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -540,
+   -260
+  ],
+  "end": [
+   80,
+   -260
+  ],
+  "nam": "vdd",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   -260
+  ],
+  "end": [
+   80,
+   -220
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -420,
+   0
+  ],
+  "end": [
+   -420,
+   -100
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -420,
+   -100
+  ],
+  "end": [
+   -300,
+   -100
+  ],
+  "nam": "in",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   -300,
+   -40
+  ],
+  "end": [
+   -300,
+   0
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -300,
+   0
+  ],
+  "end": [
+   -180,
+   0
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -180,
+   0
+  ],
+  "end": [
+   -80,
+   0
+  ],
+  "nam": "gate",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   -180,
+   80
+  ],
+  "end": [
+   -180,
+   100
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   -140
+  ],
+  "end": [
+   80,
+   -120
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   -140
+  ],
+  "end": [
+   200,
+   -140
+  ],
+  "nam": "drain",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   200,
+   -140
+  ],
+  "end": [
+   260,
+   -140
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   260,
+   -80
+  ],
+  "end": [
+   380,
+   -80
+  ],
+  "nam": "out",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   380,
+   -80
+  ],
+  "end": [
+   380,
+   0
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -540,
+   80
+  ],
+  "end": [
+   -540,
+   180
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -540,
+   180
+  ],
+  "end": [
+   -420,
+   180
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -420,
+   80
+  ],
+  "end": [
+   -420,
+   180
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -420,
+   180
+  ],
+  "end": [
+   -180,
+   180
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -180,
+   180
+  ],
+  "end": [
+   80,
+   180
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   120
+  ],
+  "end": [
+   80,
+   180
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   0
+  ],
+  "end": [
+   130,
+   0
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   130,
+   0
+  ],
+  "end": [
+   130,
+   180
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   180
+  ],
+  "end": [
+   130,
+   180
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   130,
+   180
+  ],
+  "end": [
+   200,
+   180
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   200,
+   -80
+  ],
+  "end": [
+   200,
+   180
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   200,
+   180
+  ],
+  "end": [
+   380,
+   180
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   380,
+   80
+  ],
+  "end": [
+   380,
+   180
+  ],
+  "nam": "",
+  "ns": 0
+ }
+]

@@ -33,7 +33,7 @@ window = app.appMainW; window.move(0, 0); window.resize(1700, 1000); window.show
 def pump(s):
     end = time.time() + s
     while time.time() < end: app.processEvents()
-pump(4)
+pump(2)
 import revoedaEditor.backend.dataDefinitions as ddef, revoedaEditor.backend.libraryMethods as libm
 import revoedaEditor.common.layoutShapes as lshp, revoedaEditor.gui.layoutDrc as ldrc, revoedaEditor.gui.layoutRoute as lroute
 shots = [0]
@@ -41,7 +41,7 @@ def shot(tag):
     shots[0] += 1
     app.primaryScreen().grabWindow(0).save(str(OUT / f"{shots[0]:02d}_{tag}.png"))
 def xdo(*args):
-    subprocess.run(["xdotool", *map(str, args)], check=True); pump(0.6)
+    subprocess.run(["xdotool", *map(str, args)], check=True); pump(0.2)
 def click(point, times=1):
     xdo("mousemove", point.x(), point.y()); 
     xdo("click", "--repeat", times, "--delay", 90, 1)
@@ -73,7 +73,7 @@ holder = window.libraryBrowser.designView; tree = holder.treeView; tree.libraryM
 cellItem = libm.getCellItem(libm.getLibItem(tree.libraryModel, "work"), name)
 viewItem = libm.getViewItem(cellItem, "layout")
 tree.expand(cellItem.parent().index()); tree.expand(cellItem.index()); tree.scrollTo(viewItem.index()); pump(0.5)
-click(tree.viewport().mapToGlobal(tree.visualRect(viewItem.index()).center()), 2); pump(2.5)
+click(tree.viewport().mapToGlobal(tree.visualRect(viewItem.index()).center()), 2); pump(1.2)
 editor = window.openViews.get(ddef.viewNameTuple("work", name, "layout"))
 log["openedByDoubleClick"] = editor is not None
 if editor is None:
@@ -85,7 +85,7 @@ shot("opened")
 def insts(): return [i for i in scene.items() if i.parentItem() is None and isinstance(i, lshp.layoutInstance)]
 def tops(kind): return [i for i in scene.items() if i.parentItem() is None and type(i).__name__ == kind]
 def lvsText():
-    menu(editor, editor.menuCheck, editor.layoutVersusSchematicAction, "lvs"); pump(2)
+    menu(editor, editor.menuCheck, editor.layoutVersusSchematicAction, "lvs"); pump(1)
     return editor._lvsPanel.summary.text()
 
 # 2. Create > Place From Schematic, by menu clicks
@@ -180,8 +180,8 @@ if strip is not None:
         ok = dlg.buttonBox.button(QDialogButtonBox.StandardButton.Ok)
         spot = ok.mapToGlobal(ok.rect().center())
         subprocess.Popen(["sh", "-c", f"xdotool mousemove {spot.x()} {spot.y()} click 1"])
-    QTimer.singleShot(2500, accept)
-    pump(8)
+    QTimer.singleShot(800, accept)
+    pump(3.5)
     stuck = next((w for w in app.topLevelWidgets() if isinstance(w, QDialog) and w.isVisible()), None)
     if stuck is not None: log['pathDialogStuck'] = True; stuck.reject(); pump(0.5)
     log["pathMode"] = bool(scene.editModes.drawPath)

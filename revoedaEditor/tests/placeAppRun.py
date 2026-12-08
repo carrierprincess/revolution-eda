@@ -43,7 +43,7 @@ def pump(seconds):
         app.processEvents()
 
 
-pump(4)
+pump(1)
 import revoedaEditor.backend.dataDefinitions as ddef  # noqa: E402
 import revoedaEditor.backend.libraryMethods as libm  # noqa: E402
 import revoedaEditor.backend.standardCells as sc  # noqa: E402
@@ -119,7 +119,7 @@ libView.reworkDesignLibrariesView(libView.libraryModel.libraryDict)
 pump(1)
 cellItem = libm.getCellItem(libm.getLibItem(libView.libraryModel, "work"), "chain")
 libView.openView(libm.getViewItem(cellItem, "layout"))
-pump(2)
+pump(1)
 editor = window.openViews.get(ddef.viewNameTuple("work", "chain", "layout"))
 scene = editor.centralW.scene
 SETTINGS = {"library": "work", "prefix": "", "tap": "blktap", "tapEvery": 20.0}
@@ -240,7 +240,7 @@ for source in ("inv", "nand2", "nand4", "ota"):
     name = source + "_auto"
     cellItem = libm.getCellItem(libm.getLibItem(libView.libraryModel, "work"), name)
     libView.openView(libm.getViewItem(cellItem, "layout"))
-    pump(2)
+    pump(1)
     gate = window.openViews.get(ddef.viewNameTuple("work", name, "layout"))
     placed = gate.placeRowClick(False)
     pump(0.5)
@@ -249,7 +249,7 @@ for source in ("inv", "nand2", "nand4", "ota"):
     pump(0.5)
     afterRoute, _checked, _seconds = ldrc.checkScene(gate.centralW.scene)
     gate.layoutVersusSchematicAction.trigger()
-    pump(2)
+    pump(1)
     result["gates"][source] = {
         "devices": placed.devices, "strips": placed.strips, "gates": placed.gates,
         "shared": placed.shared, "gateStraps": placed.gateStraps,
@@ -296,7 +296,7 @@ libView.reworkDesignLibrariesView(libView.libraryModel.libraryDict)
 pump(1)
 cellItem = libm.getCellItem(libm.getLibItem(libView.libraryModel, "work"), "boxed")
 libView.openView(libm.getViewItem(cellItem, "layout"))
-pump(2)
+pump(1)
 boxed = window.openViews.get(ddef.viewNameTuple("work", "boxed", "layout")).centralW.scene
 result["retry"] = {}
 for tries in (0, 4):
@@ -325,7 +325,7 @@ libView.reworkDesignLibrariesView(libView.libraryModel.libraryDict)
 pump(1)
 cellItem = libm.getCellItem(libm.getLibItem(libView.libraryModel, "work"), "hop")
 libView.openView(libm.getViewItem(cellItem, "layout"))
-pump(2)
+pump(1)
 hopScene = window.openViews.get(ddef.viewNameTuple("work", "hop", "layout")).centralW.scene
 hopped = lroute.routeBetween(hopScene, QPoint(0, 0), QPoint(5000, 0),
                              wr.Options(widen=2.0, doubleCuts=True))
@@ -378,7 +378,7 @@ libView.reworkDesignLibrariesView(libView.libraryModel.libraryDict)
 pump(1)
 cellItem = libm.getCellItem(libm.getLibItem(libView.libraryModel, "work"), "rails")
 libView.openView(libm.getViewItem(cellItem, "layout"))
-pump(2)
+pump(1)
 railScene = window.openViews.get(ddef.viewNameTuple("work", "rails", "layout")).centralW.scene
 strapped = lplace.placeRow(railScene, {"library": "work", "prefix": "", "tap": "pwtap",
                                        "tapEvery": 20.0})
