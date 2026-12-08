@@ -201,3 +201,15 @@ def test_a_new_cut_keeps_clear_of_a_cut_that_is_already_there():
     assert free.ok and kept.ok
     for _name, x, y in kept.vias:
         assert not (old[0] < x + 85 and x - 85 < old[2] and old[1] < y + 85 and y - 85 < old[3])
+
+
+def test_a_route_ends_squarely_on_a_narrow_target_not_on_its_edge():
+    # a column as wide as the wire, reached from below and to the side: the
+    # last stretch must run up the column's center line, not overlap its edge
+    layers = [wr.Layer("m1", 170, 170)]
+    column = (240, 2475, 410, 3825)
+    own = {"m1": [(460, 2000, 630, 2170), column]}
+    result = wr.route(layers, [], {}, own, (545, 2085, "m1"), {"m1": [column]})
+    assert result.ok
+    _name, _x1, _y1, x2, y2, _width = result.segments[-1]
+    assert x2 == 325 and y2 >= 2475 + 85

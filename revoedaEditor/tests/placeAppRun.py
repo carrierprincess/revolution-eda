@@ -185,17 +185,58 @@ def nandN(count):
     return items
 
 
+def ota():
+    """A five-transistor amplifier: an n-channel pair on a tail device, a p-channel mirror load."""
+    def stub(x1, y1, x2, y2, name):
+        return {"type": "scn", "st": [x1, y1], "end": [x2, y2], "nam": name, "ns": 3}
+    items = [{"viewType": "schematic", "schemaVersion": "1.0"},
+             {"snapGrid": [10, 10], "snapConnectDistance": 20}]
+    # name, cell, x, y, width, gate, upper terminal, lower terminal, body
+    table = [("M3", "pfet_01v8", 300, -160, "1.36", "x", "VDD", "x", "VDD"),
+             ("M4", "pfet_01v8", 600, -160, "1.36", "x", "VDD", "out", "VDD"),
+             ("M1", "nfet_01v8", 300, 300, "0.68", "inp", "x", "tail", "VSS"),
+             ("M2", "nfet_01v8", 600, 300, "0.68", "inn", "out", "tail", "VSS"),
+             ("M5", "nfet_01v8", 450, 700, "0.68", "bias", "tail", "VSS", "VSS")]
+    for ic, (name, cell, x, y, w, gate, upper, lower, body) in enumerate(table, 1):
+        items += [{"type": "sys", "lib": "sky130_fd_pr", "cell": cell, "view": "symbol",
+                   "nam": name, "ic": ic,
+                   "ld": {"@instName": [name, True], "@w": [w, True], "@l": ["0.15", True],
+                          "@m": ["1", True]}, "loc": [x, y], "ang": 0, "ign": 0, "fl": [1, 1]},
+                  stub(x - 80, y, x - 120, y, gate), stub(x + 80, y - 120, x + 80, y - 150, upper),
+                  stub(x + 80, y + 120, x + 80, y + 150, lower), stub(x + 79, y, x + 110, y, body)]
+    for pin, x, y, way, kind in (("inp", 180, 300, "Input", "Signal"), ("inn", 480, 300, "Input", "Signal"),
+                                 ("bias", 330, 700, "Input", "Signal"), ("out", 680, 150, "Output", "Signal"),
+                                 ("VDD", 380, -310, "Inout", "Power"), ("VSS", 530, 850, "Inout", "Ground")):
+        items.append({"type": "scp", "st": [x, y], "pn": pin, "pd": way, "pt": kind,
+                      "ang": 0, "fl": [1.0, 1.0]})
+    return items
+
+
+(work / "ota").mkdir(exist_ok=True)
+(work / "ota" / "schematic.json").write_text(json.dumps(ota()))
 (work / "nand4").mkdir(exist_ok=True)
 (work / "nand4" / "schematic.json").write_text(json.dumps(nandN(4)))
 result["gates"] = {}
-for source in ("inv", "nand2", "nand4"):
+
+
+def offAxis(placedScene, placed):
+    """How far each matched pair's midpoint lies from the axis."""
+    core = ("diff", "poly", "li1", "licon1")
+    byName = {item.instanceName: item for item in placedScene.items()
+              if item.parentItem() is None and isinstance(item, lshp.layoutInstance)}
+    return [abs((lplace._extent(byName[a], core).center().x()
+                 + lplace._extent(byName[b], core).center().x()) / 2 - placed.axis)
+            for a, b, _kind in placed.matched]
+
+
+for source in ("inv", "nand2", "nand4", "ota"):
     name = source + "_auto"
     (work / name).mkdir(exist_ok=True)
     shutil.copy(work / source / "schematic.json", work / name / "schematic.json")
     (work / name / "layout.json").write_text(json.dumps(HEAD))
 libView.reworkDesignLibrariesView(libView.libraryModel.libraryDict)
 pump(1)
-for source in ("inv", "nand2", "nand4"):
+for source in ("inv", "nand2", "nand4", "ota"):
     name = source + "_auto"
     cellItem = libm.getCellItem(libm.getLibItem(libView.libraryModel, "work"), name)
     libView.openView(libm.getViewItem(cellItem, "layout"))
@@ -212,6 +253,7 @@ for source in ("inv", "nand2", "nand4"):
     result["gates"][source] = {
         "devices": placed.devices, "strips": placed.strips, "gates": placed.gates,
         "shared": placed.shared, "gateStraps": placed.gateStraps,
+        "matched": placed.matched, "offAxis": offAxis(gate.centralW.scene, placed),
         "pins": sorted(placed.pins), "placedHits": sorted({v.rule for v in afterPlace}),
         "routed": wired.routed, "failed": wired.failed,
         "wide": sorted(wired.wide), "narrow": sorted(wired.supplies),

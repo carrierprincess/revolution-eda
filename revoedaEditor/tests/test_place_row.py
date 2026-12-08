@@ -153,3 +153,31 @@ def test_transistors_stand_left_to_right_as_the_schematic_draws_them():
     assert lplace.schematicOrder(["M1", "M3", "M2"], records) == ["M3", "M2", "M1"]
     # one instance the schematic does not place: the order is left alone
     assert lplace.schematicOrder(["M1", "M9", "M2"], records) == ["M1", "M9", "M2"]
+
+
+def test_a_pair_on_a_tail_and_a_mirror_are_found_and_plain_logic_is_not():
+    ends = {"M1": ("tail", "x"), "M2": ("tail", "out"), "M5": ("VSS", "tail"),
+            "M3": ("VDD", "x"), "M4": ("VDD", "out"),
+            "N1": ("VSS", "a"), "N2": ("VSS", "b")}
+    gates = {"M1": "inp", "M2": "inn", "M5": "bias", "M3": "x", "M4": "x", "N1": "b", "N2": "c"}
+    kinds = {name: name[0] for name in ends}
+    kinds.update(M3="p", M4="p")
+    supplies = {"VDD", "VSS"}
+    assert lplace.matchedPairs(["M1", "M2", "M5"], ends, gates, kinds, supplies) == [
+        ("M1", "M2", "pair")]
+    assert lplace.matchedPairs(["M3", "M4"], ends, gates, kinds, supplies) == [
+        ("M3", "M4", "mirror")]
+    # two logic devices with their sources on a supply are not a pair
+    assert lplace.matchedPairs(["N1", "N2"], ends, gates, kinds, supplies) == []
+
+
+def test_an_amplifiers_pairs_are_mirrored_about_one_axis_and_it_routes_clean(run):
+    ota = run["gates"]["ota"]
+    assert ota["devices"] == 5 and ota["placedHits"] == [] and ota["hits"] == []
+    assert sorted(tuple(pair) for pair in ota["matched"]) == [
+        ("M1", "M2", "pair"), ("M3", "M4", "mirror")]
+    assert ota["offAxis"] == [0.0, 0.0]
+    assert ota["failed"] == []
+    assert ota["lvs"].startswith("Layout matches schematic: 5 device(s), 8 net(s)")
+    # logic gets no pairs
+    assert run["gates"]["nand4"]["matched"] == [] and run["gates"]["inv"]["matched"] == []

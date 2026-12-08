@@ -40,6 +40,8 @@ class Summary:
     gates: int = 0
     shared: int = 0  # contacts shared by two abutted transistors
     gateStraps: int = 0  # n- and p-channel gates of one net joined by poly
+    matched: list = field(default_factory=list)  # (first, second, "pair" | "mirror")
+    axis: float | None = None  # x the matched pairs are mirrored about
     straps: list = field(default_factory=list)
     others: int = 0
     message: str = ""
@@ -284,6 +286,37 @@ def _gateContact(rules: dict, pin: QRectF, far: float | None = None,
         shapes.append(lshp.layoutRect(QPoint(cx - cut // 2 - cover, low - cover),
                                       QPoint(cx + cut // 2 + cover, high + cover), coverLayer))
     return shapes
+
+
+def matchedPairs(names: list, ends: dict, gates: dict, kinds: dict, supplies: set) -> list:
+    """Pairs of transistors the schematic wires as a matched pair.
+
+    A differential pair is two like devices with one source net that is not
+    a supply, and different gates and drains. A current mirror is two like
+    devices with one source net and one gate net, one of them with its gate
+    on its own drain. Returns ``(first, second, "pair" | "mirror")``; a
+    device is in one pair at most.
+    """
+    found, used = [], set()
+    for index, a in enumerate(names):
+        for b in names[index + 1:]:
+            if a in used or b in used or a not in ends or b not in ends \
+                    or kinds.get(a) != kinds.get(b) or ends[a][0] != ends[b][0]:
+                continue
+            (source, drainA), (_s, drainB) = ends[a], ends[b]
+            gateA, gateB = gates.get(a), gates.get(b)
+            if not gateA or not gateB or drainA == drainB:
+                continue
+            if gateA == gateB and gateA in (drainA, drainB):
+                kind = "mirror"
+            elif gateA != gateB and source not in supplies \
+                    and gateA not in (drainA, drainB) and gateB not in (drainA, drainB):
+                kind = "pair"
+            else:
+                continue
+            found.append((a, b, kind))
+            used |= {a, b}
+    return found
 
 
 def schematicOrder(names: list, records: list) -> list:
@@ -571,6 +604,11 @@ def placeRow(scene, settings: dict | None = None, aspect: float = 1.0) -> Summar
             byKind["p"].sort(key=lambda name: (partner(name), _natural(name)))
             y = 0.0
             gateInfo = {}
+            axis = None
+            scp = {record.get("pn"): record for record in records if record.get("type") == "scp"}
+            supplyNames = {net for net, members in endpoints.items() if net.endswith("!") or any(
+                not owner and scp.get(pin, {}).get("pt") in ("Power", "Ground")
+                for owner, pin in members)}
             leftPad = max(_extent(item, core).left() - _extent(item).left()
                           for item in devices.values())
             for kind in "np":
@@ -592,7 +630,18 @@ def placeRow(scene, settings: dict | None = None, aspect: float = 1.0) -> Summar
                             and _drawn(pins["S"]).size() == _drawn(pins["D"]).size():
                         ends[name] = (nets_["S"], nets_["D"])
                         kinds[name] = (item.cellName, _drawn(pins["S"]).height())
-                runs = chainRow(byKind[kind], ends, kinds)
+                # a matched pair stands alone, mirrored about its shared source,
+                # with the row's other runs set to either side of it
+                gateNets = {inst: net for net, members in endpoints.items()
+                            for inst, pin in members if pin == "G"}
+                pairs = matchedPairs(byKind[kind], ends, gateNets, kinds, supplyNames)
+                inPair = {name for a, b, _kind in pairs for name in (a, b)}
+                runs = chainRow([name for name in byKind[kind] if name not in inPair],
+                                ends, kinds)
+                if pairs:
+                    middle = [[(a, True), (b, False)] for a, b, _kind in pairs]
+                    runs = runs[1::2][::-1] + middle + runs[0::2]
+                    out.matched += [(a, b, kind_) for a, b, kind_ in pairs]
                 farGate = set()  # gates whose contact goes on the other end
                 narrowGate = set()
                 for run in runs:
@@ -623,6 +672,18 @@ def placeRow(scene, settings: dict | None = None, aspect: float = 1.0) -> Summar
                                 farGate.add(name)
                         out.devices += 1
                     x = snap(_extent(devices[run[-1][0]]).right() + gap)
+                if pairs:
+                    # the first pair's shared contact is the row's axis; the
+                    # second row moves so its axis stands on the first row's
+                    shared = _drawn(scene._layoutPinInInstance(devices[pairs[0][1]], "S"))
+                    here = shared.center().x()
+                    if axis is None:
+                        axis = here
+                    elif abs(axis - here) > 0.5:
+                        move = snap(axis - here)
+                        for item in row:
+                            item.setPos(item.pos() + QPointF(move, 0))
+                    out.axis = axis
                 span = QRectF()
                 for item in row:
                     span = span.united(_extent(item, core)) if not span.isNull() \
@@ -795,6 +856,9 @@ def placeRow(scene, settings: dict | None = None, aspect: float = 1.0) -> Summar
         parts.append(f"{out.shared} shared diffusion contact(s)")
     if out.gateStraps:
         parts.append(f"{out.gateStraps} gate pair(s) joined by poly")
+    if out.matched:
+        parts.append(f"{len(out.matched)} matched pair(s) mirrored about one axis: "
+                     + ", ".join(f"{a}/{b}" for a, b, _kind in out.matched))
     if out.devices:
         parts.append(f"{out.devices} transistor(s) in rows"
                      + (f" with {out.strips} tap strip(s)" if out.strips else "")

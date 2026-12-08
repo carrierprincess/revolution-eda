@@ -215,11 +215,25 @@ def route(layers: list, vias: list, foreign: dict, own: dict, start: tuple,
             _mark(viaClosed[index], xs, ys, box, via.cut / 2, True, inclusive=False)
     wireClosed[sl][sj, si] = False
 
-    goal = np.zeros((nl, ny, nx), dtype=bool)
-    for index, box in goalBoxes:
-        _mark(goal[index], xs, ys, box, 0.0, True, inclusive=True)
-    for index in range(nl):
-        goal[index] &= ~wireClosed[index]
+    def goals(inset: bool) -> np.ndarray:
+        """The points a route may end on. Inset, the wire's end lies wholly
+        on the target (or on its center line where the target is narrower
+        than the wire), so the two never meet by a sliver."""
+        grid = np.zeros((nl, ny, nx), dtype=bool)
+        for index, box in goalBoxes:
+            if inset:
+                half = layers[index].width / 2
+                dx = min(half, (box[2] - box[0]) / 2)
+                dy = min(half, (box[3] - box[1]) / 2)
+                box = (box[0] + dx, box[1] + dy, box[2] - dx, box[3] - dy)
+            _mark(grid[index], xs, ys, box, 0.0, True, inclusive=True)
+        for index in range(nl):
+            grid[index] &= ~wireClosed[index]
+        return grid
+
+    goal = goals(True)
+    if not goal.any():
+        goal = goals(False)
     if not goal.any():
         result.message = "No open point on the target"
         return result
