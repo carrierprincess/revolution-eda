@@ -414,6 +414,54 @@ def test_a_record_that_cannot_be_rebuilt_is_counted(scene):
     assert len(scene.findSceneNetsSet()) == 1
 
 
+def test_saved_check_markers_are_not_counted_as_lost_records(scene):
+    # markers are saved beside the items and restored on their own; a sheet
+    # saved with markers showing must still count as fully loaded
+    scene.droppedRecords = 0
+    scene.createSchematicItems([
+        {"type": "mrk", "rule": "floatingPin", "sev": "warning", "msg": "x",
+         "rects": [[0, 0, 8, 8]]},
+        {"type": "scn", "st": [0, 0], "end": [100, 0], "nam": "", "ns": 0}])
+    assert scene.droppedRecords == 0
+    assert len(scene.findSceneNetsSet()) == 1
+
+
+def test_pins_on_the_same_point_are_joined_without_a_wire():
+    from revoedaEditor.connectivity.primitives import Port, Seg
+    from revoedaEditor.connectivity.resolve import resolve
+
+    def port(index, name, x, y, kind="symbolPin"):
+        return Port(id=index, name=name, direction="Inout", point=(x, y), kind=kind,
+                    owner=f"I{index}")
+
+    # two pins touching with no wire: one net of their own
+    result = resolve([], [port(0, "A", 100, 0), port(1, "B", 100, 0), port(2, "C", 300, 0)])
+    assert result.portGroup[0] is not None and result.portGroup[0] == result.portGroup[1]
+    assert result.portGroup[2] is None
+    assert result.groups[result.portGroup[0]].name
+    # a pin resting on a wired pin joins that pin's net
+    wire = Seg(id=0, p1=(0, 0), p2=(100, 0), name="n1", strength=3)
+    result = resolve([wire], [port(0, "A", 100, 0), port(1, "B", 100, 0)])
+    assert result.portGroup[0] == result.portGroup[1] == result.segGroup[0]
+    assert result.groups[result.portGroup[1]].name == "n1"
+    # a sheet pin on an instance pin names their net
+    result = resolve([], [port(0, "A", 100, 0), port(1, "OUT", 100, 0, kind="schemPin")])
+    assert result.groups[result.portGroup[0]].name == "OUT"
+
+
+def test_a_named_wire_end_is_a_label_when_its_other_end_is_connected(scene):
+    stub = _addNet(scene, 0, 0, 100, 0)
+    stub.name = "VDD"
+    stub.nameStrength = snet.netNameStrengthEnum.SET
+    _addNet(scene, 0, 0, 0, 100)
+    _addNet(scene, 0, 100, 60, 100)
+    violations = schk.runChecks(schk.buildCheckContext(scene), {"danglingWireEnd"})
+    points = {v.message for v in violations}
+    # the named stub's free end is a label; the unnamed wire's free end is loose
+    assert not any("(100, 0)" in message for message in points)
+    assert any("(60, 100)" in message for message in points)
+
+
 def test_editors_do_not_save_on_close_after_a_failed_load():
     import inspect
     import revoedaEditor.gui.layoutEditor as led

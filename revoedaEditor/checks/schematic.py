@@ -67,6 +67,12 @@ class schematicCheckContext:
         owner = pin.item.parentItem() if hasattr(pin.item, "parentItem") else None
         return pin.name in getattr(owner, "noConnect", ())
 
+    @staticmethod
+    def byName(pin: "pinRecord") -> bool:
+        """True for a pin that follows a net by name (a net expression): it
+        is connected without a wire, and where it sits is not a wiring point."""
+        return bool(getattr(pin.item, "netExpr", ""))
+
 
 @dataclass
 class schematicCheckRule:
@@ -226,6 +232,15 @@ def _ruleDanglingWireEnd(context: schematicCheckContext) -> List[
     pinPoints = {pin.point for pin in context.pins}
     dangling = checkUnconnectedNets(context.netSet, pinPoints,
                                     context.snapDist)
+    # a wire given a name joins its net by that name: when one end is
+    # connected, the free end is a label, not a loose end
+    labels = set()
+    for netItem in context.netSet:
+        if netItem.name and netItem.nameStrength == snet.netNameStrengthEnum.SET:
+            free = [point for point in netItem.sceneEndPoints if point in dangling]
+            if len(free) == 1:
+                labels.add(free[0])
+    dangling = [point for point in dangling if point not in labels]
     return [checkViolation(
         "danglingWireEnd", checkSeverity.WARNING,
         f"Dangling wire end at {point.toTuple()}.",
@@ -240,7 +255,8 @@ def _ruleFloatingPin(context: schematicCheckContext) -> List[checkViolation]:
         for pin in context.pins
         if pin.direction != "Input"
         and context.pinGroupOf.get(pin.item) is None
-        and not context.leftOpen(pin)]
+        and not context.leftOpen(pin)
+        and not context.byName(pin)]
 
 
 def _ruleFloatingInputPin(context: schematicCheckContext) -> List[
@@ -476,7 +492,7 @@ def _ruleOffGridItems(context: schematicCheckContext) -> List[checkViolation]:
             if snap(endPoint) != endPoint:
                 offGridPoints.add(endPoint)
     for pin in context.pins:
-        if snap(pin.point) != pin.point:
+        if snap(pin.point) != pin.point and not context.byName(pin):
             offGridPoints.add(pin.point)
     for symbolItem in context.symbolSet:
         origin = symbolItem.scenePos().toPoint()

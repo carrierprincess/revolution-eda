@@ -212,6 +212,26 @@ def resolve(segs: list[Seg], ports: list[Port], *, endpointTol: float = 1.0,
     groups: list[NetGroup] = []
     for index, members in enumerate(segSets):
         groups.append(NetGroup(id=index, members=set(members)))
+
+    # Pins that sit on exactly the same point are joined, wire or no wire:
+    # a pin resting on a wired pin joins that pin's net, and pins that only
+    # touch each other make a net of their own.
+    atPoint: dict[tuple, list[Port]] = {}
+    for port in ports:
+        atPoint.setdefault((round(port.point[0]), round(port.point[1])), []).append(port)
+    for touching in atPoint.values():
+        if len(touching) < 2:
+            continue
+        wired = sorted({portGroup[p.id] for p in touching if portGroup[p.id] is not None})
+        if wired:
+            index = wired[0]
+        else:
+            index = len(groups)
+            groups.append(NetGroup(id=index))
+        for port in touching:
+            if portGroup[port.id] is None:
+                portGroup[port.id] = index
+
     for port in ports:
         index = portGroup[port.id]
         if index is not None:
@@ -284,7 +304,7 @@ def resolve(segs: list[Seg], ports: list[Port], *, endpointTol: float = 1.0,
     # Auto-named groups: origin member (smallest id) keeps WEAK, the rest
     # inherit — matching the legacy mergeNetName propagation result.
     for group in groups:
-        if group.name and group.strength == WEAK:
+        if group.name and group.strength == WEAK and group.members:
             origin = min(group.members)
             for segId in group.members:
                 segName[segId] = (group.name,

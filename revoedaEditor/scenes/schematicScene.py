@@ -2272,9 +2272,12 @@ class schematicScene(editorScene):
                 # one damaged record must not take the rest of the sheet with it
                 self.logger.error(f"Could not rebuild a schematic record: {error!r}")
                 itemShape = None
-            if itemShape is None and isinstance(itemDict, dict) and itemDict.get("type"):
+            if (itemShape is None and isinstance(itemDict, dict)
+                    and itemDict.get("type") in factory.madeHere):
                 # a record that could not be rebuilt: the scene no longer
-                # holds everything the file does
+                # holds everything the file does. Records kept beside the
+                # items (saved check markers) are restored elsewhere and
+                # are not a loss.
                 self.droppedRecords = getattr(self, "droppedRecords", 0) + 1
             if (isinstance(itemShape,
                            shp.schematicSymbol) and itemShape.counter > self.instanceCounter):

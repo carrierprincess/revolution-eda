@@ -260,6 +260,8 @@ class schematicItems:
             "txt": self._createText,
             "Group": self._createGroup,
         }
+        # the record types this factory turns into scene items
+        self.madeHere = frozenset(self._creators)
 
     @staticmethod
     @functools.lru_cache(maxsize=256)
