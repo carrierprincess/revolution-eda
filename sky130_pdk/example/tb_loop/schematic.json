@@ -1,0 +1,1123 @@
+[
+ {
+  "viewType": "schematic",
+  "schemaVersion": "1.0"
+ },
+ {
+  "snapGrid": [
+   10,
+   10
+  ]
+ },
+ {
+  "type": "txt",
+  "st": [
+   -600,
+   -470
+  ],
+  "tc": "Five-transistor amplifier in unity-gain feedback: loop gain and margins through the probe VPROBE (Press Ctrl+R -> Run)",
+  "ff": "Arial",
+  "fs": "Regular",
+  "th": 12,
+  "ta": "Left",
+  "to": "R0",
+  "ang": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "vdc",
+  "view": "symbol",
+  "nam": "VSUP",
+  "ic": 1,
+  "ld": {
+   "@instName": [
+    "VSUP",
+    true
+   ],
+   "@VDC": [
+    "1.8",
+    true
+   ]
+  },
+  "loc": [
+   -600,
+   40
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "res",
+  "view": "symbol",
+  "nam": "RB",
+  "ic": 2,
+  "ld": {
+   "@instName": [
+    "RB",
+    true
+   ],
+   "@R": [
+    "50k",
+    true
+   ]
+  },
+  "loc": [
+   -420,
+   -100
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "sky130_fd_pr",
+  "cell": "nfet_01v8",
+  "view": "symbol",
+  "nam": "MN4",
+  "ic": 3,
+  "ld": {
+   "@instName": [
+    "MN4",
+    true
+   ],
+   "@w": [
+    "20",
+    true
+   ],
+   "@l": [
+    "1",
+    true
+   ],
+   "@nf": [
+    "4",
+    true
+   ],
+   "@m": [
+    "1",
+    true
+   ]
+  },
+  "loc": [
+   -340,
+   280
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   -1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "vdc",
+  "view": "symbol",
+  "nam": "VIN",
+  "ic": 4,
+  "ld": {
+   "@instName": [
+    "VIN",
+    true
+   ],
+   "@VDC": [
+    "0.9",
+    true
+   ]
+  },
+  "loc": [
+   -200,
+   40
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "sky130_fd_pr",
+  "cell": "nfet_01v8",
+  "view": "symbol",
+  "nam": "MN1",
+  "ic": 5,
+  "ld": {
+   "@instName": [
+    "MN1",
+    true
+   ],
+   "@w": [
+    "20",
+    true
+   ],
+   "@l": [
+    "0.5",
+    true
+   ],
+   "@nf": [
+    "4",
+    true
+   ],
+   "@m": [
+    "1",
+    true
+   ]
+  },
+  "loc": [
+   0,
+   0
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "sky130_fd_pr",
+  "cell": "nfet_01v8",
+  "view": "symbol",
+  "nam": "MN2",
+  "ic": 6,
+  "ld": {
+   "@instName": [
+    "MN2",
+    true
+   ],
+   "@w": [
+    "20",
+    true
+   ],
+   "@l": [
+    "0.5",
+    true
+   ],
+   "@nf": [
+    "4",
+    true
+   ],
+   "@m": [
+    "1",
+    true
+   ]
+  },
+  "loc": [
+   560,
+   0
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   -1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "sky130_fd_pr",
+  "cell": "pfet_01v8",
+  "view": "symbol",
+  "nam": "MP1",
+  "ic": 7,
+  "ld": {
+   "@instName": [
+    "MP1",
+    true
+   ],
+   "@w": [
+    "10",
+    true
+   ],
+   "@l": [
+    "1",
+    true
+   ],
+   "@nf": [
+    "2",
+    true
+   ],
+   "@m": [
+    "1",
+    true
+   ]
+  },
+  "loc": [
+   160,
+   -260
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   -1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "sky130_fd_pr",
+  "cell": "pfet_01v8",
+  "view": "symbol",
+  "nam": "MP2",
+  "ic": 8,
+  "ld": {
+   "@instName": [
+    "MP2",
+    true
+   ],
+   "@w": [
+    "10",
+    true
+   ],
+   "@l": [
+    "1",
+    true
+   ],
+   "@nf": [
+    "2",
+    true
+   ],
+   "@m": [
+    "1",
+    true
+   ]
+  },
+  "loc": [
+   400,
+   -260
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "sky130_fd_pr",
+  "cell": "nfet_01v8",
+  "view": "symbol",
+  "nam": "MN3",
+  "ic": 9,
+  "ld": {
+   "@instName": [
+    "MN3",
+    true
+   ],
+   "@w": [
+    "20",
+    true
+   ],
+   "@l": [
+    "1",
+    true
+   ],
+   "@nf": [
+    "4",
+    true
+   ],
+   "@m": [
+    "1",
+    true
+   ]
+  },
+  "loc": [
+   200,
+   280
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "vdc",
+  "view": "symbol",
+  "nam": "VPROBE",
+  "ic": 10,
+  "ld": {
+   "@instName": [
+    "VPROBE",
+    true
+   ],
+   "@VDC": [
+    "0",
+    true
+   ]
+  },
+  "loc": [
+   760,
+   -100
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "cap",
+  "view": "symbol",
+  "nam": "CL",
+  "ic": 11,
+  "ld": {
+   "@instName": [
+    "CL",
+    true
+   ],
+   "@C": [
+    "2p",
+    true
+   ]
+  },
+  "loc": [
+   880,
+   -110
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "gnd",
+  "view": "symbol",
+  "nam": "GND1",
+  "ic": 12,
+  "ld": {},
+  "loc": [
+   -600,
+   440
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "gnd",
+  "view": "symbol",
+  "nam": "GND2",
+  "ic": 13,
+  "ld": {},
+  "loc": [
+   -200,
+   80
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "gnd",
+  "view": "symbol",
+  "nam": "GND3",
+  "ic": 14,
+  "ld": {},
+  "loc": [
+   140,
+   40
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "sys",
+  "lib": "analogLib",
+  "cell": "gnd",
+  "view": "symbol",
+  "nam": "GND4",
+  "ic": 15,
+  "ld": {},
+  "loc": [
+   420,
+   40
+  ],
+  "ang": 0,
+  "ign": 0,
+  "fl": [
+   1,
+   1
+  ]
+ },
+ {
+  "type": "scn",
+  "st": [
+   -600,
+   -400
+  ],
+  "end": [
+   -420,
+   -400
+  ],
+  "nam": "vdd",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   -420,
+   -400
+  ],
+  "end": [
+   20,
+   -400
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   20,
+   -400
+  ],
+  "end": [
+   80,
+   -400
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   -400
+  ],
+  "end": [
+   480,
+   -400
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   480,
+   -400
+  ],
+  "end": [
+   540,
+   -400
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -600,
+   0
+  ],
+  "end": [
+   -600,
+   -400
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -420,
+   -140
+  ],
+  "end": [
+   -420,
+   -400
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   -380
+  ],
+  "end": [
+   80,
+   -400
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   -260
+  ],
+  "end": [
+   20,
+   -260
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   20,
+   -260
+  ],
+  "end": [
+   20,
+   -400
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   480,
+   -380
+  ],
+  "end": [
+   480,
+   -400
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   480,
+   -260
+  ],
+  "end": [
+   540,
+   -260
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   540,
+   -260
+  ],
+  "end": [
+   540,
+   -400
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -600,
+   80
+  ],
+  "end": [
+   -600,
+   440
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -600,
+   440
+  ],
+  "end": [
+   -480,
+   440
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -480,
+   440
+  ],
+  "end": [
+   -420,
+   440
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -420,
+   440
+  ],
+  "end": [
+   280,
+   440
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   280,
+   440
+  ],
+  "end": [
+   340,
+   440
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   340,
+   440
+  ],
+  "end": [
+   880,
+   440
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -420,
+   400
+  ],
+  "end": [
+   -420,
+   440
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -420,
+   280
+  ],
+  "end": [
+   -480,
+   280
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -480,
+   280
+  ],
+  "end": [
+   -480,
+   440
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   280,
+   400
+  ],
+  "end": [
+   280,
+   440
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   280,
+   280
+  ],
+  "end": [
+   340,
+   280
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   340,
+   280
+  ],
+  "end": [
+   340,
+   440
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   880,
+   -80
+  ],
+  "end": [
+   880,
+   440
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   0
+  ],
+  "end": [
+   140,
+   0
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   140,
+   0
+  ],
+  "end": [
+   140,
+   40
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   480,
+   0
+  ],
+  "end": [
+   420,
+   0
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   420,
+   0
+  ],
+  "end": [
+   420,
+   40
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -420,
+   -60
+  ],
+  "end": [
+   -420,
+   160
+  ],
+  "nam": "bias",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   -420,
+   160
+  ],
+  "end": [
+   -260,
+   160
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -260,
+   160
+  ],
+  "end": [
+   -260,
+   280
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -260,
+   280
+  ],
+  "end": [
+   120,
+   280
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   -200,
+   0
+  ],
+  "end": [
+   -80,
+   0
+  ],
+  "nam": "inp",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   -140
+  ],
+  "end": [
+   80,
+   -120
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   -140
+  ],
+  "end": [
+   280,
+   -140
+  ],
+  "nam": "mir",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   280,
+   -140
+  ],
+  "end": [
+   280,
+   -260
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   240,
+   -260
+  ],
+  "end": [
+   280,
+   -260
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   280,
+   -260
+  ],
+  "end": [
+   320,
+   -260
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   120
+  ],
+  "end": [
+   80,
+   160
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   80,
+   160
+  ],
+  "end": [
+   280,
+   160
+  ],
+  "nam": "tail",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   280,
+   160
+  ],
+  "end": [
+   480,
+   160
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   480,
+   160
+  ],
+  "end": [
+   480,
+   120
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   480,
+   -140
+  ],
+  "end": [
+   480,
+   -120
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   480,
+   -140
+  ],
+  "end": [
+   760,
+   -140
+  ],
+  "nam": "out",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   760,
+   -140
+  ],
+  "end": [
+   880,
+   -140
+  ],
+  "nam": "",
+  "ns": 0
+ },
+ {
+  "type": "scn",
+  "st": [
+   760,
+   -60
+  ],
+  "end": [
+   760,
+   0
+  ],
+  "nam": "fb",
+  "ns": 3
+ },
+ {
+  "type": "scn",
+  "st": [
+   760,
+   0
+  ],
+  "end": [
+   640,
+   0
+  ],
+  "nam": "",
+  "ns": 0
+ }
+]

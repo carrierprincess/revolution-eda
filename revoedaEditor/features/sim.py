@@ -1060,7 +1060,7 @@ class _AnalysisDialog(QDialog):
         form = QFormLayout()
 
         self.typeCombo = QComboBox()
-        self.typeCombo.addItems(["tran", "ac", "dc", "op", "sp", "noise", "hb"])
+        self.typeCombo.addItems(["tran", "ac", "dc", "op", "sp", "noise", "hb", "stb"])
         self.typeCombo.setCurrentText(str(data.get("type", "tran")))
         form.addRow("Analysis Type:", self.typeCombo)
 
@@ -1104,8 +1104,8 @@ class _AnalysisDialog(QDialog):
         p = initParams or {}
         self.field1.setVisible(kind != "op")
         self.field2.setVisible(kind not in ("op",))
-        self.field3.setVisible(kind in ("tran", "ac", "dc", "noise", "sp"))
-        self.field4.setVisible(kind in ("ac", "dc", "noise", "sp"))
+        self.field3.setVisible(kind in ("tran", "ac", "dc", "noise", "sp", "stb"))
+        self.field4.setVisible(kind in ("ac", "dc", "noise", "sp", "stb"))
         self.uicCheck.setVisible(kind == "tran")
         self.noiseCheck.setVisible(kind == "sp")
         self.lbl1.setVisible(self.field1.isVisible())
@@ -1166,17 +1166,26 @@ class _AnalysisDialog(QDialog):
             self.lbl2.setText("Input Source:")
             self.lbl3.setText("Start Freq (Hz):")
             self.lbl4.setText("Stop Freq (Hz):")
-            if initParams is None:
-                self.field1.setText("out")
-                self.field2.setText("V1")
-                self.field3.setText("1k")
-                self.field4.setText("1G")
+            self.field1.setText(str(p.get("output", "out")))
+            self.field2.setText(str(p.get("source", "V1")))
+            self.field3.setText(str(p.get("fstart", "1k")))
+            self.field4.setText(str(p.get("fstop", "1G")))
         elif kind == "hb":
             self.lbl1.setText("Fundamental Freq (Hz):")
             self.lbl2.setText("Number of Harmonics:")
-            if initParams is None:
-                self.field1.setText("1G")
-                self.field2.setText("7")
+            self.field1.setText(str(p.get("fund", "1G")))
+            self.field2.setText(str(p.get("harmonics", "7")))
+        elif kind == "stb":
+            # the probe is a zero-volt source in series with the loop, its
+            # + node on the driving side
+            self.lbl1.setText("Probe Source (0 V, in the loop):")
+            self.lbl2.setText("Points per Decade:")
+            self.lbl3.setText("Start Freq (Hz):")
+            self.lbl4.setText("Stop Freq (Hz):")
+            self.field1.setText(str(p.get("probe", "Vprobe")))
+            self.field2.setText(str(p.get("points", "20")))
+            self.field3.setText(str(p.get("fstart", "1")))
+            self.field4.setText(str(p.get("fstop", "10G")))
 
     def toAnalysisDict(self) -> dict:
         kind = self.typeCombo.currentText()
@@ -1221,6 +1230,14 @@ class _AnalysisDialog(QDialog):
                 "fund": self.field1.text().strip() or "1G",
                 "harmonics": self.field2.text().strip() or "7",
             }
+        elif kind == "stb":
+            params = {
+                "probe": self.field1.text().strip() or "Vprobe",
+                "sweepType": "DEC",
+                "points": self.field2.text().strip() or "20",
+                "fstart": self.field3.text().strip() or "1",
+                "fstop": self.field4.text().strip() or "10G",
+            }
         else:
             params = {}
         return {"type": kind, "enabled": self.enabledCheck.isChecked(), "params": params}
@@ -1234,9 +1251,12 @@ class _AnalysisDialog(QDialog):
 ANALYSIS_NAMES = {
     "tran": "Transient", "dc": "DC Sweep", "ac": "AC", "sp": "S-Parameters",
     "op": "Operating Point", "noise": "Noise", "hb": "Harmonic Balance",
+    "stb": "Stability",
 }
+# analyses only a simulator whose description lists them can run
+LISTED_ONLY = ("stb",)
 # the analyses one press adds, in the order they are offered
-QUICK_ANALYSES = ("tran", "dc", "ac", "sp", "op", "noise")
+QUICK_ANALYSES = ("tran", "dc", "ac", "sp", "op", "noise", "hb", "stb")
 
 
 def _quantity(text, unit: str) -> str:
@@ -1277,6 +1297,14 @@ def analysisInWords(analysis: dict) -> str:
     if kind == "noise":
         return (f"Noise at {p.get('output', 'out')} from source {p.get('source', 'V1')}, "
                 f"{_quantity(p.get('fstart', '1'), 'Hz')} to {_quantity(p.get('fstop', '1G'), 'Hz')}")
+    if kind == "hb":
+        return (f"The steady state at {_quantity(p.get('fund', '1G'), 'Hz')} and "
+                f"{p.get('harmonics', '7')} harmonics")
+    if kind == "stb":
+        return (f"Loop gain around {p.get('probe', 'Vprobe')}, "
+                f"{_quantity(p.get('fstart', '1'), 'Hz')} to "
+                f"{_quantity(p.get('fstop', '10G'), 'Hz')}, {p.get('points', '20')} points "
+                f"{sweeps.get(str(p.get('sweepType', 'DEC')).upper(), '')}").strip()
     return ", ".join(f"{k}={v}" for k, v in p.items())
 
 
@@ -1284,13 +1312,18 @@ def suggestedAnalysis(kind: str, deck: str = "") -> dict:
     """An analysis ready to run, its settings taken from the sources in the
     netlist where it has any: a transient long enough for two periods of the
     pulse, a DC sweep of the input over its swing."""
-    pulse = dc = first = None
+    pulse = dc = first = tone = probe = None
     for line in deck.splitlines():
         words = line.split()
         if len(words) < 4 or not words[0].upper().startswith("V"):
             continue
         rest = " ".join(words[3:])
         first = first or words[0]
+        sine = re.search(r"SIN\s*\(([^)]*)\)", rest, re.IGNORECASE)
+        if sine and tone is None and len(sine.group(1).replace(",", " ").split()) >= 3:
+            tone = sine.group(1).replace(",", " ").split()[2]
+        if probe is None and re.search(r"pr(o)?be?|stb|loop", words[0], re.IGNORECASE):
+            probe = words[0]
         found = re.search(r"PULSE\s*\(([^)]*)\)", rest, re.IGNORECASE)
         if found and pulse is None:
             values = found.group(1).replace(",", " ").split()
@@ -1329,6 +1362,11 @@ def suggestedAnalysis(kind: str, deck: str = "") -> dict:
     elif kind == "noise":
         params = {"output": "out", "source": (pulse or dc or (first or "V1",))[0],
                   "sweepType": "DEC", "points": "20", "fstart": "1", "fstop": "1G"}
+    elif kind == "hb":
+        params = {"fund": tone or "1Meg", "harmonics": "7"}
+    elif kind == "stb":
+        params = {"probe": probe or "Vprobe", "sweepType": "DEC", "points": "20",
+                  "fstart": "1", "fstop": "10G"}
     else:
         params = {}
     return {"type": kind, "enabled": True, "params": params}
@@ -2343,6 +2381,23 @@ class SimMainWindow(QMainWindow):
                  if a.get("enabled", True)]
         return next((s for s in bundled.available() if s.preferred and s.runs(kinds)), None)
 
+    def unlistedAnalysis(self) -> str:
+        """The first enabled analysis the simulator of the next run does not
+        list, of those only a listing can vouch for; "" when all can run."""
+        shipped = self._bundledSimulator()
+        for an in self.benchState.get("analyses", []):
+            kind = str(an.get("type", "tran")).lower()
+            if an.get("enabled", True) and kind in LISTED_ONLY and (
+                    shipped is None or not shipped.runs([kind])):
+                return kind
+        return ""
+
+    def _simulatorShownName(self, flavor: str) -> str:
+        shipped = self._bundledSimulator()
+        if shipped is not None:
+            return shipped.name
+        return "the built-in engine" if flavor == "Built-in SPICE" else flavor
+
     def _selectedSimulatorFlavor(self) -> str:
         choice = self.simCombo.currentText()
         if choice in ("Xyce", "VACASK", "Ngspice", "Built-in SPICE"):
@@ -2526,10 +2581,24 @@ class SimMainWindow(QMainWindow):
             elif kind == "noise":
                 analysisCards.append(
                     f".NOISE V({p.get('output', 'out')}) {p.get('source', 'V1')} "
-                    f"DEC 20 {p.get('fstart', '1k')} {p.get('fstop', '1G')}"
+                    f"{p.get('sweepType', 'DEC')} {p.get('points', '20')} "
+                    f"{p.get('fstart', '1k')} {p.get('fstop', '1G')}"
                 )
             elif kind == "hb":
-                analysisCards.append(f".HB {p.get('fund', '1G')}")
+                count = str(p.get("harmonics", "")).strip()
+                if flavor == "Xyce" or not count:
+                    analysisCards.append(f".HB {p.get('fund', '1G')}")
+                else:
+                    # the bundled simulator acts on harms= and passes over
+                    # nharms= without a word, so the count goes under both
+                    analysisCards.append(
+                        f".HB {p.get('fund', '1G')} nharms={count} harms={count}")
+            elif kind == "stb":
+                analysisCards.append(
+                    f".STB {p.get('probe', 'Vprobe')} "
+                    f"{str(p.get('sweepType', 'DEC')).lower()} {p.get('points', '20')} "
+                    f"{p.get('fstart', '1')} {p.get('fstop', '10G')}"
+                )
 
         for swp in self.benchState.get("sweeps", []):
             if swp.get("enabled", True) and flavor == "Xyce":
@@ -2650,6 +2719,13 @@ class SimMainWindow(QMainWindow):
         assert self.lastNetlistPath is not None
 
         flavor = self._selectedSimulatorFlavor()
+        refused = self.unlistedAnalysis()
+        if refused:
+            # running the deck anyway would fail on the card, or skip it
+            self.statusLine.setText(
+                f"{ANALYSIS_NAMES[refused]} analysis is not in "
+                f"{self._simulatorShownName(flavor)}. Choose a simulator that runs it.")
+            return
         if flavor == "Built-in SPICE":
             missing = self._simulatorsWithModelsNotInstalled()
             if missing and self.simCombo.currentText() not in (
@@ -3038,7 +3114,8 @@ class SimMainWindow(QMainWindow):
         first = next((an.get("type", "tran") for an in self.benchState.get("analyses", [])
                       if an.get("enabled", True)), "tran")
         lead = {"tran": "Waves", "ac": "Bode", "dc": "DC", "op": "Op Point",
-                "sp": "S-Params"}.get(first)
+                "sp": "S-Params", "noise": "Noise", "hb": "Spectrum",
+                "stb": "Bode"}.get(first)
         results.sort(key=lambda ds: revplot.WaveformPlotWindow.kindOf(ds) != lead)
         window = self._wavePlotWindow()
         window.beginResults()

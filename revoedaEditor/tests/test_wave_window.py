@@ -39,7 +39,8 @@ def transfer():
             "v-sweep": vin, "V(out)": 1.8 / (1 + np.exp((vin - 0.9) * 25))})])
 
 
-FIXED = ["Summary", "Corners", "Monte Carlo", "Waves", "Spectrum", "DC", "Bode", "S-Params", "Smith", "Op Point"]
+FIXED = ["Summary", "Corners", "Monte Carlo", "Waves", "Spectrum", "DC", "Bode", "Noise",
+         "S-Params", "Smith", "Op Point"]
 
 
 def titles(window):

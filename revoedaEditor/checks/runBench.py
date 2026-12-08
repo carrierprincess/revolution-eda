@@ -89,7 +89,8 @@ def run(window, target: str, wait: float = 600.0, out=print) -> int:
         status = bench.statusLine.text()
         busy = bench.activeProcess is not None or getattr(bench, "_cornerProcesses", [])
         if not busy and (status.startswith(FINISHED) or "fail" in status.lower()
-                         or "error" in status.lower()):
+                         or "error" in status.lower() or status.startswith("Not run")
+                         or " is not in " in status):  # refused: nothing more will happen
             break
     if bench is None:
         out("The testbench did not open.")

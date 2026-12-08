@@ -882,6 +882,12 @@ def summarize(title: str, dataset: "SimulationDataset",
             return "Transient", waveRows(run.x, signals)
         if title == "DC":
             return "DC sweep", transferRows(run.x, signals, run.indepName)
+        if title == "Noise":
+            return "Noise", noiseRows(run)
+        if title == "Spectrum":
+            return "Harmonics", harmonicRows(run.x, signals)
+        if title == "Bode" and _named(run, "loopgain") is not None:
+            return "Stability", stabilityRows(run.x, _named(run, "loopgain"))
         if title == "Bode":
             rows = []
             for name, value in signals[:4]:
@@ -1014,6 +1020,154 @@ def measureBode(f: np.ndarray, response: np.ndarray) -> str:
     return "  ".join(parts)
 
 
+def stabilityMargins(f: np.ndarray, loopGain: np.ndarray) -> dict:
+    """What a loop gain says of the loop it was taken around: ``dcGain`` in
+    dB, ``unity`` (the frequency it falls through 0 dB at), ``phaseMargin``
+    in degrees, ``gainMargin`` in dB and ``phaseCross`` (the frequency the
+    phase reaches a half turn of lag at). One that does not exist in the
+    sweep is None. The loop gain is taken as given, positive at DC for
+    negative feedback."""
+    keep = f > 0
+    f, loopGain = np.asarray(f)[keep], np.asarray(loopGain, dtype=complex)[keep]
+    found = {"dcGain": None, "unity": None, "phaseMargin": None, "gainMargin": None,
+             "phaseCross": None}
+    if len(f) < 2:
+        return found
+    gain = 20.0 * np.log10(np.maximum(np.abs(loopGain), 1e-30))
+    phase = np.rad2deg(np.unwrap(np.angle(loopGain)))
+    found["dcGain"] = float(gain[0])
+    unity = _crossing(np.log10(f), gain, 0.0)
+    if unity is not None:
+        found["unity"] = 10.0 ** unity
+        found["phaseMargin"] = 180.0 + float(np.interp(unity, np.log10(f), phase))
+    turn = _crossing(np.log10(f), phase, -180.0)
+    if turn is not None:
+        found["phaseCross"] = 10.0 ** turn
+        found["gainMargin"] = -float(np.interp(turn, np.log10(f), gain))
+    return found
+
+
+def stabilityRows(f: np.ndarray, loopGain: np.ndarray) -> list[tuple[str, str]]:
+    """The margins of a loop as Summary rows."""
+    found = stabilityMargins(f, loopGain)
+    if found["dcGain"] is None:
+        return []
+    none = "none in the swept range"
+    rows = [("DC loop gain", f"{found['dcGain']:.2f} dB")]
+    if found["unity"] is None:
+        rows += [("Unity-gain frequency", none), ("Phase margin", none)]
+    else:
+        rows += [("Unity-gain frequency", _eng(found["unity"], "Hz")),
+                 ("Phase margin", f"{found['phaseMargin']:.1f} deg")]
+    if found["gainMargin"] is None:
+        rows.append(("Gain margin", none))
+    else:
+        rows.append(("Gain margin", f"{found['gainMargin']:.1f} dB at "
+                                    f"{_eng(found['phaseCross'], 'Hz')}"))
+    return rows
+
+
+def isNoiseResult(run: "SweepRun") -> bool:
+    """Whether a result is of a noise analysis: its densities or its totals."""
+    return any(_named(run, name) is not None for name in (
+        "onoise_spectrum", "inoise_spectrum", "onoise_total", "inoise_total"))
+
+
+def isHarmonicResult(dataset: "SimulationDataset") -> bool:
+    """Whether a result holds one amplitude for each harmonic, as harmonic
+    balance and the spectrum of a periodic steady state do."""
+    run = dataset.primaryRun
+    name = ((run.plotName if run is not None else "") or dataset.plotName or "").lower()
+    return "harmonic balance" in name or "pss spectrum" in name
+
+
+def integratedNoise(f: np.ndarray, density: np.ndarray) -> float:
+    """The RMS noise a density (per root hertz) adds up to over its sweep.
+    Between points the density is taken as a straight line on log axes,
+    which is what a sweep by decades samples well."""
+    keep = (f > 0) & (density > 0)
+    f, power = f[keep], density[keep] ** 2
+    total = 0.0
+    for k in range(len(f) - 1):
+        slope = math.log(power[k + 1] / power[k]) / math.log(f[k + 1] / f[k])
+        if abs(slope + 1.0) < 1e-9:
+            total += power[k] * f[k] * math.log(f[k + 1] / f[k])
+        else:
+            total += power[k] * f[k] * ((f[k + 1] / f[k]) ** (slope + 1.0) - 1.0) / (slope + 1.0)
+    return math.sqrt(total)
+
+
+def noiseRows(run: "SweepRun") -> list[tuple[str, str]]:
+    """Integrated and spot noise of a noise analysis as Summary rows. The
+    spot frequency is the decade nearest the middle of the sweep."""
+    f = run.x
+    rows = []
+    if len(f) < 2 or f[0] <= 0:
+        return rows
+    span = f"{_eng(float(f[0]), 'Hz')} to {_eng(float(f[-1]), 'Hz')}"
+    spot = 10.0 ** round(0.5 * (math.log10(f[0]) + math.log10(f[-1])))
+    spot = min(max(spot, float(f[0])), float(f[-1]))
+    found = [(label, np.abs(vec)) for label, vec in (
+        ("output", _named(run, "onoise_spectrum")),
+        ("input-referred", _named(run, "inoise_spectrum"))) if vec is not None]
+    for label, density in found:
+        rows.append((f"Integrated {label} noise, {span}",
+                     _eng(integratedNoise(f, density), "V") + " rms"))
+    for label, density in found:
+        at = float(np.interp(math.log10(spot), np.log10(f), density))
+        rows.append((f"{label.capitalize()} noise density at {_eng(spot, 'Hz')}",
+                     _eng(at, "V/rtHz")))
+    return rows
+
+
+def measureHarmonics(f: np.ndarray, amplitude: np.ndarray) -> dict:
+    """The strongest tone of a result with one amplitude for each harmonic,
+    and the distortion the tones at its multiples add up to: ``fundamental``
+    (Hz), ``amplitude`` and ``thd`` (a ratio, None with no harmonics)."""
+    amplitude = np.abs(amplitude)
+    tones = [k for k in range(len(f)) if f[k] > 0]
+    if not tones or max(amplitude[k] for k in tones) <= 0:
+        return {}
+    peak = max(tones, key=lambda k: amplitude[k])
+    harmonics = []
+    for k in tones:
+        order = f[k] / f[peak]
+        if order > 1.5 and abs(order - round(order)) < 1e-6 * order:
+            harmonics.append(float(amplitude[k]))
+    thd = math.sqrt(sum(h * h for h in harmonics)) / float(amplitude[peak]) if harmonics else None
+    return {"fundamental": float(f[peak]), "amplitude": float(amplitude[peak]), "thd": thd}
+
+
+def _thdText(thd: float) -> str:
+    return f"{100.0 * thd:.3g} % ({20.0 * math.log10(max(thd, 1e-30)):.1f} dBc)"
+
+
+def outputSignal(names: list[str]) -> str:
+    """The signal of a bench that is its output: the one named so, or the
+    last, since inputs are listed first."""
+    for name in names:
+        if re.search(r"(^|_)v?out[pn]?\d*($|_)", name.lower().split("(")[-1].strip(")'\"")):
+            return name
+    return names[-1] if names else ""
+
+
+def harmonicRows(f: np.ndarray, signals: list) -> list[tuple[str, str]]:
+    """Fundamental and total harmonic distortion of the output signal."""
+    chosen = outputSignal([name for name, _value in signals])
+    for name, value in signals:
+        if name != chosen:
+            continue
+        found = measureHarmonics(f, value)
+        if not found:
+            return []
+        rows = [(f"Fundamental of {name}", _eng(found["fundamental"], "Hz")),
+                (f"Fundamental amplitude of {name}", _eng(found["amplitude"], "V"))]
+        if found["thd"] is not None:
+            rows.append((f"Total harmonic distortion of {name}", _thdText(found["thd"])))
+        return rows
+    return []
+
+
 def spectrumOf(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Frequencies and amplitudes of a signal against time: put on an even
     time step, windowed, and scaled so a sine reads its own amplitude."""
@@ -1087,8 +1241,9 @@ def sParameters(run: "SweepRun") -> dict[tuple[int, int], np.ndarray]:
 
 
 def _named(run: "SweepRun", wanted: str) -> np.ndarray | None:
+    # a results file may hand a voltage back as v(name)
     for name, vec in run.vectors.items():
-        if name.lower() == wanted:
+        if name.lower() in (wanted, f"v({wanted})"):
             return np.asarray(vec)
     return None
 
@@ -1323,7 +1478,8 @@ class _PlotTab(QWidget):
 
     ``kind`` says what the tab shows and so how it is drawn and measured:
     ``wave`` (against time), ``bode`` (gain over phase, from a complex
-    response), ``spectrum`` (amplitudes in dB against frequency) or
+    response), ``spectrum`` (amplitudes in dB against frequency), ``noise``
+    (noise densities against frequency, both on log axes) or
     ``sparam`` (S-parameters in dB over noise figure), ``smith``
     (reflections on a Smith chart) or ``sweep`` (anything else)."""
 
@@ -1402,11 +1558,15 @@ class _PlotTab(QWidget):
         elif self.kind == "spectrum":
             logX = False  # harmonics sit at even steps
             panels = [("Amplitude (dBV)", lambda vec, expr="": decibels(vec), expressions)]
+        elif self.kind == "noise":
+            logX = logY = True  # densities fall across decades both ways
+            panels = [("Noise density (V/rtHz)", lambda vec, expr="": np.abs(vec), expressions)]
         elif self.stackedMode:
             panels = [("", plain, [expr]) for expr in expressions]
         else:
             panels = [("", plain, expressions)]
 
+        harmonic = self.kind == "spectrum" and isHarmonicResult(self.dataset)
         plotItem: pg.PlotItem | None = None
         traceCounter = 0
         self.primaryPlot = None
@@ -1459,6 +1619,13 @@ class _PlotTab(QWidget):
                         found = ""
                         if self.kind == "bode":
                             found = measureBode(x, vec.astype(complex))
+                        elif self.kind == "spectrum" and harmonic:
+                            tone = measureHarmonics(x, vec)
+                            if tone:
+                                found = (f"fundamental={_eng(tone['fundamental'], 'Hz')}  "
+                                         f"amplitude={_eng(tone['amplitude'], 'V')}")
+                                if tone["thd"] is not None:
+                                    found += f"  THD={_thdText(tone['thd'])}"
                         elif self.kind == "spectrum":
                             found = measureSpectrum(x, np.abs(vec))
                         elif self.kind == "wave":
@@ -1470,10 +1637,16 @@ class _PlotTab(QWidget):
                     if logX:
                         mask = x > 0
                         x, y = x[mask], y[mask]
+                    if logY:
+                        mask = y > 0
+                        x, y = x[mask], y[mask]
                     color = QColor(palette[traceCounter % len(palette)])
                     pen = _tracePen(color, 2.4)
                     traceName = f"{expr} [{run.label}]" if run.label else expr
-                    curve = plotItem.plot(x, y, pen=pen, name=traceName, antialias=True)
+                    # a harmonic is a point, not a stretch of a curve
+                    marks = dict(symbol="o", symbolSize=7, symbolBrush=color,
+                                 symbolPen=color) if harmonic else {}
+                    curve = plotItem.plot(x, y, pen=pen, name=traceName, antialias=True, **marks)
                     legend.addItem(curve, traceName)
                     idx = len(self.curves)
                     self.curves.append((traceName, curve, color))
@@ -1862,10 +2035,15 @@ class WaveformPlotWindow(QMainWindow):
     FIXED_TABS = (
         ("Waves", "wave", "Run a transient analysis to see signals against time here."),
         ("Spectrum", "spectrum",
-         "Run a transient analysis: the spectrum and distortion of its signals show here."),
+         "Run a transient or harmonic balance analysis: the spectrum and distortion of "
+         "its signals show here."),
         ("DC", "sweep", "Run a DC sweep to see transfer curves here."),
         ("Bode", "bode",
-         "Run an AC analysis to see gain and phase, bandwidth and phase margin here."),
+         "Run an AC analysis, or a stability analysis of a loop, to see gain and phase, "
+         "bandwidth and phase margin here."),
+        ("Noise", "noise",
+         "Run a noise analysis to see output and input-referred noise density against "
+         "frequency here."),
         ("S-Params", "sparam",
          "Run an S-parameter analysis to see gain, match, noise figure and stability here."),
         ("Smith", "smith",
@@ -1915,6 +2093,8 @@ class WaveformPlotWindow(QMainWindow):
     def kindOf(dataset: SimulationDataset) -> str:
         """Which fixed tab a result belongs in."""
         run = dataset.primaryRun
+        if run is not None and isNoiseResult(run):
+            return "Noise"  # the totals are one point, and still noise
         if run is None or len(run.x) <= 1:
             return "Op Point"  # a single point is not a curve
         if sParameters(run):
@@ -1922,6 +2102,8 @@ class WaveformPlotWindow(QMainWindow):
         name = run.indepName.lower()
         if "time" in name:
             return "Waves"
+        if isHarmonicResult(dataset):
+            return "Spectrum"
         if dataset.isComplex or "freq" in name:
             return "Bode"
         return "DC"
@@ -2283,7 +2465,9 @@ class WaveformPlotWindow(QMainWindow):
         title = self.kindOf(dataset)
         # an operating point that was solved for beats the first sample of a sweep
         solved = title == "Op Point"
-        if (dataset.dcOpVoltages or dataset.dcOpCurrents) and (solved or not self._opSolved):
+        # noise and harmonic amplitudes are not voltages a node sits at
+        if (dataset.dcOpVoltages or dataset.dcOpCurrents) and (solved or not self._opSolved) \
+                and title not in ("Noise", "Spectrum"):
             self._fillOpPoint(dataset)
             self._opSolved = solved
         if solved:
@@ -2300,6 +2484,13 @@ class WaveformPlotWindow(QMainWindow):
             smith._activeExpressions = [names[key] for key in ports if key[0] == key[1]] + [
                 name for name in dataset.runs[0].vectors if name.lower() == "sopt"]
             self._draw(smith)
+        if title == "Noise":
+            if len(dataset.runs[0].x) <= 1:
+                return  # the totals; the Summary works them out from the densities
+            exprs = [name for name in dataset.runs[0].vectors
+                     if "onoise_spectrum" in name.lower() or "inoise_spectrum" in name.lower()]
+        if title == "Bode" and _named(dataset.runs[0], "loopgain") is not None:
+            exprs = [name for name in dataset.runs[0].vectors if name.lower() == "loopgain"]
         if not exprs:
             # voltages first: a current on the same axis flattens them
             exprs = defaultSignals(dataset)
@@ -2308,7 +2499,10 @@ class WaveformPlotWindow(QMainWindow):
                 self.signalList.addItem(ex)
         if not exprs:
             return
-        if title == "Waves":
+        if title == "Spectrum":
+            self._harmonicsShown = True
+        # harmonics the simulator solved for are not replaced by a transform
+        if title == "Waves" and not getattr(self, "_harmonicsShown", False):
             spectrum = self.fixedTabs["Spectrum"]
             spectrum.dataset = spectrumDataset(dataset, exprs)
             spectrum.source = dataset
@@ -2324,6 +2518,7 @@ class WaveformPlotWindow(QMainWindow):
     def beginResults(self) -> None:
         """A new simulation is about to deliver its results."""
         self._opSolved = False
+        self._harmonicsShown = False
         self._summary.clear()
         self.setSummary("", [])
         self.cornerTable.setRowCount(0)

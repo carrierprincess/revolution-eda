@@ -1,0 +1,65 @@
+[
+ {
+  "viewType": "revbench",
+  "version": "2.0"
+ },
+ {
+  "design": {
+   "lib": "work",
+   "cell": "tb_loop",
+   "view": "schematic"
+  },
+  "simulator": "Auto",
+  "simulatorBin": "",
+  "temperature": 27.0,
+  "tempUnit": "C",
+  "includePaths": [],
+  "modelLibraries": [],
+  "icSet": {},
+  "nodeset": {},
+  "options": {
+   "reltol": "1e-4",
+   "abstol": "1e-12",
+   "vntol": "1e-6"
+  },
+  "pvt": {
+   "corners": [
+    "TT"
+   ],
+   "temps": [
+    27.0
+   ]
+  },
+  "variables": [],
+  "sweeps": [],
+  "analyses": [
+   {
+    "type": "stb",
+    "enabled": true,
+    "params": {
+     "probe": "VPROBE",
+     "sweepType": "DEC",
+     "points": "20",
+     "fstart": "1",
+     "fstop": "10G"
+    }
+   },
+   {
+    "type": "op",
+    "enabled": true,
+    "params": {}
+   }
+  ],
+  "outputs": [
+   {
+    "name": "VOUT",
+    "expr": "V(out)",
+    "plot": true,
+    "save": true
+   }
+  ],
+  "allCorners": true,
+  "monteCarlo": 12,
+  "conditionsChosen": true
+ }
+]
