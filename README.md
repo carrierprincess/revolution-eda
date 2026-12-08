@@ -86,7 +86,7 @@ out, check it, extract it and simulate it in one window. It is written in Python
 | --- | --- |
 | Schematic and symbol editors | Working. |
 | Layout editor | Working, with parametric cells. Devices are created from the schematic and kept in step with it, with flylines and cross-probing. |
-| Placement | **Create > Place From Schematic** creates what the schematic holds and places it. Standard cells are abutted in rows folded toward a square, alternate rows upside down to share a supply rail, with well taps where the kit names a tap cell. Transistors go in an n-channel row and a p-channel row, each with a strip of taps and a contact on every gate. The layout's pins are made too. |
+| Placement | **Create > Place From Schematic** creates what the schematic holds and places it. Standard cells are abutted in rows folded toward a square, alternate rows upside down to share a supply rail, with well taps where the kit names a tap cell. Transistors go in an n-channel row and a p-channel row, each with a strip of taps. Transistors of one size that share a source or drain net are abutted on that contact, mirrored where needed, and an n-channel gate under a p-channel gate of the same net is joined to it by a strap of poly with one contact; other gates get a contact each. Straps join each supply's rails across folded cell rows. The layout's pins are made too. |
 | Wiring | **Create > Route Wire** routes one wire between two clicked points, around other nets' metal and across layers with vias. **Create > Route All From Schematic** does that for every net the schematic connects and the layout has not, the supplies last. A net that is blocked is tried again with a nearby net moved out of its way. A wire drawn by hand starts on the metal under the cursor at its legal width. |
 | Checks while drawing | Spacing and width against the kit's rules, and shorts: joining two different nets is flagged, with unnamed nets known from the schematic. Off, notify or enforce. |
 | Design rule check | Built in; rules come from a table in the kit. |
@@ -144,9 +144,11 @@ Simulation needs `ngspice` on the path.
   that is sized for a current, and vias on wide wire are still single cuts. Antenna rules are
   checked only afterwards. Layout
   cells are matched to the schematic by instance name.
-- **Placement.** The order follows the wiring but is not optimized. Transistors get no shared
-  diffusion, no matching and no symmetry; resistors and capacitors are only set side by side.
-  Nothing is placed to a given outline.
+- **Placement.** The order follows the wiring but is not optimized. Transistors share a
+  contact only with a neighbor of the same cell and width that has one finger, the shared
+  contact is always kept, and runs are found greedily, not as the longest possible. There is
+  no matching and no symmetry; resistors and capacitors are only set side by side. Nothing is
+  placed to a given outline.
 - **Extraction.** Diffusion is treated as ideal, coupling capacitance is placed between whole
   nets, and results have not been compared with a reference extractor.
 - **Simulation.** One process corner per run; no Monte Carlo.

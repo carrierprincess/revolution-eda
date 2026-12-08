@@ -38,6 +38,8 @@ class Summary:
     devices: int = 0
     strips: int = 0
     gates: int = 0
+    shared: int = 0  # contacts shared by two abutted transistors
+    gateStraps: int = 0  # n- and p-channel gates of one net joined by poly
     straps: list = field(default_factory=list)
     others: int = 0
     message: str = ""
@@ -248,17 +250,30 @@ def _tapStrip(rules: dict, kind: str, x0: float, x1: float, edge: float, upward:
     return shapes, QRectF(wire[0], wire[1], wire[2] - wire[0], wire[3] - wire[1]), box
 
 
-def _gateContact(rules: dict, pin: QRectF) -> list:
+def _gateContact(rules: dict, pin: QRectF, far: float | None = None,
+                 narrow: bool = False) -> list:
     """A contact from first metal down to a gate: a poly pad beyond the gate's
-    pin on its outer (low) side, the cut, its cover layer and a metal pad."""
+    pin on its low side, the cut, its cover layer and a metal pad.
+
+    ``far`` is the other end of the gate (its high y): the contact goes
+    beyond that end instead. ``narrow`` keeps the poly pad to the cut and its
+    side enclosure, for gates that stand a contact pitch apart.
+    """
     cut, reach = rules["cut"], rules["fromGate"]
     half = rules["pad"] // 2
+    polyHalf = cut // 2 + int(rules.get("polySide", 50)) if narrow else half
     cx = int(round(pin.center().x() / rules["grid"])) * rules["grid"]
-    top = int(pin.top())
-    low, high = top - reach - cut, top - reach  # the cut, in y
+    if far is None:
+        top = int(pin.top())
+        low, high = top - reach - cut, top - reach  # the cut, in y
+        polyBox = (low - rules["polyEnd"], top)
+    else:
+        top = int(far)
+        low, high = top + reach, top + reach + cut
+        polyBox = (top, high + rules["polyEnd"])
     cover = rules["cover"]
     shapes = [
-        lshp.layoutRect(QPoint(cx - half, low - rules["polyEnd"]), QPoint(cx + half, top),
+        lshp.layoutRect(QPoint(cx - polyHalf, polyBox[0]), QPoint(cx + polyHalf, polyBox[1]),
                         _layerNamed("poly")),
         lshp.layoutRect(QPoint(cx - cut // 2, low), QPoint(cx + cut // 2, high),
                         _layerNamed("licon1")),
@@ -269,6 +284,47 @@ def _gateContact(rules: dict, pin: QRectF) -> list:
         shapes.append(lshp.layoutRect(QPoint(cx - cut // 2 - cover, low - cover),
                                       QPoint(cx + cut // 2 + cover, high + cover), coverLayer))
     return shapes
+
+
+def chainRow(names: list, ends: dict, kinds: dict) -> list:
+    """Split a row of transistors into runs that can share diffusion.
+
+    ``ends[name]`` is ``(source net, drain net)`` and ``kinds[name]`` whatever
+    must be equal for two devices to abut (cell and width). Each run is a
+    list of ``(name, mirrored)``: unmirrored a device has its source on the
+    left. Along a run every device's left net is its neighbor's right net.
+    Runs start in row order; a device nothing joins is a run of one.
+    """
+    left = [name for name in names]
+    runs = []
+
+    def grow(first, mirrored):
+        run, used = [(first, mirrored)], {first}
+        net = ends[first][0 if mirrored else 1]
+        while True:
+            for name in left:
+                if name in used or name not in ends or kinds.get(name) != kinds.get(first):
+                    continue
+                source, drain = ends[name]
+                if source == net or drain == net:
+                    flip = source != net
+                    run.append((name, flip))
+                    used.add(name)
+                    net = source if flip else drain
+                    break
+            else:
+                return run
+
+    while left:
+        first = left[0]
+        if first not in ends:
+            run = [(first, False)]
+        else:
+            run = max(grow(first, False), grow(first, True), key=len)
+        runs.append(run)
+        taken = {name for name, _mirrored in run}
+        left = [name for name in left if name not in taken]
+    return runs
 
 
 def _inward(low: float, high: float, grid: int = 5) -> tuple:
@@ -500,6 +556,9 @@ def placeRow(scene, settings: dict | None = None, aspect: float = 1.0) -> Summar
                 return where.get(best, len(where)) if best and shared[best] else len(where)
             byKind["p"].sort(key=lambda name: (partner(name), _natural(name)))
             y = 0.0
+            gateInfo = {}
+            leftPad = max(_extent(item, core).left() - _extent(item).left()
+                          for item in devices.values())
             for kind in "np":
                 row = [devices[name] for name in byKind[kind]]
                 if not row:
@@ -507,27 +566,54 @@ def placeRow(scene, settings: dict | None = None, aspect: float = 1.0) -> Summar
                 gap = _gap(row, spaces, 0.5 * dbu)
                 tall = max(_extent(item, core).height() for item in row)
                 x = x0
-                for item in row:
-                    # n-channel devices line up on the edge that faces the other row
-                    lift = (tall - _extent(item, core).height()) if kind == "n" else 0.0
-                    full, inner = _extent(item), _extent(item, core)
-                    item.setPos(item.pos() + QPointF(x - full.left(), y + lift - inner.top()))
-                    x = snap(x + full.width() + gap)
-                    out.devices += 1
+                # devices that share a source or drain net abut on that contact
+                ends, kinds = {}, {}
+                for name in byKind[kind]:
+                    item = devices[name]
+                    pins = {pin: scene._layoutPinInInstance(item, pin) for pin in "SD"}
+                    nets_ = {pin: net for net, members in endpoints.items()
+                             for inst, pin in members if inst == name and pin in "SD"}
+                    if all(pins.values()) and len(nets_) == 2 and not haveTaps \
+                            and str(getattr(item, "nf", "1")) == "1" \
+                            and _drawn(pins["S"]).size() == _drawn(pins["D"]).size():
+                        ends[name] = (nets_["S"], nets_["D"])
+                        kinds[name] = (item.cellName, _drawn(pins["S"]).height())
+                runs = chainRow(byKind[kind], ends, kinds)
+                farGate = set()  # gates whose contact goes on the other end
+                narrowGate = set()
+                for run in runs:
+                    before = None  # the right-hand contact of the device before
+                    for place, (name, mirrored) in enumerate(run):
+                        item = devices[name]
+                        if name in ends:
+                            item.flipTuple = (-1, 1) if mirrored else (1, 1)
+                        # n-channel devices line up on the edge that faces the other row
+                        lift = (tall - _extent(item, core).height()) if kind == "n" else 0.0
+                        full, inner = _extent(item), _extent(item, core)
+                        # every device's diffusion starts the same distance in, so
+                        # the gates of the two rows can stand one above the other
+                        inset = leftPad - (inner.left() - full.left())
+                        item.setPos(item.pos() + QPointF(x + inset - full.left(),
+                                                         y + lift - inner.top()))
+                        if len(run) > 1:
+                            sides = sorted((_drawn(scene._layoutPinInInstance(item, pin))
+                                            for pin in "SD"), key=lambda box: box.left())
+                            if before is not None:
+                                item.setPos(item.pos() + QPointF(before - sides[0].left(), 0))
+                                out.shared += 1
+                                sides = sorted((_drawn(scene._layoutPinInInstance(item, pin))
+                                                for pin in "SD"), key=lambda box: box.left())
+                            before = sides[1].left()
+                            narrowGate.add(name)
+                            if place % 2:
+                                farGate.add(name)
+                        out.devices += 1
+                    x = snap(_extent(devices[run[-1][0]]).right() + gap)
                 span = QRectF()
                 for item in row:
                     span = span.united(_extent(item, core)) if not span.isNull() \
                         else _extent(item, core)
-                gateRules = _processRules("processGateContact")
-                if gateRules and not haveTaps:
-                    made = []
-                    for item in row:
-                        pin = scene._layoutPinInInstance(item, "G")
-                        if pin is not None and getattr(pin.layer, "name", "") == "poly":
-                            made += _gateContact(gateRules, _drawn(pin))
-                    if made:
-                        scene.addListUndoStack(made)
-                        out.gates += len(row)
+                gateInfo[kind] = (list(byKind[kind]), farGate, narrowGate)
                 if rules and not haveTaps:
                     upward = kind == "p"
                     shapes, wire, box = _tapStrip(
@@ -546,6 +632,65 @@ def placeRow(scene, settings: dict | None = None, aspect: float = 1.0) -> Summar
                     out.strips += 1
                 y = snap(span.bottom() + float(rules.get("between", 1.4 * dbu)))
                 right = max(right, x - gap)
+
+            gateRules = _processRules("processGateContact")
+            if gateRules and not haveTaps:
+                made = []
+
+                def gateOf(name):
+                    """A device's gate pin, the poly it is part of, and its net."""
+                    item = devices[name]
+                    pin = scene._layoutPinInInstance(item, "G")
+                    if pin is None or getattr(pin.layer, "name", "") != "poly":
+                        return None
+                    box = _drawn(pin)
+                    poly = [_drawn(child) for child in item.shapes
+                            if getattr(getattr(child, "layer", None), "name", "") == "poly"
+                            and isinstance(child, lshp.layoutRect)
+                            and not isinstance(child, lshp.layoutPin)
+                            and _drawn(child).intersects(box)]
+                    net = next((net for net, members in endpoints.items()
+                                if (name, "G") in members), "")
+                    return box, (poly[0] if poly else box), net
+
+                gate = {name: found for kind in gateInfo for name in gateInfo[kind][0]
+                        if (found := gateOf(name)) is not None}
+                # a p-channel gate straight above an n-channel gate of the same
+                # net: one strap of poly joins them, with one contact between
+                strapped = {}
+                for low in gateInfo.get("n", ([],))[0]:
+                    for high in gateInfo.get("p", ([],))[0]:
+                        if low in gate and high in gate and high not in strapped.values() \
+                                and gate[low][2] and gate[low][2] == gate[high][2] \
+                                and abs(gate[low][1].left() - gate[high][1].left()) < 1 \
+                                and gate[low][1].width() == gate[high][1].width() \
+                                and gate[high][1].top() > gate[low][1].bottom():
+                            strapped[low] = high
+                            break
+                for column, low in enumerate(sorted(strapped,
+                                                    key=lambda name: gate[name][1].left())):
+                    high = strapped[low]
+                    under, over = gate[low][1], gate[high][1]
+                    made.append(lshp.layoutRect(
+                        QPoint(int(under.left()), int(under.bottom())),
+                        QPoint(int(under.right()), int(over.top())), _layerNamed("poly")))
+                    # neighbors a contact pitch apart take turns at the two ends
+                    if column % 2:
+                        made += _gateContact(gateRules, over, None, True)
+                    else:
+                        made += _gateContact(gateRules, under, under.bottom(), True)
+                    out.gateStraps += 1
+                paired = set(strapped) | set(strapped.values())
+                for kind, (names, farGate, narrowGate) in gateInfo.items():
+                    for name in names:
+                        if name in gate and name not in paired:
+                            box, poly, _net = gate[name]
+                            made += _gateContact(gateRules, box,
+                                                 poly.bottom() if name in farGate else None,
+                                                 name in narrowGate)
+                    out.gates += len(names)
+                if made:
+                    scene.addListUndoStack(made)
 
         # everything else: one row beside the rest
         if others:
@@ -632,6 +777,10 @@ def placeRow(scene, settings: dict | None = None, aspect: float = 1.0) -> Summar
         parts.append(f"no taps: add {settings['tap']} with File > Add Standard Cells")
     if out.straps:
         parts.append("supply straps for " + ", ".join(net for net, _rails in out.straps))
+    if out.shared:
+        parts.append(f"{out.shared} shared diffusion contact(s)")
+    if out.gateStraps:
+        parts.append(f"{out.gateStraps} gate pair(s) joined by poly")
     if out.devices:
         parts.append(f"{out.devices} transistor(s) in rows"
                      + (f" with {out.strips} tap strip(s)" if out.strips else "")

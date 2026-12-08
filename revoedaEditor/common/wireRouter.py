@@ -105,8 +105,12 @@ def _mark(grid: np.ndarray, xs: np.ndarray, ys: np.ndarray, box: Box, grow: floa
 
 
 def route(layers: list, vias: list, foreign: dict, own: dict, start: tuple,
-          targets: dict, options: Options | None = None) -> Result:
+          targets: dict, options: Options | None = None, cuts: dict | None = None) -> Result:
     """Route from ``start`` to the target metal.
+
+    ``cuts`` maps a via name to the boxes of cuts already there, each grown
+    by that via's cut spacing: no new cut of that via touches one, whatever
+    net it is on, so two cuts never merge into one of the wrong size.
 
     ``layers`` run from the lowest up; ``vias[i]`` joins ``layers[i]`` and
     ``layers[i + 1]``. ``foreign`` and ``own`` map a layer name to the boxes of
@@ -205,6 +209,9 @@ def route(layers: list, vias: list, foreign: dict, own: dict, start: tuple,
     viaClosed = [((tooNear(i, sides[i][0]) | beside(i, sides[i][0])) & ~onOwn[i][0])
                  | ((tooNear(i + 1, sides[i][1]) | beside(i + 1, sides[i][1])) & ~onOwn[i][1])
                  for i in range(nl - 1)]
+    for index, via in enumerate(vias):
+        for box in (cuts or {}).get(via.name, ()):
+            _mark(viaClosed[index], xs, ys, box, via.cut / 2, True, inclusive=False)
     wireClosed[sl][sj, si] = False
 
     goal = np.zeros((nl, ny, nx), dtype=bool)

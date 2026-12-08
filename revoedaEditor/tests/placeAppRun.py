@@ -152,15 +152,50 @@ result.update(routed=routed.routed, failed=routed.failed, routeMessage=routed.me
 # transistors: the example's own schematics, each on an empty layout
 import shutil  # noqa: E402
 
+
+
+def nandN(count):
+    """A flat NAND of ``count`` inputs: p-channel devices in parallel, n-channel in series."""
+    def stub(x1, y1, x2, y2, name):
+        return {"type": "scn", "st": [x1, y1], "end": [x2, y2], "nam": name, "ns": 3}
+    def fet(cell, name, ic, x, y, w):
+        return {"type": "sys", "lib": "sky130_fd_pr", "cell": cell, "view": "symbol", "nam": name,
+                "ic": ic, "ld": {"@instName": [name, True], "@w": [w, True], "@l": ["0.15", True],
+                                 "@m": ["1", True]}, "loc": [x, y], "ang": 0, "ign": 0, "fl": [1, 1]}
+    items = [{"viewType": "schematic", "schemaVersion": "1.0"},
+             {"snapGrid": [10, 10], "snapConnectDistance": 20}]
+    for i in range(1, count + 1):
+        x = 300 * i
+        low = "VSS" if i == count else f"n{i}"
+        high = "Y" if i == 1 else f"n{i - 1}"
+        items += [fet("pfet_01v8", f"MP{i}", i, x, -160, "1.36"),
+                  stub(x - 80, -160, x - 120, -160, f"A{i}"), stub(x + 80, -280, x + 80, -310, "VDD"),
+                  stub(x + 80, -40, x + 80, -10, "Y"), stub(x + 79, -160, x + 110, -160, "VDD"),
+                  fet("nfet_01v8", f"MN{i}", count + i, x, 300, "0.68"),
+                  stub(x - 80, 300, x - 120, 300, f"A{i}"), stub(x + 80, 180, x + 80, 150, high),
+                  stub(x + 80, 420, x + 80, 450, low), stub(x + 79, 300, x + 110, 300, "VSS"),
+                  {"type": "scp", "st": [x - 120, -160], "pn": f"A{i}", "pd": "Input",
+                   "pt": "Signal", "ang": 0, "fl": [1.0, 1.0]}]
+    items += [{"type": "scp", "st": [380, -10], "pn": "Y", "pd": "Output", "pt": "Signal",
+               "ang": 0, "fl": [1.0, 1.0]},
+              {"type": "scp", "st": [380, -310], "pn": "VDD", "pd": "Inout", "pt": "Power",
+               "ang": 0, "fl": [1.0, 1.0]},
+              {"type": "scp", "st": [300 * count + 80, 450], "pn": "VSS", "pd": "Inout",
+               "pt": "Ground", "ang": 0, "fl": [1.0, 1.0]}]
+    return items
+
+
+(work / "nand4").mkdir(exist_ok=True)
+(work / "nand4" / "schematic.json").write_text(json.dumps(nandN(4)))
 result["gates"] = {}
-for source in ("inv", "nand2"):
+for source in ("inv", "nand2", "nand4"):
     name = source + "_auto"
     (work / name).mkdir(exist_ok=True)
     shutil.copy(work / source / "schematic.json", work / name / "schematic.json")
     (work / name / "layout.json").write_text(json.dumps(HEAD))
 libView.reworkDesignLibrariesView(libView.libraryModel.libraryDict)
 pump(1)
-for source in ("inv", "nand2"):
+for source in ("inv", "nand2", "nand4"):
     name = source + "_auto"
     cellItem = libm.getCellItem(libm.getLibItem(libView.libraryModel, "work"), name)
     libView.openView(libm.getViewItem(cellItem, "layout"))
@@ -176,6 +211,7 @@ for source in ("inv", "nand2"):
     pump(2)
     result["gates"][source] = {
         "devices": placed.devices, "strips": placed.strips, "gates": placed.gates,
+        "shared": placed.shared, "gateStraps": placed.gateStraps,
         "pins": sorted(placed.pins), "placedHits": sorted({v.rule for v in afterPlace}),
         "routed": wired.routed, "failed": wired.failed,
         "wide": sorted(wired.wide), "narrow": sorted(wired.supplies),

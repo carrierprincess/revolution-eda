@@ -49,8 +49,9 @@ def test_every_menu_opens_and_its_entry_is_the_layouts_own(run):
 
 
 def test_place_and_route_all_from_the_menu_leave_their_message_on_the_line(run):
-    assert run["placed"] == 4 and run["placeMessage"].startswith("Place: 4 transistor(s)")
-    assert run["routeAllMessage"].startswith("Route All: 8 connection(s) routed")
+    assert run["placed"] == 4 and run["placeMessage"].startswith("Place: ")
+    assert "4 transistor(s)" in run["placeMessage"]
+    assert run["routeAllMessage"].startswith("Route All: 4 connection(s) routed")
     assert run["hits"] == []
 
 

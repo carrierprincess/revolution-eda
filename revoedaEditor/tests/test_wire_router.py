@@ -187,3 +187,17 @@ def test_two_pads_of_one_route_closer_than_the_spacing_are_filled():
             if 0 < gapX < 140:
                 assert any(l[0] == "m2" and l[1] <= min(a[0], b[0]) and l[3] >= max(a[2], b[2])
                            for l in out.landings)
+
+
+def test_a_new_cut_keeps_clear_of_a_cut_that_is_already_there():
+    layers = [wr.Layer("m1", 170, 170), wr.Layer("m2", 140, 140)]
+    vias = [wr.Via("v1", 170, 170, 290)]
+    own = {"m1": [(-85, -85, 600, 85)], "m2": [(3000, -200, 4000, 200)]}
+    target = {"m2": [(3000, -200, 4000, 200)]}
+    # an existing cut 5 off the start point, grown by a spacing of 190
+    old = (-80 - 190, -85 - 190, 90 + 190, 85 + 190)
+    free = wr.route(layers, vias, {}, own, (0, 0, "m1"), target)
+    kept = wr.route(layers, vias, {}, own, (0, 0, "m1"), target, None, {"v1": [old]})
+    assert free.ok and kept.ok
+    for _name, x, y in kept.vias:
+        assert not (old[0] < x + 85 and x - 85 < old[2] and old[1] < y + 85 and y - 85 < old[3])

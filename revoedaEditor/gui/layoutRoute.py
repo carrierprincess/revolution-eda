@@ -183,6 +183,7 @@ def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | Non
 
     foreign: dict = {}
     own: dict = {}
+    cuts: dict = {}  # via name -> cuts already drawn, grown by their spacing
     for group in groups:
         side = own if id(group) in mine else foreign
         for shape in group.shapes:
@@ -190,6 +191,9 @@ def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | Non
                 side.setdefault(shape.layer_name, []).append(_box(shape.footprint))
         for via in group.vias:
             viaDef = viaDefs.get(via.via_type)
+            if viaDef is not None:
+                cuts.setdefault(viaDef.name, []).append(
+                    _box(via.footprint, float(viaDef.minSpacing) * dbu))
             drawsPads = type(via.item).__name__ in ("layoutVia", "layoutViaArray")
             for name, enclosure in ((via.lower_layer, getattr(viaDef, "bottomEnclosure", 0.0)),
                                     (via.upper_layer, getattr(viaDef, "topEnclosure", 0.0))):
@@ -202,7 +206,7 @@ def routeBetween(scene, first: QPoint, second: QPoint, options: wr.Options | Non
             targets.setdefault(shape.layer_name, []).append(_box(shape.footprint))
 
     route = wr.route(layers, vias, foreign, own,
-                     (first.x(), first.y(), layers[startLayer].name), targets, options)
+                     (first.x(), first.y(), layers[startLayer].name), targets, options, cuts)
     out.route = route
     if not route.ok:
         out.message = "Route: " + route.message

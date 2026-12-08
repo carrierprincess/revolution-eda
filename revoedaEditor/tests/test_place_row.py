@@ -86,7 +86,7 @@ def test_route_all_then_finishes_the_row(run):
     assert run["violations"] == [] and run["flylinesAfter"] == 0
 
 
-@pytest.mark.parametrize("cell, devices, nets", [("inv", 2, 4), ("nand2", 4, 6)])
+@pytest.mark.parametrize("cell, devices, nets", [("inv", 2, 4), ("nand2", 4, 6), ("nand4", 8, 10)])
 def test_transistors_are_placed_tapped_and_routed_to_match_the_schematic(run, cell, devices, nets):
     gate = run["gates"][cell]
     assert gate["devices"] == devices and gate["strips"] == 2 and gate["gates"] == devices
@@ -118,3 +118,28 @@ def test_supplies_are_routed_on_wide_wire_where_it_fits_and_the_summary_says_whi
     assert inv["wide"] == ["VDD", "VSS"] and inv["narrow"] == []
     assert sorted(nand["wide"] + nand["narrow"]) == ["VDD", "VSS"]
     assert inv["hits"] == [] and nand["hits"] == []
+
+
+def test_a_series_stack_and_its_parallel_partners_become_two_runs():
+    ends = {"MN1": ("n1", "Y"), "MN2": ("n2", "n1"), "MN3": ("VSS", "n2"),
+            "MP1": ("VDD", "Y"), "MP2": ("VDD", "Y"), "MP3": ("VDD", "Y")}
+    kinds = {name: name[:2] for name in ends}
+    assert lplace.chainRow(["MN1", "MN2", "MN3"], ends, kinds) == [
+        [("MN1", True), ("MN2", True), ("MN3", True)]]
+    # parallel devices alternate so each shared contact is one net
+    assert lplace.chainRow(["MP1", "MP2", "MP3"], ends, kinds) == [
+        [("MP1", False), ("MP2", True), ("MP3", False)]]
+
+
+def test_devices_that_differ_or_share_no_net_do_not_join_a_run():
+    ends = {"A": ("x", "y"), "B": ("y", "z"), "C": ("p", "q"), "D": ("z", "w")}
+    kinds = {"A": 1, "B": 1, "C": 1, "D": 2}
+    assert lplace.chainRow(["A", "B", "C", "D", "E"], ends, kinds) == [
+        [("A", False), ("B", False)], [("C", False)], [("D", False)], [("E", False)]]
+
+
+def test_abutted_transistors_share_contacts_and_gate_pairs_share_poly(run):
+    nand2, nand4 = run["gates"]["nand2"], run["gates"]["nand4"]
+    assert nand2["shared"] == 2 and nand2["gateStraps"] == 2
+    assert nand4["shared"] == 6 and nand4["gateStraps"] == 4
+    assert run["gates"]["inv"]["shared"] == 0 and run["gates"]["inv"]["gateStraps"] == 1
