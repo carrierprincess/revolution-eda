@@ -148,6 +148,56 @@ class editorView(QGraphicsView):
     def determineViewRect(self):
         self.viewRect = self.mapToScene(self.rect()).boundingRect().toRect()
 
+    # Dragging with the middle button held slides the drawing under the
+    # cursor, in every editor.
+
+    def _roomToPan(self) -> None:
+        """Let the view scroll past the edge of the drawing: a drag is not
+        stopped where the drawing happens to end."""
+        if self.scene() is None:
+            return
+        visible = self.mapToScene(self.viewport().rect()).boundingRect()
+        margin = max(visible.width(), visible.height(), 1.0) * 2.0
+        room = visible.united(self.scene().sceneRect()).adjusted(
+            -margin, -margin, margin, margin)
+        inner = room.adjusted(margin / 2, margin / 2, -margin / 2, -margin / 2)
+        current = self.sceneRect()
+        if not current.contains(inner) or current.width() > room.width() * 6:
+            self.setSceneRect(room)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._roomToPan()
+            self._panFrom = event.position().toPoint()
+            self._panCursor = self.viewport().cursor()
+            self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        start = getattr(self, "_panFrom", None)
+        if start is not None:
+            pos = event.position().toPoint()
+            delta = pos - start
+            self._panFrom = pos
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - delta.x())
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() - delta.y())
+            self._roomToPan()
+            self.determineViewRect()
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.MiddleButton \
+                and getattr(self, "_panFrom", None) is not None:
+            self._panFrom = None
+            self.viewport().setCursor(self._panCursor)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
     def drawBackground(self, painter, rect):
         """
         Draws the background of the painter within the given rectangle.
@@ -531,6 +581,8 @@ class schematicView(editorView):
     def mouseReleaseEvent(self, event):
         self.viewRect = self.mapToScene(self.rect()).boundingRect().toRect()
         super().mouseReleaseEvent(event)
+        if event.button() == Qt.MouseButton.MiddleButton:
+            return  # the end of a drag of the view: nothing was drawn
         if not (self.viewScene.editModes.drawWire or self.viewScene.editModes.drawBus):
             self.reconcileViewNets()
 
