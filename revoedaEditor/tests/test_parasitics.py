@@ -309,6 +309,12 @@ def test_app_extracts_the_starter_inverter_and_writes_its_view(run):
     assert "pex_spice" in run["views"]
     assert set(run["rows"]) == {"A", "Y", "VDD", "VSS"}
     assert all(ground > 0 for ground, _coupled in run["rows"].values())
+    # the panel says what was found, heaviest net first, in units that read
+    totals = {net: ground + coupled for net, (ground, coupled) in run["rows"].items()}
+    assert run["order"] == sorted(totals, key=lambda net: (-totals[net], net))
+    assert run["headline"].startswith("The wiring adds ")
+    assert f"Net {run['order'][0]} carries the most" in run["headline"]
+    assert all(text.endswith(("aF", "fF", "pF")) for text in run["shown"].values())
     lines = [ln for ln in run["file"].splitlines() if ln and not ln.startswith("*")]
     assert lines[0] == ".subckt inv A Y VDD VSS"
     assert any(ln.startswith("XM1 ") and ln.endswith("sg13_lv_nmos w=2u l=0.13u") for ln in lines)
@@ -344,3 +350,22 @@ def test_extracted_wiring_slows_the_inverter_and_resistance_slows_it_more(run):
         assert 0.2e-12 < d - a < 10e-12  # capacitance alone: a few picoseconds at most
         assert d - a < b - a < 20e-12  # with resistance: more, still small for one gate
         assert abs(c - a) < 0.05e-12  # switching post-layout off restores the schematic result
+
+
+def test_capacitance_reads_in_the_unit_that_fits():
+    import revoedaEditor.gui.layoutPex as lpex
+    assert lpex.capacitance(1.832) == "1.83 fF"
+    assert lpex.capacitance(0.0312) == "31.2 aF"
+    assert lpex.capacitance(2500.0) == "2.5 pF"
+    assert lpex.capacitance(0.0) == "0 fF"
+
+
+def test_nets_are_ranked_by_all_the_wiring_capacitance_on_them():
+    import revoedaEditor.gui.layoutPex as lpex
+    from pathlib import Path
+    result = lpex.Extraction("inv", True, "", Path("inv.pex.spice"), 2,
+                             ground={"Y": 1.0, "A": 0.5, "VDD": 0.2},
+                             coupling={("A", "Y"): 0.4})
+    assert lpex.netTotals(result) == [("Y", 1.4), ("A", 0.9), ("VDD", 0.2)]
+    assert lpex.headline(result).startswith(
+        "The wiring adds 2.1 fF to this cell. Net Y carries the most: 1.4 fF, then A with 900 aF")

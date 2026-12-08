@@ -24,7 +24,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QDockWidget, QHBoxLayout, QLabel, QPushButton,
+from PySide6.QtWidgets import (QCheckBox, QDockWidget, QHBoxLayout, QLabel, QProgressBar,
+                               QPushButton,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import revoedaEditor.backend.libBackEnd as libb
@@ -152,8 +153,43 @@ def extractEditor(editor, coupling: bool = True, resistance: bool = True) -> Ext
     return out
 
 
+def capacitance(femtofarads: float) -> str:
+    """A capacitance as it is said: ``0.0312`` fF -> ``31.2 aF``."""
+    farads = femtofarads * 1e-15
+    for scale, unit in ((1e-12, "pF"), (1e-15, "fF"), (1e-18, "aF")):
+        if abs(farads) >= scale * 0.99995:
+            return f"{farads / scale:.3g} {unit}"
+    return "0 fF" if farads == 0 else f"{farads / 1e-18:.2g} aF"
+
+
+def netTotals(result: Extraction) -> list:
+    """(net, wiring capacitance on it in fF), the heaviest first. Capacitance
+    between two nets loads both, so it counts for each."""
+    totals = dict(result.ground)
+    for (a, b), value in result.coupling.items():
+        totals[a] = totals.get(a, 0.0) + value
+        totals[b] = totals.get(b, 0.0) + value
+    for net in result.resistors:
+        totals.setdefault(net, 0.0)
+    return sorted(totals.items(), key=lambda item: (-item[1], item[0]))
+
+
+def headline(result: Extraction) -> str:
+    """What the extraction found, as a sentence to act on."""
+    totals = netTotals(result)
+    if not totals or result.total <= 0:
+        return "No wiring capacitance was found on this layout."
+    net, most = totals[0]
+    text = (f"The wiring adds {capacitance(result.total)} to this cell. "
+            f"Net {net} carries the most: {capacitance(most)}")
+    if len(totals) > 1:
+        text += f", then {totals[1][0]} with {capacitance(totals[1][1])}"
+    return text + ". Simulate with it to see what it costs in speed."
+
+
 class pexPanel(QDockWidget):
-    """Extracted capacitance per net, docked in a layout editor."""
+    """What the wiring of a layout adds to each net, heaviest first, docked
+    in a layout editor."""
 
     def __init__(self, editor):
         super().__init__("Parasitics", editor)
@@ -164,22 +200,38 @@ class pexPanel(QDockWidget):
         layout = QVBoxLayout(body)
         layout.setContentsMargins(6, 6, 6, 6)
         bar = QHBoxLayout()
-        self.summary = QLabel("Not run yet.")
-        self.summary.setWordWrap(True)
-        bar.addWidget(self.summary, 1)
+        self.headline = QLabel("Not run yet.")
+        self.headline.setWordWrap(True)
+        self.headline.setStyleSheet("font-weight: bold;")
+        bar.addWidget(self.headline, 1)
+        self.simulateButton = QPushButton("Simulate With Parasitics")
+        self.simulateButton.setToolTip(
+            "Run this cell's simulation with the extracted wiring in place of the bare schematic")
+        self.simulateButton.clicked.connect(self.simulate)
+        bar.addWidget(self.simulateButton)
         self.resistanceCheck = QCheckBox("Wiring resistance")
         self.resistanceCheck.setChecked(True)
         self.resistanceCheck.setToolTip("Off: wiring capacitance only, each net one node")
         self.resistanceCheck.toggled.connect(lambda _on: self.run())
         bar.addWidget(self.resistanceCheck)
-        self.runButton = QPushButton("Run again")
+        self.runButton = QPushButton("Extract Again")
         self.runButton.clicked.connect(self.run)
         bar.addWidget(self.runButton)
         layout.addLayout(bar)
+        self.summary = QLabel("")  # the record of the run: counts, file, check
+        self.summary.setWordWrap(True)
+        layout.addWidget(self.summary)
         self.tree = QTreeWidget(body)
-        self.tree.setHeaderLabels(["Net", "To substrate (fF)", "To other nets (fF)", "Resistors"])
+        self.tree.setHeaderLabels(["Net", "Wiring capacitance", "Share of the total",
+                                   "Wire segments"])
+        self.tree.setRootIsDecorated(True)
         layout.addWidget(self.tree, 1)
         self.setWidget(body)
+
+    def simulate(self) -> None:
+        mainW = getattr(self.editor, "appMainW", None)
+        if mainW is not None and hasattr(mainW, "simulateWithParasitics"):
+            mainW.simulateWithParasitics()
 
     def run(self) -> None:
         self.tree.clear()
@@ -187,34 +239,48 @@ class pexPanel(QDockWidget):
             result = extractEditor(self.editor, resistance=self.resistanceCheck.isChecked())
         except Exception as error:  # noqa: BLE001 - report instead of crashing the editor
             self.lastResult = None
-            self.summary.setText(f"Could not extract: {error}")
-            self.summary.setStyleSheet("")
+            self.headline.setText(f"Could not extract: {error}")
+            self.headline.setStyleSheet("font-weight: bold;")
+            self.summary.setText("")
             self.editor.logger.error(f"Parasitic extraction failed: {error}")
             return
         self.lastResult = result
         state = "layout matches schematic" if result.matched else f"NOT verified: {result.comparison}"
+        self.headline.setText(
+            headline(result) if result.matched else
+            headline(result) + " The layout does not match the schematic yet, so the nets"
+                               " carry the layout's own names.")
+        self.headline.setStyleSheet(
+            "font-weight: bold; color: %s;" % ("#3fb950" if result.matched else "#d29922"))
         self.summary.setText(
             f"{result.devices} device(s), {result.total:.3f} fF of wiring capacitance, "
             + (f"{sum(result.resistors.values())} wiring resistor(s), "
                if result.withResistance else "no wiring resistance, ")
             + f"written to {result.path.name} ({state}; {result.seconds:.2f} s).")
-        self.summary.setStyleSheet(
-            "font-weight: bold; color: %s;" % ("#3fb950" if result.matched else "#d29922"))
-        nets = sorted(set(result.ground) | {n for pair in result.coupling for n in pair}
-                      | set(result.resistors))
-        for net in nets:
+        totals = netTotals(result)
+        heaviest = totals[0][1] if totals and totals[0][1] > 0 else 1.0
+        for net, total in totals:
             partners = {(a if b == net else b): value
                         for (a, b), value in result.coupling.items() if net in (a, b)}
-            row = QTreeWidgetItem([net, f"{result.ground.get(net, 0.0):.4f}",
-                                   f"{sum(partners.values()):.4f}",
-                                   str(result.resistors.get(net, 0))
-                                   if result.withResistance else ""])
+            segments = result.resistors.get(net, 0)
+            row = QTreeWidgetItem([net, capacitance(total), "",
+                                   str(segments) if result.withResistance else ""])
             self.tree.addTopLevelItem(row)
+            share = QProgressBar()
+            share.setRange(0, 1000)
+            share.setValue(round(1000 * total / heaviest))
+            share.setFormat(f"{100 * total / result.total:.0f}%" if result.total else "")
+            share.setMaximumHeight(16)
+            self.tree.setItemWidget(row, 2, share)
+            ground = result.ground.get(net, 0.0)
+            if ground:
+                row.addChild(QTreeWidgetItem(["to the substrate", capacitance(ground)]))
             for other, value in sorted(partners.items(), key=lambda item: -item[1]):
-                row.addChild(QTreeWidgetItem([f"to {other}", "", f"{value:.4f}"]))
+                row.addChild(QTreeWidgetItem([f"to net {other}", capacitance(value)]))
         self.tree.expandAll()  # size the first column for the indented partner rows too
-        for column in range(4):
+        for column in (0, 1, 3):
             self.tree.resizeColumnToContents(column)
+        self.tree.setColumnWidth(2, 220)
         self.tree.collapseAll()
         self.editor.logger.info(
             f"Parasitics of {result.cellName}: {result.total:.3f} fF, {result.path}")

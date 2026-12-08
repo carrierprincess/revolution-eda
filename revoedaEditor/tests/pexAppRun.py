@@ -44,9 +44,13 @@ pump(0.6)
 panel = layout._pexPanel
 result = panel.lastResult
 out["summary"] = panel.summary.text()
-out["rows"] = {panel.tree.topLevelItem(i).text(0): [float(panel.tree.topLevelItem(i).text(1)),
-                                                    float(panel.tree.topLevelItem(i).text(2))]
-               for i in range(panel.tree.topLevelItemCount())}
+shown = [panel.tree.topLevelItem(i).text(0) for i in range(panel.tree.topLevelItemCount())]
+out["rows"] = {net: [result.ground.get(net, 0.0),
+                     sum(v for pair, v in result.coupling.items() if net in pair)]
+               for net in shown}
+out["order"] = shown
+out["headline"] = panel.headline.text()
+out["shown"] = {net: panel.tree.topLevelItem(i).text(1) for i, net in enumerate(shown)}
 out["matched"] = result.matched
 out["file"] = result.path.read_text()
 out["views"] = [layout.cellItem.child(i).viewName for i in range(layout.cellItem.rowCount())]
