@@ -39,7 +39,7 @@ def transfer():
             "v-sweep": vin, "V(out)": 1.8 / (1 + np.exp((vin - 0.9) * 25))})])
 
 
-FIXED = ["Waves", "Spectrum", "DC", "Bode", "S-Params", "Smith", "Op Point"]
+FIXED = ["Summary", "Waves", "Spectrum", "DC", "Bode", "S-Params", "Smith", "Op Point"]
 
 
 def titles(window):
@@ -81,10 +81,10 @@ def test_the_fixed_tabs_do_not_close(qtbot):
     window = plot.WaveformPlotWindow(transient())
     qtbot.addWidget(window)
     window._closeTab(0)
-    window._closeTab(6)
+    window._closeTab(7)
     assert titles(window) == FIXED
     window.plotExpressionsInTab(["V(in)"], title="mine", newTab=True)
-    window._closeTab(7)
+    window._closeTab(8)
     assert titles(window)[-1] == "Op Point"
 
 
@@ -531,7 +531,7 @@ def test_only_the_tabs_with_results_are_shown(qtbot, tmp_path):
     assert shown(empty) == ["Waves"]  # somewhere to load a results file into
     bench = benchWithResults(qtbot, tmp_path)  # a transient and an AC sweep
     qtbot.addWidget(bench.plotWindow)
-    assert shown(bench.plotWindow)[:3] == ["Waves", "Spectrum", "Bode"]
+    assert shown(bench.plotWindow)[:4] == ["Summary", "Waves", "Spectrum", "Bode"]
     assert "Smith" not in shown(bench.plotWindow) and "DC" not in shown(bench.plotWindow)
 
 
@@ -539,3 +539,64 @@ def test_the_title_has_no_empty_brackets(qtbot, tmp_path):
     bench = benchWithResults(qtbot, tmp_path)
     qtbot.addWidget(bench.plotWindow)
     assert "()" not in bench.plotWindow.windowTitle()
+
+
+def test_a_transient_is_summed_up_in_figures():
+    t = np.linspace(0.0, 20e-9, 4001)
+    vin = np.clip((t - 1e-9) / 0.2e-9, 0.0, 1.0) * 1.2                 # rises at 1.1 ns
+    vout = 1.2 - np.clip((t - 1.3e-9) / 0.4e-9, 0.0, 1.0) * 1.2        # falls, centered at 1.5 ns
+    rows = dict(plot.waveRows(t, [("V(vin)", vin), ("V(vout)", vout)]))
+    assert rows["Swing of V(vout)"] == "0 V to 1.2 V"
+    assert rows["Delay, V(vin) to V(vout)"] == "400 ps"
+    assert rows["Fall time of V(vout) (10% to 90%)"] == "320 ps"
+    assert not any(name.startswith("Rise time") for name in rows)  # it never rose: not guessed
+
+
+def test_a_dc_sweep_gives_the_switching_threshold():
+    vin = np.linspace(0.0, 1.2, 241)
+    vout = 1.2 / (1.0 + np.exp((vin - 0.55) * 40.0))
+    rows = dict(plot.transferRows(vin, [("V(vout)", vout)], "v-sweep"))
+    threshold = rows["Switching threshold (V(vout) equals v-sweep)"]
+    assert threshold.endswith("mV") and 540 < float(threshold.split()[0]) < 560
+    assert rows["Peak gain of V(vout)"].startswith("-12 V/V")
+
+
+def test_supply_power_comes_from_the_netlist_and_the_run():
+    run = plot.SweepRun(indepName="time", vectors={
+        "time": np.linspace(0, 1e-9, 5), "v(vdd)": np.full(5, 1.2),
+        "i(vsup)": np.full(5, -2e-3), "v(vin)": np.zeros(5), "i(vin)": np.zeros(5)})
+    deck = "VSUP vdd 0 DC 1.2\nVIN vin 0 PULSE(0 1.2 1n 200p 200p 4.8n 10n)\n"
+    assert plot.supplyRows(deck, run) == [("Current from VSUP", "2 mA"), ("Power from VSUP", "2.4 mW")]
+
+
+def test_the_summary_tab_appears_with_what_ran(qtbot, tmp_path):
+    bench = benchWithResults(qtbot, tmp_path)  # a transient and an AC sweep
+    window = bench.plotWindow
+    qtbot.addWidget(window)
+    summary = window.summaryRows()
+    assert "Frequency response" in summary
+    labels = [label for label, _value in summary["Frequency response"]]
+    assert any(label.startswith("-3 dB bandwidth of ") for label in labels)
+    assert window.tabs.isTabVisible(window.tabs.indexOf(window.summaryTable))
+    empty = plot.WaveformPlotWindow(parent=None)
+    qtbot.addWidget(empty)
+    assert not empty.tabs.isTabVisible(empty.tabs.indexOf(empty.summaryTable))
+
+
+def test_the_window_fits_a_narrow_workspace_and_has_no_idle_buttons(qtbot):
+    from PySide6.QtWidgets import QToolBar
+    window = plot.WaveformPlotWindow(parent=None)
+    qtbot.addWidget(window)
+    assert window.minimumSizeHint().width() < 900  # the calculator strip stays in view
+    shown = [action.text() for bar in window.findChildren(QToolBar) for action in bar.actions()]
+    assert "Signal Calculator" not in shown  # it only moved the cursor to the strip
+    labels = [a.text() for a in window.measureButton.menu().actions()]
+    assert labels[:3] == ["dB20", "Phase", "Mag"]
+
+
+def test_the_signals_shown_by_default_are_the_designs_own_that_move():
+    t = np.linspace(0.0, 1e-9, 11)
+    ds = plot.SimulationDataset(runs=[plot.SweepRun(indepName="time", vectors={
+        "time": t, "v(vout)": 1.2 - t * 1e9, "v(vdd)": np.full(11, 1.2),
+        "v(n.x1.xmp1.nsg13_lv_pmos#NOI)": np.zeros(11), "v(vin)": t * 1e9, "i(vsup)": -t})])
+    assert plot.defaultSignals(ds) == ["v(vin)", "v(vout)"]  # input first, no supply, no internals

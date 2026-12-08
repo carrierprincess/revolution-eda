@@ -40,6 +40,7 @@ import pyqtgraph.exporters
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QAction, QBrush, QColor, QFont, QPen
 from PySide6.QtWidgets import (
+    QMenu,
     QApplication,
     QCheckBox,
     QComboBox,
@@ -742,6 +743,159 @@ def _crossing(x: np.ndarray, y: np.ndarray, level: float) -> float | None:
     return None
 
 
+def _passes(x: np.ndarray, y: np.ndarray, level: float) -> list[tuple[float, bool]]:
+    """Every time ``y`` passes ``level``, with whether it was going up."""
+    found = []
+    for k in range(len(y) - 1):
+        a, b = y[k] - level, y[k + 1] - level
+        if (a < 0 <= b) or (a >= 0 > b):
+            found.append((float(x[k] + (0 - a) * (x[k + 1] - x[k]) / (b - a)), bool(b > a)))
+    return found
+
+
+def _edgeTime(x: np.ndarray, y: np.ndarray, rising: bool) -> float | None:
+    """10% to 90% time of the first full edge in one direction."""
+    low, high = float(np.min(y)), float(np.max(y))
+    if high - low <= 0:
+        return None
+    first, last = low + 0.1 * (high - low), low + 0.9 * (high - low)
+    starts = [t for t, up in _passes(x, y, first if rising else last) if up == rising]
+    ends = [t for t, up in _passes(x, y, last if rising else first) if up == rising]
+    for start in starts:
+        after = [t for t in ends if t > start]
+        if after:
+            return after[0] - start
+    return None
+
+
+def waveRows(x: np.ndarray, signals: list[tuple[str, np.ndarray]]) -> list[tuple[str, str]]:
+    """What a transient found: swing and edges of the output, its frequency,
+    and the delay from the first signal to the last."""
+    rows: list[tuple[str, str]] = []
+    if not signals or len(x) < 3:
+        return rows
+    name, y = signals[-1]
+    y = np.real(y)
+    rows.append((f"Swing of {name}", f"{_eng(float(np.min(y)), 'V')} to {_eng(float(np.max(y)), 'V')}"))
+    middle = 0.5 * (float(np.max(y)) + float(np.min(y)))
+    ups = [t for t, up in _passes(x, y, middle) if up]
+    if len(ups) >= 2:
+        rows.append((f"Frequency of {name}", _eng(1.0 / float(np.mean(np.diff(ups))), "Hz")))
+    for label, rising in (("Rise", True), ("Fall", False)):
+        took = _edgeTime(x, y, rising)
+        if took is not None:
+            rows.append((f"{label} time of {name} (10% to 90%)", _eng(took, "s")))
+    if len(signals) >= 2:
+        source, u = signals[0]
+        u = np.real(u)
+        if float(np.max(u) - np.min(u)) > 0:
+            half = 0.5 * (float(np.max(u)) + float(np.min(u)))
+            outs = [t for t, _up in _passes(x, y, middle)]
+            delays = []
+            for t, _up in _passes(x, u, half):
+                later = [o for o in outs if o >= t]
+                if later:
+                    delays.append(later[0] - t)
+            if delays:
+                rows.append((f"Delay, {source} to {name}", _eng(float(np.mean(delays)), "s")))
+    return rows
+
+
+def transferRows(x: np.ndarray, signals: list[tuple[str, np.ndarray]],
+                 swept: str = "the input") -> list[tuple[str, str]]:
+    """What a DC sweep found: where the output equals the input, and the
+    steepest gain along the way."""
+    rows: list[tuple[str, str]] = []
+    if not signals or len(x) < 3:
+        return rows
+    name, y = signals[-1]
+    y = np.real(y)
+    same = _passes(x, y - x, 0.0)
+    if same:
+        rows.append((f"Switching threshold ({name} equals {swept})", _eng(same[0][0], "V")))
+    slope = np.gradient(y, x)
+    peak = int(np.argmax(np.abs(slope)))
+    rows.append((f"Peak gain of {name}", f"{slope[peak]:.3g} V/V at {_eng(float(x[peak]), 'V')}"))
+    return rows
+
+
+def defaultSignals(dataset: "SimulationDataset", most: int = 4) -> list[str]:
+    """The signals to show when none were asked for: the design's own nodes
+    that move, inputs before outputs. Supplies that sit still and nodes
+    inside devices are left in the list at the side."""
+    names = dataset.signalNames()
+    volts = [n for n in names
+             if not n.lower().startswith("i(") and not n.lower().endswith("#branch")]
+    run = dataset.primaryRun
+    own = [n for n in volts if "." not in n and "#" not in n]
+
+    def moves(name: str) -> bool:
+        try:
+            values = np.abs(np.asarray(run.vectors[name]))
+            return bool(np.ptp(values) > 1e-9 * max(float(np.max(values)), 1e-30))
+        except Exception:
+            return True
+
+    moving = [n for n in own if run is None or n not in run.vectors or moves(n)]
+    chosen = moving or own or volts or names
+
+    def rank(name: str) -> int:
+        inner = name.lower().split("(")[-1].rstrip(")")
+        if re.search(r"(^|_)(v?in|inp|inn|a|b|clk|d)\d*($|_)", inner):
+            return 0
+        if re.search(r"(^|_)(v?out|outp|outn|y|z|q)\d*($|_)", inner):
+            return 2
+        return 1
+
+    return sorted(chosen, key=rank)[:most]
+
+
+def readoutRows(subject: str, text: str) -> list[tuple[str, str]]:
+    """The parts of a readout line as rows: ``gain=20 dB  -3dB=1 MHz``."""
+    names = {"gain": "Low-frequency gain", "-3dB": "-3 dB bandwidth",
+             "unity": "Unity-gain frequency", "PM": "Phase margin", "GM": "Gain margin"}
+    rows = []
+    for part in re.split(r"\s{2,}", text.strip()):
+        if "=" in part:
+            label, value = part.split("=", 1)
+            label = names.get(label.strip(), label.strip())
+            rows.append((f"{label} of {subject}" if subject else label, value.strip()))
+    return rows
+
+
+def supplyRows(deck: str, run: "SweepRun") -> list[tuple[str, str]]:
+    """Current and power drawn from each DC supply named in the netlist,
+    averaged over the run."""
+    rows: list[tuple[str, str]] = []
+    vectors = {name.lower(): vec for name, vec in run.vectors.items()}
+
+    def volts(node: str):
+        if node.lower() in ("0", "gnd", "gnd!"):
+            return 0.0
+        return vectors.get(f"v({node.lower()})")
+
+    for line in deck.splitlines():
+        words = line.split()
+        if len(words) < 4 or not words[0].upper().startswith("V"):
+            continue
+        rest = " ".join(words[3:]).upper()
+        if re.search(r"\b(PULSE|SIN|PWL|EXP|SFFM|PORTNUM)\b", rest):
+            continue  # a signal, not a supply
+        current = vectors.get(f"i({words[0].lower()})")
+        if current is None:
+            current = vectors.get(f"{words[0].lower()}#branch")
+        high, low = volts(words[1]), volts(words[2])
+        if current is None or high is None or low is None:
+            continue
+        drawn = -np.real(current)  # a source delivering power has current flowing out
+        power = float(np.mean((np.real(high) - np.real(low)) * drawn))
+        if abs(power) <= 0:
+            continue
+        rows.append((f"Current from {words[0]}", _eng(float(np.mean(drawn)), "A")))
+        rows.append((f"Power from {words[0]}", _eng(power, "W")))
+    return rows
+
+
 def measureWave(x: np.ndarray, y: np.ndarray) -> str:
     """Peak to peak, mean and frequency of a signal against time."""
     if len(y) < 2:
@@ -1072,6 +1226,10 @@ class _PlotTab(QWidget):
         for row, (axisLabel, height, shown) in enumerate(panels):
             if row > 0:
                 self.graphicsWidget.nextRow()
+            # the legend has a row of its own above the plot, so it is never on a trace
+            legend = pg.LegendItem(colCount=6, horSpacing=18, verSpacing=-2)
+            self.graphicsWidget.addItem(legend)
+            self.graphicsWidget.nextRow()
             p = self.graphicsWidget.addPlot()
             p.showGrid(x=showGrid, y=showGrid, alpha=0.13)  # behind the traces, not over them
             p.setLogMode(x=logX, y=logY)
@@ -1087,11 +1245,6 @@ class _PlotTab(QWidget):
                 p.setLabel("left", axisLabel)
             if plotItem is not None:
                 p.setXLink(plotItem)
-            # top right with a backing: readable, and clear of where a trace starts
-            legend = p.addLegend(
-                offset=(-12, 12),
-                brush=pg.mkBrush(11, 16, 27, 215) if self.darkTheme
-                else pg.mkBrush(255, 255, 255, 215))
             plotItem = p
             if self.primaryPlot is None:
                 self.primaryPlot = p
@@ -1130,6 +1283,7 @@ class _PlotTab(QWidget):
                     pen = _tracePen(color, 2.4)
                     traceName = f"{expr} [{run.label}]" if run.label else expr
                     curve = plotItem.plot(x, y, pen=pen, name=traceName, antialias=True)
+                    legend.addItem(curve, traceName)
                     idx = len(self.curves)
                     self.curves.append((traceName, curve, color))
                     self._bindLegendClick(legend, curve, idx)
@@ -1490,6 +1644,14 @@ class WaveformPlotWindow(QMainWindow):
 
     def _buildFixedTabs(self) -> None:
         self.fixedTabs: dict[str, _PlotTab] = {}
+        # what the run found, as figures: first, and only once there are some
+        self.summaryTable = QTableWidget(0, 2)
+        self.summaryTable.setHorizontalHeaderLabels(["Result", "Value"])
+        self.summaryTable.horizontalHeader().setStretchLastSection(True)
+        self.summaryTable.verticalHeader().setVisible(False)
+        self.summaryTable.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._summary: dict[str, list[tuple[str, str]]] = {}
+        self._keepOpen(self.tabs.addTab(self.summaryTable, "Summary"))
         for title, kind, hint in self.FIXED_TABS:
             tab = _PlotTab(SimulationDataset(), darkTheme=self.darkTheme, parent=self, kind=kind)
             tab.hint = hint
@@ -1524,6 +1686,65 @@ class WaveformPlotWindow(QMainWindow):
             return "Bode"
         return "DC"
 
+    def setSummary(self, section: str, rows: list[tuple[str, str]]) -> None:
+        """Put the figures of one analysis in the Summary tab, under its name."""
+        if rows:
+            self._summary[section] = list(rows)
+        else:
+            self._summary.pop(section, None)
+        table = self.summaryTable
+        table.clearSpans()
+        table.setRowCount(sum(len(found) + 1 for found in self._summary.values()))
+        row = 0
+        for name, found in self._summary.items():
+            head = QTableWidgetItem(name)
+            font = head.font()
+            font.setBold(True)
+            head.setFont(font)
+            table.setItem(row, 0, head)
+            table.setSpan(row, 0, 1, 2)
+            row += 1
+            for label, value in found:
+                table.setItem(row, 0, QTableWidgetItem("   " + label))
+                table.setItem(row, 1, QTableWidgetItem(value))
+                row += 1
+        table.resizeColumnToContents(0)
+        if hasattr(self, "opTable"):
+            self._showFilledTabs()
+
+    def summaryRows(self) -> dict[str, list[tuple[str, str]]]:
+        return {name: list(found) for name, found in self._summary.items()}
+
+    def _summarize(self, title: str, dataset: SimulationDataset, exprs: list[str]) -> None:
+        """Work out the figures an analysis is run for."""
+        run = dataset.runs[0]
+        calc = SignalCalculator(run)
+        signals = []
+        for expr in exprs:
+            try:
+                value = np.asarray(calc.evaluate(expr))
+            except Exception:
+                continue
+            if value.ndim == 1 and len(value) == len(run.x):
+                signals.append((expr, value))
+        try:
+            if title == "Waves":
+                self.setSummary("Transient", waveRows(run.x, signals))
+            elif title == "DC":
+                self.setSummary("DC sweep", transferRows(run.x, signals, run.indepName))
+            elif title == "Bode":
+                rows = []
+                for name, value in signals[:4]:
+                    rows += readoutRows(name, measureBode(run.x, value))
+                self.setSummary("Frequency response", rows)
+            elif title == "S-Params":
+                rows = []
+                for line in measureSParams(run):
+                    rows += readoutRows("", line)
+                self.setSummary("S-parameters", rows)
+        except Exception:
+            pass  # a figure that cannot be worked out is left out, not guessed
+
     def _showFilledTabs(self) -> None:
         """Show a tab only for an analysis that has results, so a run is not
         met by a row of empty graphs. With nothing at all, Waves stays, with
@@ -1534,6 +1755,8 @@ class WaveformPlotWindow(QMainWindow):
         for title, tab in self.fixedTabs.items():
             self.tabs.setTabVisible(self.tabs.indexOf(tab), filled[title])
         self.tabs.setTabVisible(self.tabs.indexOf(self.opTable), self.opTable.rowCount() > 0)
+        self.tabs.setTabVisible(self.tabs.indexOf(self.summaryTable),
+                                self.summaryTable.rowCount() > 0)
 
     def _fillOpPoint(self, dataset: SimulationDataset) -> None:
         rows = [(name, value, "V") for name, value in sorted(dataset.dcOpVoltages.items())] \
@@ -1557,22 +1780,27 @@ class WaveformPlotWindow(QMainWindow):
         self.calcEdit = QLineEdit()
         self.calcEdit.setPlaceholderText("e.g. db20(v('out')) — Enter for the value")
         self.calcEdit.returnPressed.connect(self.evaluateCalc)
-        self.calcEdit.setMinimumWidth(240)  # room to type in when the window is narrow
+        self.calcEdit.setMinimumWidth(200)  # room to type in when the window is narrow
         row.addWidget(self.calcEdit, 2)
+        # one button holds the functions, so the strip fits a narrow window
+        # and nothing is pushed out of sight
+        self.measureButton = QPushButton("Measure")
+        self.measureButton.setToolTip(
+            "Work a figure out for the selected signal, or for the expression typed here")
+        menu = QMenu(self.measureButton)
         known = set(SignalCalculator.FUNCTIONS)
         for label, function in self.CALC_BUTTONS:
-            if function not in known:
-                continue
-            button = QPushButton(label)
-            button.setToolTip(f"Wrap the expression in {function}( ) and work it out")
-            button.clicked.connect(lambda _=False, name=function: self._wrapCalc(name))
-            row.addWidget(button)
+            if function in known:
+                menu.addAction(label).triggered.connect(
+                    lambda _=False, name=function: self._wrapCalc(name))
+        self.measureButton.setMenu(menu)
+        row.addWidget(self.measureButton)
         plotButton = QPushButton("Plot")
         plotButton.setToolTip("Add the expression to the plot")
         plotButton.clicked.connect(self.plotCalc)
         row.addWidget(plotButton)
         self.calcResult = QLabel("")
-        self.calcResult.setMinimumWidth(220)
+        self.calcResult.setMinimumWidth(120)
         self.calcResult.setStyleSheet("font-family: monospace; font-weight: bold;")
         self.calcResult.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         row.addWidget(self.calcResult, 1)
@@ -1665,7 +1893,6 @@ class WaveformPlotWindow(QMainWindow):
         tb = QToolBar("Plot Controls", self)
         self.addToolBar(tb)
         tb.addAction(openAct)
-        tb.addAction(calcAct)
         tb.addSeparator()
 
         self.modeCombo = QComboBox()
@@ -1689,7 +1916,7 @@ class WaveformPlotWindow(QMainWindow):
         self.cursorsCheck.toggled.connect(self._toggleCursors)
         tb.addWidget(self.cursorsCheck)
         self.darkCheck.toggled.connect(self._toggleTheme)
-        tb.addWidget(self.darkCheck)
+        # the plots follow Options > Theme; no second switch here
 
         fitBtn = QPushButton("Auto-Fit")
         fitBtn.clicked.connect(self._autoFitActiveTab)
@@ -1722,10 +1949,7 @@ class WaveformPlotWindow(QMainWindow):
             self._draw(smith)
         if not exprs:
             # voltages first: a current on the same axis flattens them
-            names = dataset.signalNames()
-            volts = [n for n in names
-                     if not n.lower().startswith("i(") and not n.lower().endswith("#branch")]
-            exprs = (volts or names)[:4]
+            exprs = defaultSignals(dataset)
         for ex in exprs:
             if not self.signalList.findItems(ex, Qt.MatchFlag.MatchExactly):
                 self.signalList.addItem(ex)
@@ -1741,11 +1965,14 @@ class WaveformPlotWindow(QMainWindow):
         tab.dataset = tab.source = dataset
         tab._activeExpressions = list(exprs)
         self._draw(tab)  # the tab appears once it has something in it
+        self._summarize(title, dataset, list(exprs))
         self.tabs.setCurrentWidget(tab)
 
     def beginResults(self) -> None:
         """A new simulation is about to deliver its results."""
         self._opSolved = False
+        self._summary.clear()
+        self.setSummary("", [])
 
     def _useDataset(self, dataset: SimulationDataset) -> None:
         """Make a result the one the signal list and the calculator work on."""
@@ -1867,7 +2094,7 @@ class WaveformPlotWindow(QMainWindow):
 
     def _closeTab(self, idx: int) -> None:
         w = self.tabs.widget(idx)
-        if w is self.opTable or w in self.fixedTabs.values():
+        if w is self.opTable or w is self.summaryTable or w in self.fixedTabs.values():
             return
         self.tabs.removeTab(idx)
         if w is not None:

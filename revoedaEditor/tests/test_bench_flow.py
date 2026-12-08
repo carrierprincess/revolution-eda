@@ -63,10 +63,10 @@ def test_the_window_leads_with_add_run_and_show(qtbot):
     assert bench.advancedPanes.isHidden()  # variables and sweeps wait until asked for
     bench._refreshUiFromState()
     rows = bench.analysesTable.rowCount()
-    bench.quickButtons["dc"].click()
+    bench.quickButtons["dc"].trigger()
     assert bench.analysesTable.rowCount() == rows + 1
     assert bench.analysesTable.item(rows, 1).text() == "DC Sweep"
-    bench.quickButtons["dc"].click()  # already there: not added twice
+    bench.quickButtons["dc"].trigger()  # already there: not added twice
     assert bench.analysesTable.rowCount() == rows + 1
 
 
@@ -77,7 +77,7 @@ def test_a_new_bench_chooses_its_analyses_until_the_user_does(qtbot, monkeypatch
     monkeypatch.setattr(bench, "_generateCoreNetlistBody", lambda flavor: INVERTER)
     assert bench.chooseAnalyses() is True
     assert [a["type"] for a in bench.benchState["analyses"]] == ["tran", "dc", "op"]
-    bench.quickButtons["ac"].click()  # the user's list from here on
+    bench.quickButtons["ac"].trigger()  # the user's list from here on
     assert bench.chooseAnalyses() is False
     assert [a["type"] for a in bench.benchState["analyses"]] == ["tran", "dc", "op", "ac"]
 

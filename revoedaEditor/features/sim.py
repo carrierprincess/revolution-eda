@@ -52,6 +52,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -1708,14 +1709,19 @@ class SimMainWindow(QMainWindow):
             label.setProperty("step", True)
             return label
 
-        row.addWidget(step("1  Add"))
+        row.addWidget(step("1"))
+        self.addButton = QPushButton("+ Add Analysis")
+        self.addButton.setMinimumHeight(34)
+        self.addButton.setToolTip(
+            "The analyses are chosen from the schematic by themselves; add another here")
+        menu = QMenu(self.addButton)
         self.quickButtons = {}
         for kind in QUICK_ANALYSES:
-            button = QPushButton(f"+ {ANALYSIS_NAMES[kind]}")
-            button.setToolTip(f"Add {ANALYSIS_NAMES[kind]} with settings taken from the schematic")
-            button.clicked.connect(lambda _=False, k=kind: self.addQuickAnalysis(k))
-            self.quickButtons[kind] = button
-            row.addWidget(button)
+            action = menu.addAction(ANALYSIS_NAMES[kind])
+            action.triggered.connect(lambda _=False, k=kind: self.addQuickAnalysis(k))
+            self.quickButtons[kind] = action
+        self.addButton.setMenu(menu)
+        row.addWidget(self.addButton)
         row.addSpacing(10)
         row.addWidget(step("2"))
         self.runButton = QPushButton("\u25B6  Run  (F7)")
@@ -2707,6 +2713,14 @@ class SimMainWindow(QMainWindow):
                     pass
             window.setDataset(ds, initialExpressions=exprs or None)
         self._onSimulationDatasetReady(results[0])
+        try:  # what the supplies deliver, from the run that shows it best
+            deck = self.lastNetlistPath.read_text(encoding="utf-8") if self.lastNetlistPath else ""
+            kinds = {revplot.WaveformPlotWindow.kindOf(ds): ds for ds in results}
+            best = kinds.get("Waves") or kinds.get("Op Point") or results[0]
+            self._wavePlotWindow().setSummary(
+                "Supplies", revplot.supplyRows(deck, best.runs[0]))
+        except Exception:
+            pass
         if len(results) > 1:
             self.statusLine.setText(self.statusLine.text().replace(
                 f"Simulation complete: {results[0].plotName}",

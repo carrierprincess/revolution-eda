@@ -123,10 +123,12 @@ layout.extractParasiticsAction.trigger()
 pump(1.5)
 panel = layout._pexPanel
 out["pex"] = panel.summary.text()
-out["rows"] = {panel.tree.topLevelItem(i).text(0): [float(panel.tree.topLevelItem(i).text(1)),
-                                                    float(panel.tree.topLevelItem(i).text(2)),
-                                                    int(panel.tree.topLevelItem(i).text(3))]
-               for i in range(panel.tree.topLevelItemCount())}
+found = panel.lastResult
+out["rows"] = {net: [found.ground.get(net, 0.0),
+                     sum(v for pair, v in found.coupling.items() if net in pair),
+                     int(panel.tree.topLevelItem(i).text(3))]
+               for i in range(panel.tree.topLevelItemCount())
+               for net in [panel.tree.topLevelItem(i).text(0)]}
 out["file"] = panel.lastResult.path.read_text()
 out["before"] = run(first=True)
 bench().postLayoutCheck.setChecked(True)
