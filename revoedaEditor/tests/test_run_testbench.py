@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: MPL-2.0
+#
+# RevoEDA
+# Copyright (c) 2026 carrierprincess
+
+"""Running a testbench from the command line, with no window."""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SOURCE = Path(__file__).resolve().parents[2]
+
+
+def launch(home, *arguments):
+    env = dict(os.environ, HOME=str(home), QT_QPA_PLATFORM="offscreen")
+    env.pop("REVOEDA_PDK_PATH", None)
+    return subprocess.run([sys.executable, str(SOURCE / "revoeda.py"), *arguments], env=env,
+                          cwd=str(home), capture_output=True, text=True, timeout=300)
+
+
+def test_the_example_ring_oscillator_runs_and_reports_from_the_command_line(tmp_path):
+    if shutil.which("ngspice") is None:
+        pytest.skip("ngspice is not installed")
+    done = launch(tmp_path, "--example", "sky130_pdk", "--run-testbench", "work/tb_ring5en")
+    assert done.returncode == 0, done.stdout[-1500:] + done.stderr[-1500:]
+    assert "Testbench: work/tb_ring5en" in done.stdout
+    assert "Status: Simulation complete" in done.stdout
+    assert "Frequency of V(vout) = " in done.stdout  # it oscillates, and says how fast
+
+
+def test_a_testbench_that_is_not_there_is_said_so_and_fails(tmp_path):
+    done = launch(tmp_path, "--example", "sky130_pdk", "--run-testbench", "work/no_such_cell")
+    assert done.returncode == 1
+    assert "No schematic work/no_such_cell" in done.stdout
+
+
+def test_a_kit_the_build_does_not_have_is_refused(tmp_path):
+    done = launch(tmp_path, "--example", "no_such_kit", "--run-testbench", "work/x")
+    assert done.returncode == 2 and "no kit named no_such_kit" in done.stderr

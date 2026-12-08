@@ -868,6 +868,20 @@ def main():
         help="Path to project directory to open on launch",
     )
     parser.add_argument(
+        "--example",
+        type=str,
+        default=None,
+        metavar="KIT",
+        help="Open the example project of a kit this build carries, such as sky130_pdk",
+    )
+    parser.add_argument(
+        "--run-testbench",
+        type=str,
+        default=None,
+        metavar="LIBRARY/CELL",
+        help="Run that cell's testbench, print what it found, and exit",
+    )
+    parser.add_argument(
         "--switching",
         action="store_true",
         help="Internal flag: show splash screen during project switch",
@@ -876,6 +890,15 @@ def main():
 
     # Determine project directory
     project_dir = Path(args.project).expanduser().resolve() if args.project else None
+    if args.example:
+        import revoedaEditor.backend.kits as kits
+        root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)).resolve()
+        kit = next((k for k in kits.availableKits(root) if k.path.name == args.example), None)
+        if kit is None:
+            parser.error(f"no kit named {args.example}; this build has "
+                         + ", ".join(k.path.name for k in kits.availableKits(root)))
+        project_dir = kits.exampleProject(Path.home() / "revoeda_projects", kit, root)
+        os.chdir(project_dir)
 
     app = revoedaApp([sys.argv[0]] + qt_args, projectDir=project_dir,
                     showSplash=args.switching)
@@ -894,6 +917,13 @@ def main():
         app.appMainW._restartingForProjectSwitch = True
         app.appMainW.close()
         sys.exit(0)
+
+    if args.run_testbench:
+        import revoedaEditor.checks.runBench as runBench
+        app.appMainW.show()
+        verdict = runBench.run(app.appMainW, args.run_testbench)
+        sys.stdout.flush()
+        os._exit(verdict)  # simulators and timers may still be winding down
 
     console = app.appMainW.centralW.console
     with redirect_stdout(console), redirect_stderr(pcon.Redirect(console.errorwrite)):
