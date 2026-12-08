@@ -315,6 +315,7 @@ def test_app_extracts_the_starter_inverter_and_writes_its_view(run):
     assert run["headline"].startswith("The wiring adds ")
     assert f"Net {run['order'][0]} carries the most" in run["headline"]
     assert all(text.endswith(("aF", "fF", "pF")) for text in run["shown"].values())
+    assert 98 <= sum(int(share.rstrip("%")) for share in run["shares"]) <= 102  # shares add up
     lines = [ln for ln in run["file"].splitlines() if ln and not ln.startswith("*")]
     assert lines[0] == ".subckt inv A Y VDD VSS"
     assert any(ln.startswith("XM1 ") and ln.endswith("sg13_lv_nmos w=2u l=0.13u") for ln in lines)

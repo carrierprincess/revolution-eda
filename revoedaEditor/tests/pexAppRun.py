@@ -50,6 +50,7 @@ out["rows"] = {net: [result.ground.get(net, 0.0),
                for net in shown}
 out["order"] = shown
 out["headline"] = panel.headline.text()
+out["shares"] = [panel.tree.itemWidget(panel.tree.topLevelItem(i), 2).format() for i in range(len(shown))]
 out["shown"] = {net: panel.tree.topLevelItem(i).text(1) for i, net in enumerate(shown)}
 out["matched"] = result.matched
 out["file"] = result.path.read_text()

@@ -222,7 +222,7 @@ class pexPanel(QDockWidget):
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
         self.tree = QTreeWidget(body)
-        self.tree.setHeaderLabels(["Net", "Wiring capacitance", "Share of the total",
+        self.tree.setHeaderLabels(["Net", "Wiring capacitance", "Share of the wiring load",
                                    "Wire segments"])
         self.tree.setRootIsDecorated(True)
         layout.addWidget(self.tree, 1)
@@ -259,6 +259,9 @@ class pexPanel(QDockWidget):
             + f"written to {result.path.name} ({state}; {result.seconds:.2f} s).")
         totals = netTotals(result)
         heaviest = totals[0][1] if totals and totals[0][1] > 0 else 1.0
+        # capacitance between two nets loads both, so the shares are of the
+        # nets' loads added up: they come to 100%
+        everything = sum(total for _net, total in totals)
         for net, total in totals:
             partners = {(a if b == net else b): value
                         for (a, b), value in result.coupling.items() if net in (a, b)}
@@ -269,7 +272,7 @@ class pexPanel(QDockWidget):
             share = QProgressBar()
             share.setRange(0, 1000)
             share.setValue(round(1000 * total / heaviest))
-            share.setFormat(f"{100 * total / result.total:.0f}%" if result.total else "")
+            share.setFormat(f"{100 * total / everything:.0f}%" if everything else "")
             share.setMaximumHeight(16)
             self.tree.setItemWidget(row, 2, share)
             ground = result.ground.get(net, 0.0)
