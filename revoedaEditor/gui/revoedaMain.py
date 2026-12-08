@@ -650,9 +650,10 @@ class MainWindow(QMainWindow):
         self.layoutWorkbenchAction.setToolTip(
             "Zoom about the cursor, middle-drag panning, world view, "
             "magnifier, layer hopping and the workbench layout keys")
-        self.quickRunSimAction = QAction(QIcon(":/icons/application-run.png"), "Run Sim (F7)", self)
+        self.quickRunSimAction = QAction(QIcon(":/icons/application-run.png"), "Testbench (F7)", self)
         self.quickRunSimAction.setShortcut(QKeySequence(Qt.Key.Key_F7))
-        self.quickRunSimAction.setToolTip("Netlist and run the simulation (F7)")
+        self.quickRunSimAction.setToolTip(
+            "Testbench: run the cell in front and show its results (F7)")
         self.quickPlotAction = QAction(QIcon(":/icons/application-wave.png"), "Plot", self)
         self.quickPlotAction.setShortcut(QKeySequence(Qt.Key.Key_F8))
         self.quickPlotAction.setToolTip(
@@ -662,20 +663,25 @@ class MainWindow(QMainWindow):
         self.workspaceToolbar = QToolBar("Workspace Cockpit", self)
         self.workspaceToolbar.setMovable(False)
         self.workspaceToolbar.setIconSize(QSize(16, 16))
-        self.workspaceToolbar.setToolButtonStyle(
-            Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        # icons only: what each does is in its tooltip
+        self.workspaceToolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.workspaceToolbar.setIconSize(QSize(20, 20))
         if self.openProjectAction.icon().isNull():
             self.openProjectAction.setIcon(QIcon(":/icons/home.png"))
         self.openProjectAction.setIconText("Open Project")
         self.libraryBrowserAction.setIconText("Library")
-        self.quickRunSimAction.setIconText("Run Sim")
+        self.quickRunSimAction.setIconText("Testbench")
         self.quickPlotAction.setIconText("Plot")
+        self.openProjectAction.setToolTip("Open a project")
+        self.libraryBrowserAction.setToolTip("Show the library of cells")
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.workspaceToolbar)
         self.workspaceToolbar.addAction(self.openProjectAction)
         self.workspaceToolbar.addAction(self.libraryBrowserAction)
         self.workspaceToolbar.addSeparator()
+        # one button for the testbench: it runs it and shows the results.
+        # Showing the last results again without a run stays on F8.
         self.workspaceToolbar.addAction(self.quickRunSimAction)
-        self.workspaceToolbar.addAction(self.quickPlotAction)
+        self.addAction(self.quickPlotAction)
         self.workspaceToolbar.addSeparator()
         self.workspaceToolbar.addAction(self.tabbedModeAction)
         self.workspaceToolbar.addAction(self.tileWindowsAction)
@@ -887,7 +893,8 @@ class MainWindow(QMainWindow):
             for candidate in list(getattr(self, "_simWindows", [])):
                 try:
                     design = candidate.benchState.get("design", {})
-                    if (candidate.isVisible() and design.get("lib") == libName
+                    shown = candidate.isVisible() or getattr(candidate, "_dock", None) is not None
+                    if (shown and design.get("lib") == libName
                             and design.get("cell") == cellName):
                         return candidate
                 except RuntimeError:  # the window was closed and deleted
@@ -918,7 +925,7 @@ class MainWindow(QMainWindow):
         if win is None:
             win = revsim.startRevoedasim(target)
         else:
-            self.registerWorkspaceWindow(win)
+            win.bringForward()
         wanted = self.__dict__.pop("_nextRunPostLayout", None)
         if wanted is not None:  # asked for by the parasitics panel
             win.postLayoutCheck.setChecked(bool(wanted))
@@ -961,7 +968,7 @@ class MainWindow(QMainWindow):
             return
         revplot.openStandalonePlotter(self)
         self.statusBar().showMessage(
-            "No simulation results yet. Run Sim, or open a results file in this window.", 8000)
+            "No results yet. Run the testbench (F7), or open a results file in this window.", 8000)
 
     def registerWorkspaceWindow(self, widget: QWidget, autoTile: bool = False) -> QMdiSubWindow | None:
         """Embed an editor, simulator, or waveform window inside the central QMdiArea."""

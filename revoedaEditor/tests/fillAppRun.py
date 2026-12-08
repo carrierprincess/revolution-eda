@@ -66,6 +66,7 @@ result: dict = {"checkMenu": [action.text() for action in editor.menuCheck.actio
 result["runAndPlot"] = [
     (action.iconText(), action.shortcut().toString())
     for action in (mainWindow.quickRunSimAction, mainWindow.quickPlotAction)]
+result["toolbarStyle"] = mainWindow.workspaceToolbar.toolButtonStyle().name
 result["toolbar"] = [action.iconText() for action in mainWindow.workspaceToolbar.actions()
                      if action.iconText()]
 layers = {f"{layer.name}.{layer.purpose}": layer

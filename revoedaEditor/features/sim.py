@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QDialog,
     QDialogButtonBox,
+    QDockWidget,
     QFileDialog,
     QFormLayout,
     QGroupBox,
@@ -1344,6 +1345,10 @@ class SimMainWindow(QMainWindow):
         self._conditions = None
         self._lastCoreBody = None
         self._cornerProcesses = []
+        self._dock = None  # the setup's dock when this bench lives in a schematic's window
+        self._resultsDock = None
+        self._resultsShown = False
+        self._editor = None
         self.plotWindow: revplot.WaveformPlotWindow | None = None
         self._pluginActions: list[QAction] = []
 
@@ -1372,7 +1377,7 @@ class SimMainWindow(QMainWindow):
         dut = f"{des.get('lib', '')}/{des.get('cell', '')}/{des.get('view', '')}".strip("/")
         benchLabel = self.benchPath.stem if self.benchPath else "unsaved"
         self.setWindowTitle(
-            f"RevoEDA — Simulation Environment [{benchLabel} -> {dut or 'no DUT'}]"
+            f"RevoEDA — Testbench [{benchLabel} -> {dut or 'no DUT'}]"
         )
 
     def _createMenusAndToolbars(self) -> None:
@@ -1532,7 +1537,8 @@ class SimMainWindow(QMainWindow):
         central = QWidget(self)
         whole = QVBoxLayout(central)
         whole.setContentsMargins(4, 4, 4, 4)
-        whole.addWidget(self._buildFlowStrip())
+        self.flowStrip = self._buildFlowStrip()
+        whole.addWidget(self.flowStrip)
         self.mainSplitter = QSplitter(Qt.Orientation.Horizontal, central)
         whole.addWidget(self.mainSplitter, 1)
         self.setCentralWidget(central)
@@ -1759,13 +1765,21 @@ class SimMainWindow(QMainWindow):
         self.plotButton = iconButtons.iconButton(
             "chart-line", "Show the results of the last run again (F8)", self.plotLastResults)
         row.addWidget(self.plotButton)
-        row.addSpacing(12)
+        row.addStretch(1)
         self.statusLine.setStyleSheet("font-weight: bold;")
-        row.addWidget(self.statusLine, 1)  # what happened, beside the buttons
+        column.addWidget(self.statusLine)  # what happened, under the buttons
         self.advancedToggle = iconButtons.iconButton(
             "sliders-horizontal", "Variables, sweeps and corners as tables",
             lambda shown: self.advancedPanes.setVisible(shown), checkable=True)
         row.addWidget(self.advancedToggle)
+        more = QMenu(self)
+        for action in self.menuBar().actions():
+            if action.menu() is not None:
+                more.addMenu(action.menu())
+        self.moreButton = iconButtons.iconButton(
+            "settings", "Everything else: netlist, log, saved setups, sweeps, annotation",
+            menu=more)
+        row.addWidget(self.moreButton)
         self.setupToggle = iconButtons.iconButton(
             "panel-left", "Show or fold away the setup",
             lambda shown: self.showSetup(shown), checkable=True)
@@ -2804,7 +2818,7 @@ class SimMainWindow(QMainWindow):
                           "devices to simulate.")
             else:
                 reason = ("No schematic is linked to this bench. Choose a "
-                          "design, or open a schematic and press Run Sim.")
+                          "design, or open a schematic and press F7.")
             self.statusLine.setText(f"Nothing to simulate. {reason}")
             return None
         tempVal = float(self.benchState.get("temperature", 27.0))
@@ -3074,37 +3088,84 @@ class SimMainWindow(QMainWindow):
             self.plotWindow.setWindowFlags(Qt.WindowType.Widget)
             self.plotWindow.setEmbedded(True)
             self.plotWindow.setVisible(False)
-            self.mainSplitter.addWidget(self.plotWindow)
-            self.mainSplitter.setStretchFactor(0, 0)
-            self.mainSplitter.setStretchFactor(1, 1)
+            if self._dock is not None:  # under the schematic, in its window
+                results = QDockWidget("Results", self._editor)
+                results.setObjectName("resultsDock")
+                results.setWidget(self.plotWindow)
+                results.setVisible(False)
+                self._editor.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, results)
+                self._resultsDock = results
+            else:
+                self.mainSplitter.addWidget(self.plotWindow)
+                self.mainSplitter.setStretchFactor(0, 0)
+                self.mainSplitter.setStretchFactor(1, 1)
             if self.lastDataset is not None:
                 self.plotWindow.dataset = self.lastDataset
         return self.plotWindow
 
     def _showPlotWindow(self) -> revplot.WaveformPlotWindow:
         """Show the results beside the setup and bring this window forward."""
-        first = not self.plotWindow.isVisibleTo(self)
+        first = not self._resultsShown
+        self._resultsShown = True
         self.plotWindow.setVisible(True)
+        self.bringForward()
+        if self._dock is not None:
+            self._resultsDock.show()
+        if first:
+            # room for the plots: a tile among the editors is too small
+            frame = (self._editor if self._dock is not None else self).parentWidget()
+            area = frame.parentWidget() if isinstance(frame, QMdiSubWindow) else None
+            if area is not None:
+                wide, tall = area.width(), area.height()
+                if frame.width() < min(1400, wide) or frame.height() < min(820, tall):
+                    frame.showNormal()
+                    frame.setGeometry(0, 0, min(wide, max(1400, int(wide * 0.95))),
+                                      min(tall, max(820, int(tall * 0.95))))
+            elif self._dock is None and self.width() < 1400:
+                self.resize(1400, max(self.height(), 800))
+            if self._dock is not None:
+                self._editor.resizeDocks([self._resultsDock],
+                                         [int(self._editor.height() * 0.5)],
+                                         Qt.Orientation.Vertical)
+            else:
+                self.mainSplitter.setSizes([440, max(700, self.width() - 440)])
+        return self.plotWindow
+
+    def dockInto(self, editor) -> None:
+        """Become part of the window of the schematic this testbench is: the
+        setup in a column on the left of the schematic, the results under
+        it. This window itself is then never shown; it runs the bench."""
+        dock = QDockWidget("Testbench", editor)
+        dock.setObjectName("testbenchDock")
+        holder = QWidget()
+        column = QVBoxLayout(holder)
+        column.setContentsMargins(4, 4, 4, 4)
+        column.addWidget(self.flowStrip)
+        column.addWidget(self.setupPane, 1)
+        dock.setWidget(holder)
+        # the setup runs the full height; the results sit under the schematic only
+        editor.setCorner(Qt.Corner.BottomLeftCorner, Qt.DockWidgetArea.LeftDockWidgetArea)
+        editor.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, dock)
+        editor.resizeDocks([dock], [420], Qt.Orientation.Horizontal)
+        self.setupToggle.hide()  # the dock has its own way to fold away
+        self._dock = dock
+        self._editor = editor
+
+    def bringForward(self) -> None:
+        """Show this bench and put the window it is in at the front."""
         host = getattr(self.appMainW, "registerWorkspaceWindow", None)
-        if callable(host):
+        if self._dock is not None:
+            self._dock.show()
+            if callable(host):
+                host(self._editor)
+            else:
+                self._editor.show()
+                self._editor.raise_()
+        elif callable(host):
             host(self)
         else:
             self.show()
             self.raise_()
-        if first:
-            # room for the plots: a tile among the editors is too narrow
-            frame = self.parentWidget()
-            area = frame.parentWidget() if isinstance(frame, QMdiSubWindow) else None
-            if area is not None:
-                wide, tall = area.width(), area.height()
-                if frame.width() < min(1400, wide) or frame.height() < min(760, tall):
-                    frame.showNormal()
-                    frame.setGeometry(0, 0, min(wide, max(1400, int(wide * 0.9))),
-                                      min(tall, max(760, int(tall * 0.85))))
-            elif self.width() < 1400:
-                self.resize(1400, max(self.height(), 800))
-            self.mainSplitter.setSizes([440, max(700, self.width() - 440)])
-        return self.plotWindow
 
     def showSetup(self, shown: bool) -> None:
         """Fold the setup away to give the results the whole window, or bring it back."""
@@ -3158,6 +3219,11 @@ def _registerOpenSimWindow(win: SimMainWindow) -> SimMainWindow:
         if not hasattr(mainW, "_simWindows"):
             mainW._simWindows = []
         mainW._simWindows.append(win)
+        editor = win.schematicWindow
+        if isinstance(editor, QMainWindow) and shiboken6.isValid(editor):
+            win.dockInto(editor)  # one window: the testbench and its simulation
+            win.bringForward()
+            return win
         host = getattr(mainW, "registerWorkspaceWindow", None)
         if callable(host):
             host(win)

@@ -27,6 +27,7 @@ BY_TEXT = {
     "library browser": "library",
     "library editor": "library-big",
     "run sim": "play",
+    "testbench": "play",
     "waveforms": "activity",
     "tile windows": "columns-2",
     "cascade windows": "layers",

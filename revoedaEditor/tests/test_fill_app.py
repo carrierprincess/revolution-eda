@@ -55,5 +55,8 @@ def test_undo_takes_the_fill_out(run):
 
 
 def test_the_main_toolbar_runs_on_f7_and_plots_on_f8(run):
-    assert run["runAndPlot"] == [["Run Sim", "F7"], ["Plot", "F8"]]
+    assert run["runAndPlot"] == [["Testbench", "F7"], ["Plot", "F8"]]
     assert "Waveforms" not in run["toolbar"]
+    # one button for the testbench, and the bar is icons with tooltips
+    assert "Testbench" in run["toolbar"] and "Plot" not in run["toolbar"]
+    assert run["toolbarStyle"] == "ToolButtonIconOnly"

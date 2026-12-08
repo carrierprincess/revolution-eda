@@ -496,7 +496,7 @@ def test_the_plot_button_with_no_results_opens_one_viewer_and_says_why(qtbot):
     qtbot.addWidget(first)
     revoedaMain.MainWindow._launchQuickPlot(workspace)
     assert workspace._plotWindows == [first]  # the same one, not a second
-    assert "No simulation results yet" in workspace.message
+    assert "No results yet" in workspace.message
 
 
 
