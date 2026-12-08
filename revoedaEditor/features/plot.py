@@ -55,9 +55,13 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QSplitter,
+    QTabBar,
     QTabWidget,
+    QTableWidget,
+    QTableWidgetItem,
     QToolBar,
     QVBoxLayout,
     QWidget,
@@ -681,21 +685,146 @@ class SignalCalculator:
 # ---------------------------------------------------------------------------
 
 
+def _eng(value: float, unit: str = "") -> str:
+    """A number with an engineering prefix: 1.5e-9 s -> ``1.5 ns``."""
+    if value == 0 or not np.isfinite(value):
+        return f"{value:g} {unit}".strip()
+    for scale, prefix in ((1e12, "T"), (1e9, "G"), (1e6, "M"), (1e3, "k"), (1, ""),
+                          (1e-3, "m"), (1e-6, "u"), (1e-9, "n"), (1e-12, "p"), (1e-15, "f")):
+        if abs(value) >= scale * 0.99995:  # 999.99 MHz reads as 1 GHz, not 1000 MHz
+            return f"{value / scale:.4g} {prefix}{unit}".strip()
+    return f"{value:.4g} {unit}".strip()
+
+
+def _crossing(x: np.ndarray, y: np.ndarray, level: float) -> float | None:
+    """Where ``y`` first passes ``level`` going down, between samples."""
+    for k in range(len(y) - 1):
+        if y[k] >= level > y[k + 1]:
+            return float(x[k] + (y[k] - level) / (y[k] - y[k + 1]) * (x[k + 1] - x[k]))
+    return None
+
+
+def measureWave(x: np.ndarray, y: np.ndarray) -> str:
+    """Peak to peak, mean and frequency of a signal against time."""
+    if len(y) < 2:
+        return ""
+    swing, mean = float(np.max(y) - np.min(y)), float(np.mean(y))
+    if abs(mean) < 1e-9 * max(swing, 1e-30):
+        mean = 0.0  # rounding dust around a signal centered on zero
+    parts = [f"pk-pk={_eng(swing, 'V')}", f"avg={_eng(mean, 'V')}"]
+    middle = y - 0.5 * (float(np.max(y)) + float(np.min(y)))
+    rising = [x[k] - middle[k] * (x[k + 1] - x[k]) / (middle[k + 1] - middle[k])
+              for k in range(len(middle) - 1) if middle[k] <= 0.0 < middle[k + 1]]
+    if len(rising) >= 2:
+        period = float(np.mean(np.diff(rising)))
+        if period > 0:
+            parts += [f"f={_eng(1.0 / period, 'Hz')}", f"T={_eng(period, 's')}"]
+    return "  ".join(parts)
+
+
+def measureBode(f: np.ndarray, response: np.ndarray) -> str:
+    """Low-frequency gain, -3 dB bandwidth, unity-gain frequency and phase
+    margin of a complex response."""
+    keep = f > 0
+    f, response = f[keep], response[keep]
+    if len(f) < 2:
+        return ""
+    gain = 20.0 * np.log10(np.maximum(np.abs(response), 1e-30))
+    phase = np.rad2deg(np.unwrap(np.angle(response)))
+    parts = [f"gain={gain[0]:.2f} dB"]
+    edge = _crossing(np.log10(f), gain, gain[0] - 3.0)
+    if edge is not None:
+        parts.append(f"-3dB={_eng(10 ** edge, 'Hz')}")
+    unity = _crossing(np.log10(f), gain, 0.0) if gain[0] > 0 else None
+    if unity is not None:
+        at = float(np.interp(unity, np.log10(f), phase))
+        # the margin is how far the phase lag is from a half turn past where it started
+        margin = 180.0 - abs(at - round(phase[0] / 180.0) * 180.0)
+        parts += [f"UGF={_eng(10 ** unity, 'Hz')}", f"PM={margin:.1f} deg"]
+    return "  ".join(parts)
+
+
+def spectrumOf(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Frequencies and amplitudes of a signal against time: put on an even
+    time step, windowed, and scaled so a sine reads its own amplitude."""
+    count = len(x)
+    if count < 8 or x[-1] <= x[0]:
+        return np.zeros(0), np.zeros(0)
+    even = np.linspace(x[0], x[-1], count)
+    values = np.interp(even, x, np.real(y))
+    window = np.hanning(count)
+    amplitude = np.abs(np.fft.rfft((values - np.mean(values)) * window)) / (np.sum(window) / 2)
+    return np.fft.rfftfreq(count, (even[-1] - even[0]) / (count - 1)), amplitude
+
+
+def measureSpectrum(f: np.ndarray, amplitude: np.ndarray) -> str:
+    """The strongest tone, and the distortion its harmonics add up to."""
+    if len(f) < 4 or float(np.max(amplitude[1:], initial=0.0)) <= 0:
+        return ""
+    peak = 1 + int(np.argmax(amplitude[1:]))
+    parts = [f"fundamental={_eng(float(f[peak]), 'Hz')}",
+             f"amplitude={_eng(float(amplitude[peak]), 'V')}"]
+    harmonics = []
+    for order in range(2, 10):
+        at = peak * order
+        if at + 1 >= len(amplitude):
+            break
+        harmonics.append(float(np.max(amplitude[at - 1:at + 2])))  # the tone may sit between bins
+    if harmonics:
+        thd = math.sqrt(sum(h * h for h in harmonics)) / float(amplitude[peak])
+        parts.append(f"THD={100 * thd:.3g}% ({20 * math.log10(max(thd, 1e-12)):.1f} dB)")
+    return "  ".join(parts)
+
+
+def spectrumDataset(dataset: "SimulationDataset", expressions: list[str]) -> "SimulationDataset":
+    """The spectra of some signals of a transient result, as a result of its own."""
+    made = SimulationDataset(title=dataset.title, plotName="Spectrum")
+    for run in dataset.runs:
+        calc = SignalCalculator(run)
+        vectors: dict[str, np.ndarray] = {}
+        for expr in expressions:
+            try:
+                values = calc.evaluate(expr)
+            except Exception:
+                continue
+            if np.ndim(values) == 0 or len(values) != len(run.x):
+                continue
+            f, amplitude = spectrumOf(run.x, np.asarray(values))
+            if len(f):
+                vectors["frequency"] = f
+                vectors[expr] = amplitude
+        if len(vectors) > 1:
+            made.runs.append(SweepRun(label=run.label, indepName="frequency",
+                                      indepUnit="Hz", vectors=vectors))
+    return made
+
+
 class _PlotTab(QWidget):
-    """Single tab inside ``WaveformPlotWindow`` with interactive legend & cursors."""
+    """Single tab inside ``WaveformPlotWindow`` with interactive legend & cursors.
+
+    ``kind`` says what the tab shows and so how it is drawn and measured:
+    ``wave`` (against time), ``bode`` (gain over phase, from a complex
+    response), ``spectrum`` (amplitudes in dB against frequency) or
+    ``sweep`` (anything else)."""
 
     def __init__(self, dataset: SimulationDataset, darkTheme: bool = True,
-                 stackedMode: bool = False, parent=None):
+                 stackedMode: bool = False, parent=None, kind: str = "sweep"):
         super().__init__(parent)
         self.dataset = dataset
         self.darkTheme = darkTheme
         self.stackedMode = stackedMode
+        self.kind = kind
         self.curves: list[tuple[str, pg.PlotDataItem, QColor]] = []
         self.highlightedIndex: int | None = None
         self.cursorsVisible: bool = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
+        # what the first trace measures to, read off above the plot
+        self.readout = QLabel("")
+        self.readout.setStyleSheet("font-family: monospace; padding: 3px;")
+        self.readout.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(self.readout)
         self.graphicsWidget = pg.GraphicsLayoutWidget()
         layout.addWidget(self.graphicsWidget, 1)
 
@@ -725,56 +854,101 @@ class _PlotTab(QWidget):
         indepLabel = self.dataset.runs[0].indepName
         indepUnit = self.dataset.runs[0].indepUnit
 
+        def decibels(vec):
+            return 20.0 * np.log10(np.maximum(np.abs(vec), 1e-30))
+
+        def plain(vec, expr=""):
+            # a complex result is shown as its size in dB unless it asks for phase
+            if np.iscomplexobj(vec) and "phase" not in expr.lower():
+                return decibels(vec)
+            return np.real(vec)
+
+        # each panel is one plot: its axis label, how a result becomes a
+        # height, and the expressions drawn in it
+        if self.kind == "bode":
+            logX = True
+            panels = [("Gain (dB)", lambda vec, expr="": decibels(vec), expressions),
+                      ("Phase (deg)", lambda vec, expr="": np.rad2deg(np.unwrap(np.angle(vec))),
+                       expressions)]
+        elif self.kind == "spectrum":
+            logX = False  # harmonics sit at even steps
+            panels = [("Amplitude (dBV)", lambda vec, expr="": decibels(vec), expressions)]
+        elif self.stackedMode:
+            panels = [("", plain, [expr]) for expr in expressions]
+        else:
+            panels = [("", plain, expressions)]
+
         plotItem: pg.PlotItem | None = None
         traceCounter = 0
+        self.primaryPlot = None
+        measured = ""
 
-        for exprIdx, expr in enumerate(expressions):
-            if self.stackedMode or plotItem is None:
-                if exprIdx > 0:
-                    self.graphicsWidget.nextRow()
-                p = self.graphicsWidget.addPlot()
-                p.showGrid(x=showGrid, y=showGrid, alpha=0.28)
-                p.setLogMode(x=logX, y=logY)
-                p.getAxis("bottom").setPen(fgColor)
-                p.getAxis("left").setPen(fgColor)
-                p.getAxis("bottom").setTextPen(fgColor)
-                p.getAxis("left").setTextPen(fgColor)
+        for row, (axisLabel, height, shown) in enumerate(panels):
+            if row > 0:
+                self.graphicsWidget.nextRow()
+            p = self.graphicsWidget.addPlot()
+            p.showGrid(x=showGrid, y=showGrid, alpha=0.28)
+            p.setLogMode(x=logX, y=logY)
+            for side in ("bottom", "left"):
+                p.getAxis(side).setPen(fgColor)
+                p.getAxis(side).setTextPen(fgColor)
+            if logX:  # decades read better in the plain unit than with a prefix
+                p.getAxis("bottom").enableAutoSIPrefix(False)
+                p.setLabel("bottom", f"{indepLabel} ({indepUnit})" if indepUnit else indepLabel)
+            else:
                 p.setLabel("bottom", indepLabel, units=indepUnit)
-                if plotItem is not None and self.stackedMode:
-                    p.setXLink(plotItem)
-                legend = p.addLegend(offset=(12, 12))
-                plotItem = p
-                if self.primaryPlot is None or exprIdx == 0:
-                    self.primaryPlot = p
+            if axisLabel:
+                p.setLabel("left", axisLabel)
+            if plotItem is not None:
+                p.setXLink(plotItem)
+            legend = p.addLegend(offset=(12, 12))
+            plotItem = p
+            if self.primaryPlot is None:
+                self.primaryPlot = p
+            if row > 0 and self.kind == "bode":
+                traceCounter = 0  # a trace keeps its color from gain to phase
 
-            for run in self.dataset.runs:
-                calc = SignalCalculator(run)
-                try:
-                    res = calc.evaluate(expr)
-                except Exception:
-                    continue
-                if np.ndim(res) == 0:
-                    continue
-                vec = np.asarray(res)
-                y = (
-                    20.0 * np.log10(np.maximum(np.abs(vec), 1e-30))
-                    if np.iscomplexobj(vec) and "phase" not in expr.lower()
-                    else np.real(vec)
-                )
-                x = run.x
-                if len(x) != len(y) or len(x) == 0:
-                    continue
-                if logX:
-                    mask = x > 0
-                    x, y = x[mask], y[mask]
-                color = QColor(palette[traceCounter % len(palette)])
-                pen = pg.mkPen(color=color, width=2.0)
-                traceName = f"{expr} [{run.label}]" if run.label else expr
-                curve = plotItem.plot(x, y, pen=pen, name=traceName)
-                idx = len(self.curves)
-                self.curves.append((traceName, curve, color))
-                self._bindLegendClick(legend, curve, idx)
-                traceCounter += 1
+            for expr in shown:
+                for run in self.dataset.runs:
+                    calc = SignalCalculator(run)
+                    try:
+                        res = calc.evaluate(expr)
+                    except Exception:
+                        continue
+                    if np.ndim(res) == 0:
+                        continue
+                    vec = np.asarray(res)
+                    x = run.x
+                    if len(x) != len(vec) or len(x) == 0:
+                        continue
+                    if not measured and row == 0:
+                        if self.kind == "bode":
+                            measured = measureBode(x, vec.astype(complex))
+                        elif self.kind == "spectrum":
+                            measured = measureSpectrum(x, np.abs(vec))
+                        elif self.kind == "wave":
+                            measured = measureWave(x, np.real(vec))
+                        if measured:
+                            measured = f"{expr}:  {measured}"
+                    y = height(vec, expr)
+                    if logX:
+                        mask = x > 0
+                        x, y = x[mask], y[mask]
+                    color = QColor(palette[traceCounter % len(palette)])
+                    pen = pg.mkPen(color=color, width=2.0)
+                    traceName = f"{expr} [{run.label}]" if run.label else expr
+                    curve = plotItem.plot(x, y, pen=pen, name=traceName)
+                    idx = len(self.curves)
+                    self.curves.append((traceName, curve, color))
+                    self._bindLegendClick(legend, curve, idx)
+                    traceCounter += 1
+
+        if self.kind == "spectrum" and self.curves and self.primaryPlot is not None:
+            # the numerical floor far below the tones is of no interest
+            top = max(float(np.max(curve.yData)) for _n, curve, _c in self.curves)
+            self.primaryPlot.setYRange(top - 140.0, top + 5.0, padding=0)
+        self.readout.setText(measured)
+        self.readout.setVisible(bool(measured))
 
         if self.cursorsVisible:
             self._installCursors()
@@ -1001,7 +1175,8 @@ class WaveformPlotWindow(QMainWindow):
         mainSplit = QSplitter(Qt.Orientation.Horizontal)
         lay = QVBoxLayout(central)
         lay.setContentsMargins(4, 4, 4, 4)
-        lay.addWidget(mainSplit)
+        lay.addWidget(mainSplit, 1)
+        lay.addLayout(self._buildCalcStrip())
 
         # Left signal/expression browser panel
         leftPanel = QWidget()
@@ -1032,6 +1207,7 @@ class WaveformPlotWindow(QMainWindow):
         self.tabs.setTabsClosable(True)
         self.tabs.tabCloseRequested.connect(self._closeTab)
         mainSplit.addWidget(self.tabs)
+        self._buildFixedTabs()
         mainSplit.setStretchFactor(0, 1)
         mainSplit.setStretchFactor(1, 4)
 
@@ -1045,6 +1221,150 @@ class WaveformPlotWindow(QMainWindow):
 
         if dataset is not None and dataset.runs:
             self.setDataset(dataset)
+
+    # The tabs every window has, in the order a design is usually looked at:
+    # title, kind, and what to run to fill it.
+    FIXED_TABS = (
+        ("Waves", "wave", "Run a transient analysis to see signals against time here."),
+        ("Spectrum", "spectrum",
+         "Run a transient analysis: the spectrum and distortion of its signals show here."),
+        ("DC", "sweep", "Run a DC sweep to see transfer curves here."),
+        ("Bode", "bode",
+         "Run an AC analysis to see gain and phase, bandwidth and phase margin here."),
+    )
+
+    def _buildFixedTabs(self) -> None:
+        self.fixedTabs: dict[str, _PlotTab] = {}
+        for title, kind, hint in self.FIXED_TABS:
+            tab = _PlotTab(SimulationDataset(), darkTheme=self.darkTheme, parent=self, kind=kind)
+            tab.hint = hint
+            tab.readout.setText(hint)
+            tab._activeExpressions = []
+            self.fixedTabs[title] = tab
+            self._keepOpen(self.tabs.addTab(tab, title))
+        self.opTable = QTableWidget(0, 2)
+        self.opTable.setHorizontalHeaderLabels(["Node or branch", "Value"])
+        self.opTable.horizontalHeader().setStretchLastSection(True)
+        self.opTable.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._keepOpen(self.tabs.addTab(self.opTable, "Op Point"))
+
+    def _keepOpen(self, index: int) -> None:
+        """A tab that is always there has no close button."""
+        for side in (QTabBar.ButtonPosition.RightSide, QTabBar.ButtonPosition.LeftSide):
+            self.tabs.tabBar().setTabButton(index, side, None)
+
+    @staticmethod
+    def kindOf(dataset: SimulationDataset) -> str:
+        """Which fixed tab a result belongs in."""
+        run = dataset.primaryRun
+        if run is None:
+            return "Op Point"
+        name = run.indepName.lower()
+        if "time" in name:
+            return "Waves"
+        if dataset.isComplex or "freq" in name:
+            return "Bode"
+        return "DC"
+
+    def _fillOpPoint(self, dataset: SimulationDataset) -> None:
+        rows = [(name, value, "V") for name, value in sorted(dataset.dcOpVoltages.items())] \
+            + [(name, value, "A") for name, value in sorted(dataset.dcOpCurrents.items())]
+        self.opTable.setRowCount(len(rows))
+        for row, (name, value, unit) in enumerate(rows):
+            self.opTable.setItem(row, 0, QTableWidgetItem(name))
+            self.opTable.setItem(row, 1, QTableWidgetItem(_eng(float(value), unit)))
+
+    # the calculator's quick buttons: label, and the function the text is wrapped in
+    CALC_BUTTONS = (("dB20", "db20"), ("Phase", "phase"), ("Mag", "mag"), ("Max", "ymax"),
+                    ("Min", "ymin"), ("Avg", "avg"), ("RMS", "rms"), ("Pk-Pk", "pk2pk"),
+                    ("Freq", "freq"))
+
+    def _buildCalcStrip(self) -> QHBoxLayout:
+        """The calculator, along the bottom of the window: an expression, a
+        few functions to wrap it in, and its value at the right."""
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Calc:"))
+        self.calcEdit = QLineEdit()
+        self.calcEdit.setPlaceholderText("e.g. db20(v('out')) — Enter for the value")
+        self.calcEdit.returnPressed.connect(self.evaluateCalc)
+        row.addWidget(self.calcEdit, 2)
+        known = set(SignalCalculator.FUNCTIONS)
+        for label, function in self.CALC_BUTTONS:
+            if function not in known:
+                continue
+            button = QPushButton(label)
+            button.setToolTip(f"Wrap the expression in {function}( ) and work it out")
+            button.clicked.connect(lambda _=False, name=function: self._wrapCalc(name))
+            row.addWidget(button)
+        plotButton = QPushButton("Plot")
+        plotButton.setToolTip("Add the expression to the plot")
+        plotButton.clicked.connect(self.plotCalc)
+        row.addWidget(plotButton)
+        self.calcResult = QLabel("")
+        self.calcResult.setMinimumWidth(220)
+        self.calcResult.setStyleSheet("font-family: monospace; font-weight: bold;")
+        self.calcResult.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        row.addWidget(self.calcResult, 1)
+        return row
+
+    def _wrapCalc(self, function: str) -> None:
+        text = self.calcEdit.text().strip()
+        if not text:
+            chosen = self.signalList.selectedItems() or (
+                [self.signalList.item(0)] if self.signalList.count() else [])
+            text = chosen[0].text() if chosen else ""
+            if text and not text.lower().startswith(("v(", "i(")) and "(" not in text:
+                text = f"v('{text}')"
+        if not text:
+            return
+        self.calcEdit.setText(f"{function}({text})")
+        self.evaluateCalc()
+
+    def evaluateCalc(self) -> str:
+        """Work the calculator's expression out and show the value. Returns
+        the text shown."""
+        expr = self.calcEdit.text().strip()
+        run = self.dataset.primaryRun if self.dataset is not None else None
+        if not expr:
+            shown = ""
+        elif run is None:
+            shown = "no results loaded"
+        else:
+            try:
+                result = SignalCalculator(run).evaluate(expr)
+            except Exception as error:
+                shown = f"error: {error}"
+            else:
+                if np.ndim(result) == 0:
+                    shown = f"=> {float(np.real(result)):.6g}"
+                else:
+                    values = np.real(np.asarray(result))
+                    shown = (f"=> {len(values)} points, {np.min(values):.4g} "
+                             f"to {np.max(values):.4g}")
+        self.calcResult.setText(shown)
+        return shown
+
+    def plotCalc(self) -> None:
+        expr = self.calcEdit.text().strip()
+        if expr:
+            self.evaluateCalc()
+            self.addCustomExpression(expr)
+
+    def showText(self, title: str, text: str) -> None:
+        """Show text (a log, a netlist) in a tab of its own, replacing the
+        tab of that title if there is one."""
+        for index in range(self.tabs.count()):
+            page = self.tabs.widget(index)
+            if isinstance(page, QPlainTextEdit) and self.tabs.tabText(index) == title:
+                page.setPlainText(text)
+                self.tabs.setCurrentIndex(index)
+                return
+        page = QPlainTextEdit(text)
+        page.setReadOnly(True)
+        page.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        page.setStyleSheet("font-family: monospace;")
+        self.tabs.addTab(page, title)
+        self.tabs.setCurrentWidget(page)
 
     def _buildToolbarAndMenus(self) -> None:
         mb = self.menuBar()
@@ -1067,7 +1387,7 @@ class WaveformPlotWindow(QMainWindow):
         fileMenu.addAction(expCsvAct)
 
         toolsMenu = mb.addMenu("&Tools")
-        calcAct = QAction("Signal Calculator...", self)
+        calcAct = QAction("Signal Calculator", self)
         calcAct.triggered.connect(self.openCalculatorDialog)
         toolsMenu.addAction(calcAct)
 
@@ -1105,22 +1425,51 @@ class WaveformPlotWindow(QMainWindow):
 
     def setDataset(self, dataset: SimulationDataset,
                    initialExpressions: list[str] | None = None) -> None:
+        """Show a result: it goes to the tab for its kind of analysis, and
+        that tab comes to the front. The other tabs keep what they had."""
         self.dataset = dataset
         self.setWindowTitle(f"RevoEDA — Waveform Viewer ({dataset.title})")
         self.signalList.clear()
         for sig in dataset.signalNames():
             self.signalList.addItem(sig)
-        if dataset.isComplex and dataset.primaryRun and "freq" in dataset.primaryRun.indepName.lower():
-            self.logXCheck.setChecked(True)
+        if dataset.dcOpVoltages or dataset.dcOpCurrents:
+            self._fillOpPoint(dataset)
 
+        title = self.kindOf(dataset)
+        if title == "Op Point":
+            self.tabs.setCurrentWidget(self.opTable)
+            return
         exprs = list(initialExpressions or [])
         if not exprs:
             exprs = dataset.signalNames()[:4]
         for ex in exprs:
             if not self.signalList.findItems(ex, Qt.MatchFlag.MatchExactly):
                 self.signalList.addItem(ex)
-        if exprs:
-            self.plotExpressionsInTab(exprs, title=dataset.plotName or "Waveforms", newTab=True)
+        if not exprs:
+            return
+        if title == "Waves":
+            spectrum = self.fixedTabs["Spectrum"]
+            spectrum.dataset = spectrumDataset(dataset, exprs)
+            spectrum._activeExpressions = list(exprs)
+            self._draw(spectrum)
+        tab = self.fixedTabs[title]
+        tab.dataset = dataset
+        tab._activeExpressions = list(exprs)
+        self.tabs.setCurrentWidget(tab)
+        self._draw(tab)
+
+    def _draw(self, tab: _PlotTab) -> None:
+        tab.stackedMode = self.modeCombo.currentIndex() == 1
+        tab.cursorsVisible = self.cursorsCheck.isChecked()
+        tab.plotExpressions(
+            tab._activeExpressions,
+            logX=self.logXCheck.isChecked(),
+            logY=self.logYCheck.isChecked(),
+            showGrid=self.gridCheck.isChecked(),
+        )
+        if not tab.curves and getattr(tab, "hint", ""):
+            tab.readout.setText(tab.hint)
+            tab.readout.setVisible(True)
 
     def _onAddExprClicked(self) -> None:
         expr = self.exprInput.text().strip()
@@ -1142,17 +1491,27 @@ class WaveformPlotWindow(QMainWindow):
 
     def plotExpressionsInTab(self, expressions: list[str], title: str = "Plot",
                              newTab: bool = False, append: bool = False) -> None:
+        """Plot expressions of the loaded result: in a tab of their own, or
+        in the tab in front when it shows this result, else in the fixed
+        tab for this kind of result."""
+        home = self.fixedTabs.get(self.kindOf(self.dataset))
         tab = None if newTab else self.currentPlotTab()
+        if tab is not None and tab.dataset is not self.dataset:
+            tab = home if home is not None and home.dataset is self.dataset else None
+        if tab is None and not newTab and home is not None:
+            tab = home
+            tab.dataset = self.dataset
+            tab._activeExpressions = []
         if tab is None:
             tab = _PlotTab(
                 self.dataset,
                 darkTheme=self.darkCheck.isChecked(),
                 stackedMode=(self.modeCombo.currentIndex() == 1),
                 parent=self,
+                kind=home.kind if home is not None else "sweep",
             )
             tab._activeExpressions = list(expressions)
             self.tabs.addTab(tab, title[:28])
-            self.tabs.setCurrentWidget(tab)
         else:
             existing = getattr(tab, "_activeExpressions", [])
             tab._activeExpressions = (
@@ -1160,16 +1519,15 @@ class WaveformPlotWindow(QMainWindow):
                 if append
                 else list(expressions)
             )
-            self.tabs.setTabText(self.tabs.currentIndex(), title[:28])
-
-        tab.stackedMode = self.modeCombo.currentIndex() == 1
-        tab.cursorsVisible = self.cursorsCheck.isChecked()
-        tab.plotExpressions(
-            tab._activeExpressions,
-            logX=self.logXCheck.isChecked(),
-            logY=self.logYCheck.isChecked(),
-            showGrid=self.gridCheck.isChecked(),
-        )
+            if tab not in self.fixedTabs.values():
+                self.tabs.setTabText(self.tabs.indexOf(tab), title[:28])
+        self.tabs.setCurrentWidget(tab)
+        self._draw(tab)
+        if tab is self.fixedTabs.get("Waves"):
+            spectrum = self.fixedTabs["Spectrum"]
+            spectrum.dataset = spectrumDataset(self.dataset, tab._activeExpressions)
+            spectrum._activeExpressions = list(tab._activeExpressions)
+            self._draw(spectrum)
 
     def currentPlotTab(self) -> _PlotTab | None:
         w = self.tabs.currentWidget()
@@ -1179,11 +1537,8 @@ class WaveformPlotWindow(QMainWindow):
         tab = self.currentPlotTab()
         if tab is None:
             return
-        exprs = getattr(tab, "_activeExpressions", [])
-        if exprs:
-            self.plotExpressionsInTab(
-                exprs, title=self.tabs.tabText(self.tabs.currentIndex()), newTab=False
-            )
+        if getattr(tab, "_activeExpressions", []):
+            self._draw(tab)
 
     def _toggleCursors(self, checked: bool) -> None:
         tab = self.currentPlotTab()
@@ -1205,6 +1560,8 @@ class WaveformPlotWindow(QMainWindow):
 
     def _closeTab(self, idx: int) -> None:
         w = self.tabs.widget(idx)
+        if w is self.opTable or w in self.fixedTabs.values():
+            return
         self.tabs.removeTab(idx)
         if w is not None:
             w.deleteLater()
@@ -1226,8 +1583,9 @@ class WaveformPlotWindow(QMainWindow):
         self.setDataset(ds)
 
     def openCalculatorDialog(self) -> None:
-        dlg = SignalCalculatorDialog(self.dataset, plotWindow=self, parent=self)
-        dlg.exec()
+        """The calculator is the strip along the bottom: go to it."""
+        self.calcEdit.setFocus()
+        self.calcEdit.selectAll()
 
     def exportCurrentPlot(self, fmt: str) -> None:
         tab = self.currentPlotTab()

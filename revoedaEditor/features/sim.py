@@ -2125,18 +2125,9 @@ class SimMainWindow(QMainWindow):
         self.lastNetlistPath = outPath
         self.statusLine.setText(f"Wrote netlist: {outPath.name}")
 
-        if showEditor:
-            dlg = QDialog(self)
-            dlg.setWindowTitle(f"Generated Netlist — {outPath.name}")
-            dlg.resize(680, 520)
-            lay = QVBoxLayout(dlg)
-            viewer = QPlainTextEdit(deck)
-            viewer.setReadOnly(True)
-            lay.addWidget(viewer)
-            closeBtn = QPushButton("Close")
-            closeBtn.clicked.connect(dlg.accept)
-            lay.addWidget(closeBtn)
-            dlg.exec()
+        if showEditor:  # in a tab of the waveform window, beside the plots
+            self._wavePlotWindow().showText("Netlist", deck)
+            self._showPlotWindow()
         return outPath
 
     # ------------------------------------------------------------------
@@ -2381,9 +2372,20 @@ class SimMainWindow(QMainWindow):
                             initialExpressions: list[str] | None = None) -> revplot.WaveformPlotWindow | None:
         if self.lastDataset is None:
             return None
+        self._wavePlotWindow().setDataset(
+            self.lastDataset, initialExpressions=initialExpressions)
+        return self._showPlotWindow()
+
+    def _wavePlotWindow(self) -> revplot.WaveformPlotWindow:
+        """The one waveform window of this bench: plots, calculator, log and
+        netlist all live in it. Made the first time it is wanted."""
         if self._livePlotWindow() is None:
             self.plotWindow = revplot.WaveformPlotWindow(parent=None)
-        self.plotWindow.setDataset(self.lastDataset, initialExpressions=initialExpressions)
+            if self.lastDataset is not None:
+                self.plotWindow.dataset = self.lastDataset
+        return self.plotWindow
+
+    def _showPlotWindow(self) -> revplot.WaveformPlotWindow:
         host = getattr(self.appMainW, "registerWorkspaceWindow", None)
         if callable(host):
             host(self.plotWindow)
@@ -2413,22 +2415,15 @@ class SimMainWindow(QMainWindow):
         return count
 
     def openSignalCalculator(self) -> None:
-        ds = self.lastDataset or revplot.SimulationDataset()
-        dlg = revplot.SignalCalculatorDialog(ds, plotWindow=self._livePlotWindow(), parent=self)
-        dlg.exec()
+        """The calculator is the strip along the bottom of the waveform window."""
+        self._wavePlotWindow()
+        self._showPlotWindow().openCalculatorDialog()
 
     def showSimulationLog(self) -> None:
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Simulation Log")
-        dlg.resize(640, 420)
-        lay = QVBoxLayout(dlg)
-        txt = QPlainTextEdit(self.lastLogText or "No simulation log recorded yet.")
-        txt.setReadOnly(True)
-        lay.addWidget(txt)
-        btn = QPushButton("Close")
-        btn.clicked.connect(dlg.accept)
-        lay.addWidget(btn)
-        dlg.exec()
+        """The simulator's log, in a tab of the waveform window."""
+        self._wavePlotWindow().showText(
+            "Log", self.lastLogText or "No simulation log recorded yet.")
+        self._showPlotWindow()
 
 
 # ---------------------------------------------------------------------------
