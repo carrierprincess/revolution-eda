@@ -45,7 +45,7 @@ jobs:
 
       - name: Install dependencies & PyInstaller
         run: |
-          uv venv .venv --python 3.13
+          uv venv .venv --python 3.13 --allow-existing
           uv pip install --python .venv -e . pytest pyinstaller
 
       - name: Run headless test suite
@@ -63,9 +63,11 @@ jobs:
         shell: bash
         run: |
           url="${{ vars.SIMULATOR_BUNDLES }}/simulators-${{ matrix.label }}.tar.gz"
-          if curl -fsSL "$url" -o "$RUNNER_TEMP/simulators.tar.gz"; then
+          # a file in this folder: a Windows path with its drive letter reads to tar as a host
+          if curl -fsSL "$url" -o fetched-simulators.tar.gz; then
             mkdir -p simulators
-            tar -xzf "$RUNNER_TEMP/simulators.tar.gz" -C simulators
+            tar -xzf fetched-simulators.tar.gz -C simulators
+            rm fetched-simulators.tar.gz
             ls simulators
           else
             echo "No simulator bundle for ${{ matrix.label }}; this build ships none."
