@@ -1212,7 +1212,7 @@ class _PlotTab(QWidget):
         self.graphicsWidget.setAntialiasing(True)  # smooth edges on every trace
         layout.addWidget(self.graphicsWidget, 1)
 
-        self.cursorReadout = QLabel("Cursors: off (click 'Cursors' to measure ΔX / ΔY / 1/ΔX)")
+        self.cursorReadout = QLabel("Cursors are off. The crosshair button puts two markers on the plot to read differences.")
         self.cursorReadout.setStyleSheet("font-family: monospace; padding: 3px;")
         layout.addWidget(self.cursorReadout)
 
@@ -1318,7 +1318,9 @@ class _PlotTab(QWidget):
                     x = run.x
                     if len(x) != len(vec) or len(x) == 0:
                         continue
-                    if row == 0 and len(measured) < 4:
+                    # every signal once: stacked plots hold one each, the panels
+                    # of a frequency response repeat the same ones
+                    if (row == 0 or self.kind == "wave") and len(measured) < 4:
                         found = ""
                         if self.kind == "bode":
                             found = measureBode(x, vec.astype(complex))
@@ -1460,7 +1462,7 @@ class _PlotTab(QWidget):
             self.cursor1 = None
             self.cursor2 = None
             self.cursorReadout.setText(
-                "Cursors: off (click 'Cursors' to measure ΔX / ΔY / 1/ΔX)"
+                "Cursors are off. The crosshair button puts two markers on the plot to read differences."
             )
             return
         self._installCursors()

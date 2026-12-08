@@ -655,3 +655,14 @@ def test_stacking_the_plots_is_one_button_not_a_list_of_two(qtbot):
     assert window.modeCombo.currentIndex() == 1 and window.fixedTabs["Waves"].stackedMode
     window.stackButton.setChecked(False)
     assert not window.fixedTabs["Waves"].stackedMode
+
+
+def test_stacked_plots_still_measure_every_signal(qtbot):
+    window = plot.WaveformPlotWindow(transient())
+    qtbot.addWidget(window)
+    tab = window.fixedTabs["Waves"]
+    names = list(tab._activeExpressions)
+    window.stackButton.setChecked(True)
+    lines = tab.readout.text().splitlines()
+    assert len(names) > 1 and [line.split(":")[0] for line in lines] == names[:4]
+    assert "'Cursors'" not in tab.cursorReadout.text()  # there is no button of that name
