@@ -17,6 +17,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from enum import IntEnum
 from itertools import combinations
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt
@@ -60,6 +61,11 @@ class schematicCheckContext:
     netGroups: List[Set[snet.schematicNet]]
     netGroupOf: Dict[snet.schematicNet, int]
     pinGroupOf: Dict[object, Optional[int]]  # pin item -> group index or None
+
+    def leftOpen(self, pin: "pinRecord") -> bool:
+        """True for an instance pin marked as left open on purpose."""
+        owner = pin.item.parentItem() if hasattr(pin.item, "parentItem") else None
+        return pin.name in getattr(owner, "noConnect", ())
 
 
 @dataclass
@@ -213,7 +219,8 @@ def _ruleFloatingPin(context: schematicCheckContext) -> List[checkViolation]:
         [_pointMarker(pin.point)])
         for pin in context.pins
         if pin.direction != "Input"
-        and context.pinGroupOf.get(pin.item) is None]
+        and context.pinGroupOf.get(pin.item) is None
+        and not context.leftOpen(pin)]
 
 
 def _ruleFloatingInputPin(context: schematicCheckContext) -> List[
@@ -224,7 +231,65 @@ def _ruleFloatingInputPin(context: schematicCheckContext) -> List[
         [_pointMarker(pin.point)])
         for pin in context.pins
         if pin.direction == "Input"
-        and context.pinGroupOf.get(pin.item) is None]
+        and context.pinGroupOf.get(pin.item) is None
+        and not context.leftOpen(pin)]
+
+
+def _ruleNoConnectWired(context: schematicCheckContext) -> List[checkViolation]:
+    return [checkViolation(
+        "noConnectWired", checkSeverity.WARNING,
+        f"Pin {pin.owner} is marked as left open but is wired.",
+        [_pointMarker(pin.point)])
+        for pin in context.pins
+        if context.leftOpen(pin)
+        and context.pinGroupOf.get(pin.item) is not None]
+
+
+def symbolPinMismatches(sheetPins: Dict[str, str],
+                        symbolPins: Dict[str, str]) -> List[Tuple[str, str]]:
+    """Differences between a schematic's pins and its symbol's pins, each
+    given as {name: direction}. Returns (pin name, message) pairs."""
+    found = []
+    for name in sorted(set(sheetPins) - set(symbolPins)):
+        found.append((name, f"Pin {name} is on the schematic but not on the symbol."))
+    for name in sorted(set(symbolPins) - set(sheetPins)):
+        found.append((name, f"Pin {name} is on the symbol but not on the schematic."))
+    for name in sorted(set(sheetPins) & set(symbolPins)):
+        if sheetPins[name] != symbolPins[name]:
+            found.append((name, f"Pin {name} is {sheetPins[name]} on the schematic "
+                                f"but {symbolPins[name]} on the symbol."))
+    return found
+
+
+def cellSymbolPins(scene) -> Optional[Dict[str, str]]:
+    """{name: direction} of the pins on the symbol view beside the scene's
+    schematic, or None when the cell has no readable symbol."""
+    import json
+    editor = getattr(scene, "editorWindow", None)
+    file = getattr(editor, "file", None)
+    if file is None:
+        return None
+    path = Path(file).parent / "symbol.json"
+    try:
+        records = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return {item["nam"]: item.get("pd", "") for item in records
+            if isinstance(item, dict) and item.get("type") == "pin" and "nam" in item}
+
+
+def _ruleSymbolPinMismatch(context: schematicCheckContext) -> List[checkViolation]:
+    symbolPins = cellSymbolPins(context.scene)
+    if symbolPins is None:
+        return []
+    sheet = [pin for pin in context.pins if not hasattr(pin.item, "parentItem")
+             or not isinstance(pin.item.parentItem(), schematicSymbol)]
+    at = {pin.name: pin.point for pin in sheet}
+    return [checkViolation(
+        "symbolPinMismatch", checkSeverity.ERROR, message,
+        [_pointMarker(at[name])] if name in at else [])
+        for name, message in symbolPinMismatches(
+            {pin.name: pin.direction for pin in sheet}, symbolPins)]
 
 
 def _ruleShortedOutputs(context: schematicCheckContext) -> List[checkViolation]:
@@ -444,6 +509,15 @@ SCHEMATIC_RULES: List[schematicCheckRule] = [
         "floatingInputPin", "Floating input pins",
         "Flags Input-direction pins with no connected net.",
         checkSeverity.WARNING, _ruleFloatingInputPin),
+    schematicCheckRule(
+        "noConnectWired", "Wired no-connect pins",
+        "Flags pins marked as left open that have a wire on them.",
+        checkSeverity.WARNING, _ruleNoConnectWired),
+    schematicCheckRule(
+        "symbolPinMismatch", "Symbol and schematic pins differ",
+        "Flags pins whose name or direction differs between the cell's "
+        "schematic and its symbol.",
+        checkSeverity.ERROR, _ruleSymbolPinMismatch),
     schematicCheckRule(
         "shortedOutputs", "Shorted output pins",
         "Flags two or more Output pins driving the same net.",

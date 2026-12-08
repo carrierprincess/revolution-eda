@@ -1167,8 +1167,18 @@ class symbolPin(symbolShape):
     def boundingRect(self) -> QRectF:
         return self.childrenBoundingRect()
 
+    NO_CONNECT_HALF = 6  # half the width of the cross on a pin left open
+
     def paint(self, painter, option, widget=None) -> None:
-        pass
+        owner = self.parentItem()
+        if self._pinName in getattr(owner, "noConnect", ()):
+            half = self.NO_CONNECT_HALF
+            x, y = self._start.x(), self._start.y()
+            pen = QPen(symlyr.symbolPinPen)
+            pen.setWidth(2)
+            painter.setPen(pen)
+            painter.drawLine(x - half, y - half, x + half, y + half)
+            painter.drawLine(x - half, y + half, x + half, y - half)
 
     def __repr__(self) -> str:
         return f"pin({self._start},{self._pinName}, {self._pinDir}, {self._pinType})"
@@ -1526,6 +1536,7 @@ class schematicSymbol(symbolShape):
         self._netlistIgnore: bool = False
         self._draft: bool = False
         self._netSet: dict = {}  # inherited-connection overrides {name: net}
+        self._noConnect: set = set()  # names of pins left open on purpose
         self._instProps: dict = dict()  # instance-specific properties
         self._pinLocations: dict[
             str, Union[QRect, QRectF]] = dict()  # pinName: pinRect
@@ -1880,6 +1891,21 @@ class schematicSymbol(symbolShape):
             cache = prm.paramDefsFromSymattrs(self._symattrs)
             self._paramDefsCache = cache
         return cache
+
+    @property
+    def noConnect(self) -> set:
+        """Names of this instance's pins that are left open on purpose.
+
+        Persisted as the ``nc`` field on ``sys`` records. A marked pin is
+        drawn with a cross and is not reported as unconnected."""
+        return self._noConnect
+
+    @noConnect.setter
+    def noConnect(self, value):
+        self._noConnect = {str(name) for name in (value or ())}
+        for pin in self.pins.values():
+            pin.update()
+        self.update()
 
     @property
     def netSet(self) -> dict:

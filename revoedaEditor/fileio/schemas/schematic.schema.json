@@ -86,6 +86,8 @@
         "ld": { "type": "object" },
         "nst": { "type": "object",
                  "description": "netSet: inherited-connection overrides {exprName: localNetName} binding net expressions inside this instance's subcircuit" },
+        "nc": { "type": "array", "items": { "type": "string" },
+                "description": "noConnect: names of this instance's pins left open on purpose" },
         "loc": { "$ref": "#/$defs/point" },
         "ang": { "type": "number" },
         "ign": { "type": "integer" },

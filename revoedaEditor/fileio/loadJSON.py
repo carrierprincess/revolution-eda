@@ -372,6 +372,7 @@ class schematicItems:
         symbolInstance.netlistIgnore = bool(item.get("ign", 0))
         # Inherited-connection overrides (netSet): {exprName: localNet}.
         symbolInstance.netSet = item.get("nst", {})
+        symbolInstance.noConnect = item.get("nc", ())
         # Schematic<->layout correspondence (backend/correspondence): restored
         # before the branching returns so draft placeholders keep it too.
         self._restoreSdlSource(symbolInstance, item)

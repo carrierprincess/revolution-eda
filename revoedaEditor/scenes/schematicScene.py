@@ -126,12 +126,13 @@ class schematicScene(editorScene):
                                              drawWire=False, drawBus=False,
                                              drawText=False, addInstance=False,
                                              stretchItem=False, nameNet=False,
-                                             alignItems=False)
+                                             alignItems=False, noConnect=False)
         # Merge with parent's messages
         self.messages.update({
             'drawPin': 'Draw Pin', 'drawWire': 'Draw Wire', 'drawBus': 'Draw Bus',
             'drawText': 'Draw Text', 'addInstance': 'Add Instance',
             'nameNet': 'Name Net', 'drawSymbol': 'Draw Symbol',
+            'noConnect': 'No Connect',
         })
 
         self.selectModes = ddef.schematicSelectModes(selectAll=True,
@@ -452,6 +453,8 @@ class schematicScene(editorScene):
                 self._handleStretchItem(self._releaseRawLoc(mousePos))
             elif self.schemModes.nameNet:
                 self._handleNameNet(mousePos)
+            elif self.schemModes.noConnect:
+                self._handleNoConnect(self._releaseRawLoc(mousePos))
             elif self.schemModes.alignItems:
                 self._handleAlignItemLine(mousePos)
 
@@ -1128,6 +1131,30 @@ class schematicScene(editorScene):
             self._ensureSnapPointRect().setVisible(False)
             for view in self.views():
                 view.setCursor(Qt.CursorShape.ArrowCursor)
+
+    def pinNear(self, point, reach: float | None = None):
+        """The instance pin closest to ``point`` within ``reach``, as
+        (symbol, pin), or None."""
+        reach = float(reach if reach is not None else 2 * max(self.snapTuple))
+        best = None
+        for symbol in self.findSceneSymbolSet():
+            for pin in symbol.pins.values():
+                spot = pin.mapToScene(pin.start)
+                distance = abs(spot.x() - point.x()) + abs(spot.y() - point.y())
+                if distance <= reach and (best is None or distance < best[0]):
+                    best = (distance, symbol, pin)
+        return None if best is None else (best[1], best[2])
+
+    def _handleNoConnect(self, mouseReleaseLoc):
+        """Mark the clicked pin as left open on purpose, or clear the mark."""
+        found = self.pinNear(mouseReleaseLoc)
+        if found is None:
+            self.messageLine.setText("No pin under cursor - click a pin to mark it")
+            return
+        symbol, pin = found
+        self.undoStack.push(us.noConnectUndo(self, symbol, pin.pinName))
+        state = "left open" if pin.pinName in symbol.noConnect else "no longer marked"
+        self.messageLine.setText(f"{symbol.instanceName}.{pin.pinName} {state}")
 
     def _handleNameNet(self, mouseReleaseLoc):
         if not self.netNameString:

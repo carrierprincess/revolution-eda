@@ -238,3 +238,102 @@ def test_check_rules_dialogue_defaults_and_selection(qapp):
 
 if __name__ == "__main__":
     pytest.main()
+
+
+# --- pins left open on purpose ---------------------------------------------
+
+def _addPinnedSymbol(scene, name, pos=None):
+    rect = shp.symbolRectangle(QPoint(0, 0), QPoint(40, 20))
+    pins = [shp.symbolPin(QPoint(0, 10), "A", "Input", "Signal"),
+            shp.symbolPin(QPoint(40, 10), "Y", "Output", "Signal")]
+    symbolItem = shp.schematicSymbol([rect, *pins], {})
+    symbolItem.instanceName = name
+    scene.addItem(symbolItem)
+    symbolItem.setPos(pos if pos is not None else QPoint(0, 0))
+    return symbolItem
+
+
+def test_a_pin_marked_as_left_open_is_not_reported(scene):
+    symbolItem = _addPinnedSymbol(scene, "I1", QPoint(300, 300))
+    violations = _runViolations(scene)
+    assert len(_violationsOf(violations, "floatingPin")) == 1
+    assert len(_violationsOf(violations, "floatingInputPin")) == 1
+    symbolItem.noConnect = {"Y"}
+    violations = _runViolations(scene)
+    assert _violationsOf(violations, "floatingPin") == []
+    assert len(_violationsOf(violations, "floatingInputPin")) == 1
+    assert _violationsOf(violations, "noConnectWired") == []
+
+
+def test_a_wired_pin_marked_as_left_open_is_reported(scene):
+    symbolItem = _addPinnedSymbol(scene, "I1", QPoint(300, 300))
+    _addNet(scene, 340, 310, 500, 310)
+    symbolItem.noConnect = {"Y", "A"}
+    found = _violationsOf(_runViolations(scene), "noConnectWired")
+    assert len(found) == 1 and "I1/Y" in found[0].message
+
+
+def test_clicking_a_pin_marks_it_and_undo_clears_it(scene):
+    import json
+    import revoedaEditor.fileio.schematicEncoder as schenc
+
+    symbolItem = _addPinnedSymbol(scene, "I1", QPoint(300, 300))
+    assert scene.pinNear(QPoint(338, 312))[1].pinName == "Y"
+    assert scene.pinNear(QPoint(900, 900)) is None
+    scene._handleNoConnect(QPoint(338, 312))
+    assert symbolItem.noConnect == {"Y"}
+    record = json.loads(json.dumps(symbolItem, cls=schenc.schematicEncoder))
+    assert record["nc"] == ["Y"]
+    scene.undoStack.undo()
+    assert symbolItem.noConnect == set()
+    assert "nc" not in json.loads(json.dumps(symbolItem, cls=schenc.schematicEncoder))
+    scene.undoStack.redo()
+    scene._handleNoConnect(QPoint(338, 312))  # a second click clears it
+    assert symbolItem.noConnect == set()
+
+
+def test_load_time_warnings_skip_pins_marked_as_left_open():
+    import revoedaEditor.connectivity.diagnostics as diag
+
+    record = {"type": "sys", "nam": "I1", "lib": "l", "cell": "c", "view": "symbol",
+              "loc": [0, 0], "ang": 0, "fl": [1, 1]}
+    locate = lambda lib, cell, view: {"A": (0, 10), "Y": (40, 10)}
+    _result, before = diag.checkRecords([dict(record)], pinLocator=locate)
+    _result, after = diag.checkRecords([dict(record, nc=["Y"])], pinLocator=locate)
+    floating = lambda found: sorted(d.message for d in found if d.kind == "floatingPin")
+    assert len(floating(before)) == 2
+    assert len(floating(after)) == 1 and "'A'" in floating(after)[0]
+
+
+# --- symbol against schematic ------------------------------------------------
+
+def test_symbol_and_schematic_pins_are_compared_by_name_and_direction():
+    import revoedaEditor.checks.schematic as schk
+
+    same = {"A": "Input", "Y": "Output"}
+    assert schk.symbolPinMismatches(same, dict(same)) == []
+    found = schk.symbolPinMismatches({"A": "Input", "Y": "Output", "EN": "Input"},
+                                     {"A": "Inout", "Y": "Output", "VDD": "Inout"})
+    assert [name for name, _ in found] == ["EN", "VDD", "A"]
+    assert "not on the symbol" in found[0][1] and "not on the schematic" in found[1][1]
+    assert "Input on the schematic but Inout on the symbol" in found[2][1]
+
+
+def test_a_stale_symbol_is_reported_when_the_schematic_is_checked(scene, tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    _addNet(scene, 0, 0, 200, 0)
+    _addPin(scene, QPoint(0, 0), "A", "Input")
+    _addPin(scene, QPoint(200, 0), "Y", "Output")
+    assert _violationsOf(_runViolations(scene), "symbolPinMismatch") == []  # no symbol
+    (tmp_path / "symbol.json").write_text(json.dumps([
+        {"viewType": "symbol"},
+        {"type": "pin", "st": [0, 0], "nam": "A", "pd": "Input", "pt": "Signal"},
+        {"type": "pin", "st": [40, 0], "nam": "Z", "pd": "Output", "pt": "Signal"}]))
+    scene.editorWindow = SimpleNamespace(file=tmp_path / "schematic.json")
+    found = _violationsOf(_runViolations(scene), "symbolPinMismatch")
+    assert sorted(v.message for v in found) == [
+        "Pin Y is on the schematic but not on the symbol.",
+        "Pin Z is on the symbol but not on the schematic."]
+    assert [len(v.markers) for v in sorted(found, key=lambda v: v.message)] == [1, 0]

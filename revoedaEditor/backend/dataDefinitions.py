@@ -98,6 +98,7 @@ class schematicModes(editModes):
     drawText: bool
     addInstance: bool
     nameNet: bool
+    noConnect: bool = False
 
 
 @dataclass

@@ -51,6 +51,8 @@ class schematicEncoder(json.JSONEncoder):
         }
         if item.netSet:
             record["nst"] = dict(item.netSet)
+        if item.noConnect:
+            record["nc"] = sorted(item.noConnect)
         # Schematic<->layout correspondence (backend/correspondence): written
         # only for symbols carrying a canonical sdl stamp (e.g. the generated
         # lvs_schematic view). Same persisted shape as layout Inst records.

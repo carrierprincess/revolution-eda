@@ -163,6 +163,30 @@ class addDeleteShapeUndo(QUndoCommand):
         self._scene.removeItem(self._deleteShape)
 
 
+class noConnectUndo(QUndoCommand):
+    """Mark or clear one instance pin as left open on purpose."""
+
+    def __init__(self, scene: QGraphicsScene, symbol, pinName: str):
+        marked = pinName in symbol.noConnect
+        super().__init__("Clear No Connect" if marked else "No Connect")
+        self._scene = scene
+        self._symbol = symbol
+        self._pinName = pinName
+        self._marked = marked
+
+    def _set(self, marked: bool):
+        names = set(self._symbol.noConnect)
+        (names.add if marked else names.discard)(self._pinName)
+        self._symbol.noConnect = names
+        self._scene.update()
+
+    def undo(self):
+        self._set(self._marked)
+
+    def redo(self):
+        self._set(not self._marked)
+
+
 class changeNetNameUndo(QUndoCommand):
     """Undoable net naming — Net Name tool and find/replace renames.
 

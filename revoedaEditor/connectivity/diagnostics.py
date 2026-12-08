@@ -132,6 +132,10 @@ def checkRecords(records: Iterable[dict],
     result = resolve(segs, ports, endpointTol=endpointTol,
                      bodyTol=bodyTol, portTol=portTol, netSet=netSet)
 
+    # pins an instance record marks as left open on purpose
+    leftOpen = {(record.get("nam"), name) for record in records
+                if isinstance(record, dict) and record.get("type") == "sys"
+                for name in record.get("nc", ())}
     diagnostics = [_adapterDiagnostic(msg) for msg in adapterDiags]
     diagnostics.extend(
         RecordDiagnostic(conflict.kind, "error", conflict.message)
@@ -147,7 +151,8 @@ def checkRecords(records: Iterable[dict],
         if result.portGroup.get(port.id) is None
         # A floating pin carrying a net expression is an intentional
         # inherited connection, not a dangling pin.
-        and port.id not in result.portExprNet)
+        and port.id not in result.portExprNet
+        and (port.owner, port.name) not in leftOpen)
     diagnostics.extend(_danglingEnds(segs, ports, endpointTol, bodyTol,
                                      portTol))
     diagnostics.extend(_paramDiagnostics(records, cachedPinLocator))

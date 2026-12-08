@@ -103,6 +103,9 @@ class schematicEditor(edw.editorWindow):
         self.netNameAction = QAction("Net Name", self)
         self.netNameAction.setToolTip("Set Net Name")
         self.netNameAction.setShortcut(Qt.Key.Key_L)
+        self.noConnectAction = QAction("No Connect", self)
+        self.noConnectAction.setToolTip(
+            "Click a pin to mark it as left open on purpose; click again to clear")
         self.hilightNetAction = QAction("Highlight Net", self)
         self.hilightNetAction.setToolTip("Highlight Selected Net Connections")
         self.hilightNetAction.setCheckable(True)
@@ -177,6 +180,7 @@ class schematicEditor(edw.editorWindow):
         # edit menu
         self.menuEdit.addAction(self.findAction)
         self.menuEdit.addAction(self.netNameAction)
+        self.menuEdit.addAction(self.noConnectAction)
         self.menuEdit.addAction(self.ungroupItemsAction)
         # self.menuEdit.removeAction(self.stretchAction)
 
@@ -259,6 +263,7 @@ class schematicEditor(edw.editorWindow):
         self.removeProbeNetAction.triggered.connect(self.removeProbeNetClick)
         self.removeAllProbesAction.triggered.connect(self.removeAllProbesClick)
         self.netNameAction.triggered.connect(self.createNetNameClick)
+        self.noConnectAction.triggered.connect(self.noConnectClick)
         self.selectDeviceAction.triggered.connect(self.selectDeviceClick)
         self.selectNetAction.triggered.connect(self.selectNetClick)
         self.selectPinAction.triggered.connect(self.selectPinClick)
@@ -731,6 +736,10 @@ class schematicEditor(edw.editorWindow):
             self.centralW.scene._netNameAuto = None
             self.centralW.scene.editModes.setMode('nameNet')
         self.messageLine.setText("Select a net to attach the name")
+
+    def noConnectClick(self, s=None):
+        self.centralW.scene.editModes.setMode('noConnect')
+        self.messageLine.setText("Click a pin to mark it as left open")
 
     def hilightNetClick(self, s):
         self.centralW.scene.hilightNets()
