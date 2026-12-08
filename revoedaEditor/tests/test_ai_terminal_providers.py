@@ -5,6 +5,7 @@
 
 """AI terminal: provider replies, request guards and key storage."""
 
+import os
 import sys
 import types
 
@@ -144,7 +145,8 @@ def test_keys_prefer_the_keyring_and_move_out_of_the_file(tmp_path, monkeypatch)
     fileOnly = ai_terminal.EncryptedKeyStore(tmp_path)
     fileOnly.setKey("anthropic", "sk-old-file-key")
     assert fileOnly.vaultPath.is_file()
-    assert (fileOnly.vaultPath.stat().st_mode & 0o077) == 0
+    if os.name == "posix":  # permission bits mean nothing on Windows
+        assert (fileOnly.vaultPath.stat().st_mode & 0o077) == 0
 
     ring = _FakeKeyring()
     store = ai_terminal.EncryptedKeyStore(tmp_path, useKeyring=True)

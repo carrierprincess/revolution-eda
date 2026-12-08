@@ -10,6 +10,9 @@ import pytest
 import revoedaEditor.backend.bundledSimulators as bundled
 import revoedaEditor.features.sim as sim
 
+# the stand-in simulator is a shell script; the real one is run from the Windows package
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="stand-in simulator is a shell script")
+
 
 @pytest.fixture
 def shipped(tmp_path, monkeypatch):

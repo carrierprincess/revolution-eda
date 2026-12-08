@@ -1,5 +1,6 @@
 """Design rule and layout-against-netlist checks run from the command line."""
 
+import os
 import io
 import json
 import subprocess
@@ -127,11 +128,20 @@ def test_a_netlist_that_includes_the_cell_is_followed(tmp_path, monkeypatch):
     assert status == 2
 
 
+def bareEnvironment(home) -> dict:
+    """Only what a process needs to start, with its home in a scratch folder."""
+    if os.name == "posix":
+        return {"PATH": "/usr/bin:/bin", "HOME": str(home)}
+    keep = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "COMSPEC", "PATHEXT")
+    return {**{k: os.environ[k] for k in keep if k in os.environ},
+            "USERPROFILE": str(home), "HOME": str(home)}
+
+
 def test_the_launcher_runs_a_check_without_a_window_and_exits_with_the_verdict(tmp_path):
     bad = layout(tmp_path, extra=NARROW)
     done = subprocess.run(
         [sys.executable, str(SOURCE / "revoeda.py"), "drc", str(bad), "--pdk", str(KIT), "--quiet"],
         capture_output=True, text=True, timeout=120, cwd=tmp_path,
-        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)})  # no display, no project
+        env=bareEnvironment(tmp_path))  # no display, no project
     assert done.returncode == 1, done.stderr
     assert done.stdout.startswith("DRC inv: 3 violations of 3 rules")
