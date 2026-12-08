@@ -1530,6 +1530,7 @@ class WaveformPlotWindow(QMainWindow):
         self.calcEdit = QLineEdit()
         self.calcEdit.setPlaceholderText("e.g. db20(v('out')) — Enter for the value")
         self.calcEdit.returnPressed.connect(self.evaluateCalc)
+        self.calcEdit.setMinimumWidth(240)  # room to type in when the window is narrow
         row.addWidget(self.calcEdit, 2)
         known = set(SignalCalculator.FUNCTIONS)
         for label, function in self.CALC_BUTTONS:

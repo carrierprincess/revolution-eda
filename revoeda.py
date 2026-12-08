@@ -350,6 +350,9 @@ class revoedaApp(QApplication):
     def __init__(self, *args, projectDir: Path | None = None, showSplash: bool = False,
                  **kwargs):
         super().__init__(*args, **kwargs)
+        # before any window exists, so everything is built in the right colors
+        import revoedaEditor.gui.theme as theme
+        self.themeName = theme.apply(self)
         self.basePath = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)).resolve()
         app_icon_path = self.basePath / "revoedaEditor" / "resources" / "revoedaLogo.png"
         if app_icon_path.is_file():
@@ -878,8 +881,8 @@ def main():
                     showSplash=args.switching)
     style_map = {"Windows": "Fusion", "Linux": "Fusion", "Darwin": "macOS"}
     style = style_map.get(platform.system())
-    if style:
-        app.setStyle(style)
+    if style and app.themeName == "system":
+        app.setStyle(style)  # the dark and light themes have set their own
 
     # Window title is now set by ProjectManager.open_project()
     if args.smoke_test:
