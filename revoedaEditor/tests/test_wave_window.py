@@ -703,3 +703,18 @@ def test_bare_node_names_in_a_results_file_read_as_voltages(tmp_path):
     path.write_text(text)
     names = list(plot.loadSimulationFile(path).runs[0].vectors)
     assert names == ["time", "v(vout)", "v(vin)", "vsup#branch", "v(X1.M1:GP)"]
+
+
+def test_measurements_are_laid_out_as_colored_tables():
+    page = plot.readoutHtml(["v(out):  pk-pk=1.2 V  avg=600 mV", "v(in):  pk-pk=1 V  avg=500 mV",
+                             "A note about the plot."], {"v(out)": "#38bdf8"})
+    assert page.count("<table") == 1 and page.count("<tr>") == 3  # a heading and two rows
+    assert "#38bdf8" in page and "pk-pk" in page and "A note about the plot." in page
+
+
+def test_a_swept_reflection_is_drawn_as_a_curve_through_its_points():
+    f = np.logspace(7, 10, 31)
+    gamma = 0.5 * np.exp(1j * np.linspace(0.0, 3.0, 31))
+    drawn = plot.smoothed(gamma, f)
+    assert len(drawn) == 30 * 12 + 1 and np.allclose(drawn[::12], gamma)
+    assert np.max(np.abs(np.abs(drawn) - 0.5)) < 2e-3  # stays on the arc between them

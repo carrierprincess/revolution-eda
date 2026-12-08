@@ -26,6 +26,7 @@ Provides:
 from __future__ import annotations
 
 import csv
+import html
 import math
 import re
 import struct
@@ -1222,6 +1223,79 @@ def spectrumDataset(dataset: "SimulationDataset", expressions: list[str]) -> "Si
     return made
 
 
+def readoutHtml(lines: list[str], colors: dict[str, str] | None = None) -> str:
+    """Measurement lines as tables: a line reads ``name:  key=value  key=value``
+    and lines with the same keys share a table, one row each, the name in
+    the color of its trace. Any other line is a note under the tables."""
+    colors = colors or {}
+    tables: list[tuple[tuple[str, ...], list[tuple[str, list[str]]]]] = []
+    notes: list[str] = []
+    for line in lines:
+        name, mark, rest = line.partition(":  ")
+        pairs = [part.partition("=") for part in re.split(r"\s{2,}", rest.strip()) if part]
+        if not mark or not pairs or any(not eq for _k, eq, _v in pairs):
+            notes.append(line)
+            continue
+        keys = tuple(key for key, _eq, _value in pairs)
+        if not tables or tables[-1][0] != keys:
+            tables.append((keys, []))
+        tables[-1][1].append((name, [value for _key, _eq, value in pairs]))
+
+    def cell(text, style=""):
+        return f'<td style="padding:2px 14px 2px 0;{style}">{html.escape(text)}</td>'
+
+    out = []
+    for keys, rows in tables:
+        out.append('<table cellspacing="0" style="margin-bottom:4px">')
+        out.append("<tr>" + cell("") + "".join(
+            cell(key, "color:#8b98a9;font-size:small") for key in keys) + "</tr>")
+        for name, values in rows:
+            color = next((c for trace, c in colors.items() if name.startswith(trace)), "")
+            dot = f'<span style="color:{color}">&#9679;</span> ' if color else ""
+            out.append(f'<tr><td style="padding:2px 14px 2px 0;font-weight:600">{dot}'
+                       f"{html.escape(name)}</td>"
+                       + "".join(cell(value, "font-family:monospace") for value in values)
+                       + "</tr>")
+        out.append("</table>")
+    for note in notes:
+        out.append(f'<div style="color:#8b98a9">{html.escape(note)}</div>')
+    return "".join(out)
+
+
+class _Readout(QLabel):
+    """The measurements over a plot. Given plain lines, it shows them as
+    colored tables; ``text()`` still gives the lines, to copy or to test."""
+
+    def __init__(self):
+        super().__init__("")
+        self._plain = ""
+        self.setTextFormat(Qt.TextFormat.RichText)
+        self.setWordWrap(True)
+        self.setStyleSheet("padding: 4px 6px;")
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+    def setText(self, text: str, colors: dict[str, str] | None = None) -> None:
+        self._plain = text
+        super().setText(readoutHtml(text.split("\n") if text else [], colors))
+
+    def text(self) -> str:
+        return self._plain
+
+
+def smoothed(points: np.ndarray, along: np.ndarray, factor: int = 12) -> np.ndarray:
+    """A swept complex result drawn through its points as a curve rather
+    than as straight pieces: the points stay on it, more are put between."""
+    points = np.asarray(points, dtype=complex)
+    along = np.asarray(np.real(along), dtype=float)
+    if len(points) < 4 or len(points) > 400 or np.any(np.diff(along) <= 0):
+        return points
+    from scipy.interpolate import PchipInterpolator
+    axis = np.log10(along) if along[0] > 0 else along
+    fine = np.linspace(axis[0], axis[-1], (len(points) - 1) * factor + 1)
+    return (PchipInterpolator(axis, points.real)(fine)
+            + 1j * PchipInterpolator(axis, points.imag)(fine))
+
+
 def _tracePen(color, width: float):
     """The pen a trace is drawn with: round joins and ends, so a steep edge
     is one smooth stroke instead of a stair of segments."""
@@ -1254,9 +1328,7 @@ class _PlotTab(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
         # what the first trace measures to, read off above the plot
-        self.readout = QLabel("")
-        self.readout.setStyleSheet("font-family: monospace; padding: 3px;")
-        self.readout.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.readout = _Readout()
         layout.addWidget(self.readout)
         self.graphicsWidget = pg.GraphicsLayoutWidget()
         self.graphicsWidget.setAntialiasing(True)  # smooth edges on every trace
@@ -1401,7 +1473,8 @@ class _PlotTab(QWidget):
             self.primaryPlot.setYRange(top - 140.0, top + 5.0, padding=0)
         if self.kind == "sparam":
             measured = measureSParams(self.dataset.runs[0])
-        self.readout.setText("\n".join(measured))
+        self.readout.setText("\n".join(measured),
+                             {name: color.name() for name, _curve, color in self.curves})
         self.readout.setVisible(bool(measured))
 
         if self.cursorsVisible:
@@ -1441,8 +1514,9 @@ class _PlotTab(QWidget):
                 gamma = np.asarray(res, dtype=complex)
                 color = QColor(palette[counter % len(palette)])
                 traceName = f"{expr} [{run.label}]" if run.label else expr
-                curve = p.plot(np.real(gamma), np.imag(gamma), pen=_tracePen(color, 2.4), antialias=True,
-                               name=traceName)
+                drawn = smoothed(gamma, run.x)
+                curve = p.plot(np.real(drawn), np.imag(drawn), pen=_tracePen(color, 2.6),
+                               antialias=True, name=traceName)
                 middle = len(gamma) // 2
                 dot = pg.ScatterPlotItem([gamma[middle].real], [gamma[middle].imag], size=9,
                                          brush=pg.mkBrush(color), pen=pg.mkPen(None))
@@ -1453,8 +1527,9 @@ class _PlotTab(QWidget):
                 counter += 1
                 if len(measured) < 4:
                     measured.append(
-                        f"{traceName} at {_eng(float(run.x[middle]), 'Hz')}:  "
-                        f"|G|={abs(gamma[middle]):.3f} at {math.degrees(np.angle(gamma[middle])):.1f} deg"
+                        f"{traceName}:  at={_eng(float(run.x[middle]), 'Hz')}"
+                        f"  |G|={abs(gamma[middle]):.3f}"
+                        f"  angle={math.degrees(np.angle(gamma[middle])):.1f} deg"
                         f"  Z={impedanceText(complex(gamma[middle]))}")
         self.noiseCircles = []
         if self.dataset.runs and len(self.dataset.runs[0].x):
@@ -1482,7 +1557,7 @@ class _PlotTab(QWidget):
                                           brush=pg.mkBrush(None), pen=pg.mkPen(amber, width=2))
                 p.addItem(best)
                 measured.append(
-                    f"Noise at {_eng(float(run.x[middle]), 'Hz')}:  NFmin={nfMin:.2f} dB"
+                    f"Noise:  at={_eng(float(run.x[middle]), 'Hz')}  NFmin={nfMin:.2f} dB"
                     f"  Rn/50={rn / 50.0:.2f}  |Gopt|={abs(gammaOpt):.2f}"
                     f"  best source Z={impedanceText(gammaOpt)}")
                 measured.append("The ring is the source that gives the least noise; each "
@@ -1490,7 +1565,8 @@ class _PlotTab(QWidget):
         p.setRange(xRange=(-1.08, 1.08), yRange=(-1.08, 1.08), padding=0)
         if measured:
             measured.append("Impedances are for 50 ohm ports. The dot on each trace is the frequency read out.")
-        self.readout.setText("\n".join(measured))
+        self.readout.setText("\n".join(measured),
+                             {name: color.name() for name, _curve, color in self.curves})
         self.readout.setVisible(bool(measured))
 
     def _bindLegendClick(self, legend: pg.LegendItem,
