@@ -21,7 +21,8 @@
 #    License: Mozilla Public License 2.0
 #    Licensor: Revolution Semiconductor (Registered in the Netherlands)
 #
-"""Writes the open layout as Magic layout files, from the layout editor."""
+"""Writes the open layout as Magic layout files or as a DEF design, from
+the layout editor."""
 
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QFileDialog
 
+import revoedaEditor.fileio.exportDef as expdef
 import revoedaEditor.fileio.exportMag as expmag
 import revoedaEditor.fileio.magicTech as mtech
 import revoedaEditor.gui.layoutTinyTapeout as ltt
@@ -53,6 +55,26 @@ def techFile(parent) -> str | None:
     return picked or None
 
 
+def plainNames(editor, library) -> dict:
+    """The library's cells under the names they have in the project. A
+    placed cell is exported as ``<library>_<cell>_<view>`` to keep cells of
+    different libraries apart; files for other tools want the cell's own
+    name, which is used wherever two cells do not end up sharing it."""
+    libraries = sorted(getattr(editor, "libraryDict", {}) or {}, key=len, reverse=True)
+    names, taken = {}, set()
+    for cell in library.cells:
+        plain = cell.name
+        for name in libraries:
+            if plain.startswith(f"{name}_") and plain.endswith("_layout"):
+                plain = plain[len(name) + 1:-len("_layout")]
+                break
+        if plain in taken:
+            plain = cell.name
+        taken.add(plain)
+        names[cell.name] = plain
+    return names
+
+
 def exportMag(editor, folder=None, tech=None):
     """Write the open layout and the cells it places as ``.mag`` files in a
     folder. Returns the writer's report, or None when nothing was chosen."""
@@ -65,8 +87,30 @@ def exportMag(editor, folder=None, tech=None):
         if not folder:
             return None
     library, top = ltt.sceneLibrary(editor)
-    report = expmag.write(library, folder, tech)
+    report = expmag.write(library, folder, tech, names=plainNames(editor, library))
     for line in report.lines():
         editor.logger.info(f"Magic layout export: {line}")
     editor.logger.info(f"Magic layout export: top cell {top.name} in {folder}")
+    return report
+
+
+def exportDef(editor, path=None, tech=None):
+    """Write the open layout as a DEF design: the cells it places, its pins
+    and its wiring as nets. Returns the writer's report, or None when
+    nothing was chosen."""
+    tech = tech or techFile(editor)
+    if not tech:
+        return None
+    if path is None:
+        path, _ = QFileDialog.getSaveFileName(
+            editor, "DEF File", str(Path(editor.gdsExportDirObj) / f"{editor.cellName}.def"),
+            "DEF (*.def)")
+        if not path:
+            return None
+    library, top = ltt.sceneLibrary(editor)
+    for cell, plain in zip(library.cells, plainNames(editor, library).values()):
+        cell.name = plain
+    report = expdef.write(library, top.name, path, tech)
+    for line in report.lines():
+        editor.logger.info(f"DEF export: {line}")
     return report

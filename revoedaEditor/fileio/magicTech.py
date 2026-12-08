@@ -101,6 +101,8 @@ class Tech:
     contacts: dict = field(default_factory=dict)  # contact type -> the types it joins
     aliases: dict = field(default_factory=dict)
     painting: dict = field(default_factory=dict)  # (layer there, layer painted) -> what results
+    lefLayers: dict = field(default_factory=dict)  # LEF/DEF layer name -> drawn layer
+    lefObstructions: dict = field(default_factory=dict)  # the same, for blockages
     output: dict = field(default_factory=dict)  # style name -> Style
     input: dict = field(default_factory=dict)
     notes: Counter = field(default_factory=Counter)
@@ -268,14 +270,31 @@ def readTech(path) -> Tech:
             tech.contacts[tech.types[words[0]]] = {
                 tech.types[name] for name in words[1:] if name in tech.types}
     for words in sections.get("compose", []):
+        if words[0] == "paint" and len(words) >= 4:
+            # painting one layer over another can leave several, one to a plane
+            there, new = tech.types.get(words[1]), tech.types.get(words[2])
+            left = tuple(tech.types.get(name) for name in words[3].split(","))
+            if there and new and None not in left:
+                tech.painting[(there, new)] = left if len(left) > 1 else left[0]
+            continue
         names = [tech.types.get(name) for name in words[1:4]]
         if len(names) < 3 or None in names:
             continue
         if words[0] == "compose":  # either painted over the other gives the first
             tech.painting[(names[1], names[2])] = names[0]
             tech.painting[(names[2], names[1])] = names[0]
-        elif words[0] == "paint":
-            tech.painting[(names[0], names[1])] = names[2]
+    for words in sections.get("lef", []):
+        kind = tech.types.get(words[1]) if len(words) > 1 else None
+        if kind is None:
+            continue
+        # the names the place-and-route files use come first; the drawn
+        # layer's own name is understood too
+        if words[0] in ("obs", "obstruction"):
+            for name in words[2:]:
+                tech.lefObstructions.setdefault(name, kind)
+        else:
+            for name in words[2:] + words[1:2]:
+                tech.lefLayers.setdefault(name, kind)
     _styles(sections.get("cifoutput", []), tech.output)
     _styles(sections.get("cifinput", []), tech.input)
     return tech
@@ -1024,6 +1043,95 @@ def masks(tech: Tech, style: Style, paint: dict, labels: list = (), properties: 
 # ---------------------------------------------------------------------------
 # drawn layers from masks
 
+class Paint:
+    """Drawn layers built up the way painting builds them: each new shape
+    replaces what it lands on in the planes it shares, unless the technology
+    says the two combine or the one beneath stays."""
+
+    def __init__(self, tech: Tech):
+        self.tech = tech
+        self._regions: dict = {}
+
+    def add(self, kind: str, region: list) -> None:
+        tech, regions = self.tech, self._regions
+        now = _merged(region)
+        if not now:
+            return
+        for there in list(regions):
+            if there == kind or not (tech.planesOf(there) & tech.planesOf(kind)):
+                continue
+            shared = _common(regions[there], now)
+            if not shared:
+                continue
+            left = tech.painted(there, kind)
+            if not left:
+                continue
+            if left == there:
+                now = _less(now, shared)
+                continue
+            left = left if isinstance(left, tuple) else (left,)
+            regions[there] = _less(regions[there], shared)
+            if kind not in left:
+                now = _less(now, shared)
+            for other in left:
+                if other != kind:
+                    regions[other] = _both(regions.get(other, []), shared)
+        regions[kind] = _both(regions.get(kind, []), now)
+
+    @property
+    def layers(self) -> dict:
+        return {kind: region for kind, region in self._regions.items() if region}
+
+
+def maskLayers(tech: Tech, style: Style) -> dict:
+    """For each drawn layer, the stream numbers its shapes, its pin shapes
+    and its text are written on: {layer: {"draw": .., "pin": .., "text": ..}}.
+    The cell outline's numbers are under the key ""."""
+    plain = {"calma", "squares", "squares-grid", "slots", "render", "min-width", "gridlimit"}
+    found: dict = {}
+    outlines = set()  # working layers that are the cell's outline
+    for block in style.blocks:
+        words = {word for word, _rest in block.steps}
+        if "boundary" in words and words <= plain | {"boundary"}:
+            outlines.add(block.name)
+        if block.temporary or block.numbers is None:
+            continue
+        if words <= plain | {"boundary"} and (block.name in outlines or block.start in outlines):
+            found.setdefault("", {}).setdefault("draw", block.numbers)
+            continue
+        start = ",".join([block.start] + [rest[0] for word, rest in block.steps
+                                          if word == "or" and rest])
+        if not all(word.lstrip("*") in tech.types or word in tech.aliases
+                   for word in start.split(",") if word):
+            continue  # made from other working layers, not straight from drawn ones
+        for word, rest in block.steps:
+            if word == "labels" and rest:
+                which = "pin" if "port" in rest[1:] else "text"
+                for kind in tech.expand(rest[0]):
+                    found.setdefault(kind, {}).setdefault(which, block.numbers)
+        if words <= plain | {"or"} and block.start:
+            cuts = bool(words & {"squares", "squares-grid", "slots"})
+            for kind in tech.expand(start):
+                # a contact is on its metals' layers too; its own layer is the one that cuts
+                if kind in tech.contacts and not cuts:
+                    continue
+                found.setdefault(kind, {}).setdefault("draw", block.numbers)
+    return found
+
+
+def contactBox(tech: Tech, style: Style, kind: str, cut: tuple) -> tuple:
+    """The box to draw on a contact layer so that the rules cut exactly the
+    opening given: the opening and the border the cut rule keeps around it."""
+    seeds = set()
+    for word, rest in style.lines:
+        if word in ("layer", "templayer"):
+            seeds = tech.expand(rest[1]) if len(rest) > 1 else set()
+        elif word in ("squares", "squares-grid") and kind in seeds and rest:
+            border = int(float(rest[0])) if len(rest) > 1 else 0
+            return cut[0] - border, cut[1] - border, cut[2] + border, cut[3] + border
+    return cut
+
+
 @dataclass
 class Drawn:
     paint: dict = field(default_factory=dict)  # drawn layer -> region, in nanometers
@@ -1075,11 +1183,11 @@ def drawn(tech: Tech, style: Style, shapes: dict, texts: list = ()) -> Drawn:
         return region
 
     textTo: dict = {}  # mask layer name -> [(drawn layer, "", "text" or "port")]
-    order = []
     current, temporary, now = None, True, []
 
+    painter = Paint(tech)
+
     def finish():
-        nonlocal now
         if current is None:
             return
         if temporary:
@@ -1089,27 +1197,7 @@ def drawn(tech: Tech, style: Style, shapes: dict, texts: list = ()) -> Drawn:
         if kind is None:
             result.notes[f"layer not in the technology: {current}"] += 1
             return
-        if not now:
-            return
-        for there in list(result.paint):
-            if there == kind or not (tech.planesOf(there) & tech.planesOf(kind)):
-                continue
-            shared = _common(result.paint[there], now)
-            if not shared:
-                continue
-            left = tech.painted(there, kind)
-            if not left:
-                continue
-            if left == there:
-                now = _less(now, shared)
-                continue
-            result.paint[there] = _less(result.paint[there], shared)
-            if left != kind:
-                now = _less(now, shared)
-                result.paint[left] = _both(result.paint.get(left, []), shared)
-        if kind not in result.paint:
-            order.append(kind)
-        result.paint[kind] = _both(result.paint.get(kind, []), now)
+        painter.add(kind, now)
 
     for word, rest in style.lines:
         if word in ("layer", "templayer"):
@@ -1140,7 +1228,7 @@ def drawn(tech: Tech, style: Style, shapes: dict, texts: list = ()) -> Drawn:
         else:
             result.notes[f"rule step not carried out: {word}"] += 1
     finish()
-    result.paint = {kind: result.paint[kind] for kind in order if result.paint.get(kind)}
+    result.paint = painter.layers
 
     taken = set()
     pins = {}  # drawn layer -> boxes of its pin shapes

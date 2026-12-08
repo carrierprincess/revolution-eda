@@ -296,7 +296,10 @@ class gdsImporter:
                 layoutInstance.cellName = cellItem.cellName
                 layoutInstance.viewName = viewItem.viewName
                 layoutInstance.counter = counter
-                layoutInstance.instanceName = f"I{counter}"
+                # property 61 is where layout files usually carry an instance's name
+                given = ref.get_gds_property(61) if len(offsets) == 1 else None
+                given = (given or "").rstrip("\x00 ")  # text in these files is padded to even length
+                layoutInstance.instanceName = given or f"I{counter}"
                 origin = self._scenePoint(
                     (ref.origin[0] + offset[0], ref.origin[1] + offset[1]))
                 angle = math.degrees(ref.rotation or 0.0)

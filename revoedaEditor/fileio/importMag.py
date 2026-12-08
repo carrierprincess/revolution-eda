@@ -237,15 +237,7 @@ def library(paths, techFile=None, searchPaths=(), styleName: str = "") -> tuple:
         if cell.slanted:
             report.notes["cells with slanted shapes: layers that are grown from them "
                          "may differ a little at the slanted edges"] += 1
-        target = gdstk.Cell(name)
-        for (layer, datatype), polygons in sorted(result.shapes.items()):
-            for polygon in polygons:
-                target.add(gdstk.Polygon([(x / 1000, y / 1000) for x, y in polygon.points],
-                                         layer=layer, datatype=datatype))
-        for layer, datatype, text, x, y, height in result.texts:
-            # the editor's plain labels carry no size: they get the kits' usual small one
-            target.add(gdstk.Label(text, (x / 1000, y / 1000), layer=layer, texttype=datatype,
-                                   magnification=(height / 1000) or 0.125))
+        target = cellOf(name, result)
         built[name] = target
         made.add(target)
         report.cells.append(name)
@@ -267,6 +259,20 @@ def library(paths, techFile=None, searchPaths=(), styleName: str = "") -> tuple:
                      "so shapes that only meet across a cell's edge are not joined"] += \
             sum(1 for cell in cells.values() if cell.uses)
     return made, report
+
+
+def cellOf(name: str, result: mtech.Masks) -> gdstk.Cell:
+    """A layout cell, in microns, from the masks worked out for it."""
+    target = gdstk.Cell(name)
+    for (layer, datatype), polygons in sorted(result.shapes.items()):
+        for polygon in polygons:
+            target.add(gdstk.Polygon([(x / 1000, y / 1000) for x, y in polygon.points],
+                                     layer=layer, datatype=datatype))
+    for layer, datatype, text, x, y, height in result.texts:
+        # the editor's plain labels carry no size: they get the kits' usual small one
+        target.add(gdstk.Label(text, (x / 1000, y / 1000), layer=layer, texttype=datatype,
+                               magnification=(height / 1000) or 0.125))
+    return target
 
 
 def _origins(use: Use) -> list:

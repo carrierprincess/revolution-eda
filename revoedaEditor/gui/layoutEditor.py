@@ -131,6 +131,9 @@ class layoutEditor(edw.editorWindow):
         self.exportMagAction = QAction("Export Magic Layout (.mag)...", self)
         self.exportMagAction.setToolTip(
             "Write this layout and the cells it places as .mag files")
+        self.exportDefAction = QAction("Export DEF...", self)
+        self.exportDefAction.setToolTip(
+            "Write this layout as a DEF design: placed cells, pins, and wiring as nets")
         self.exportGDSAction.setToolTip("Export OAS from Layout")
         self.sdlLoadAction = QAction("Load from Schematic...", self)
         self.sdlLoadAction.setToolTip("Create layout instances from schematic")
@@ -219,6 +222,7 @@ class layoutEditor(edw.editorWindow):
         self.exportUtilitiesMenu.addAction(self.exportGDSAction)
         self.exportUtilitiesMenu.addAction(self.exportOASAction)
         self.exportUtilitiesMenu.addAction(self.exportMagAction)
+        self.exportUtilitiesMenu.addAction(self.exportDefAction)
         self.menuUtilities.insertMenu(
             self.cellAccessMenu.menuAction(), self.exportUtilitiesMenu
         )
@@ -309,6 +313,7 @@ class layoutEditor(edw.editorWindow):
         self.createRectAction.triggered.connect(self.createRectClick)
         self.exportGDSAction.triggered.connect(self.exportGDSClick)
         self.exportMagAction.triggered.connect(lambda: lmag.exportMag(self))
+        self.exportDefAction.triggered.connect(lambda: lmag.exportDef(self))
         self.tinyTapeoutTileAction.triggered.connect(lambda: ltt.newTile(self))
         self.tinyTapeoutWriteAction.triggered.connect(lambda: ltt.writeSubmission(self))
         self.exportOASAction.triggered.connect(self.exportOASClick)

@@ -270,6 +270,9 @@ class gdsExporter:
             x_reflection=x_reflection,
             **ref_kwargs,
         )
+        if getattr(item, "instanceName", ""):
+            # property 61 is where layout files usually carry an instance's name
+            ref.set_gds_property(61, str(item.instanceName))
         parentCell.add(ref)
 
     def _processRectPin(self, item, parentCell, offset: Tuple[float, float] = (0.0, 0.0),

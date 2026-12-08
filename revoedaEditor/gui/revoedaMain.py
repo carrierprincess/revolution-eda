@@ -8,6 +8,8 @@ import json
 import logging
 import os
 import re
+
+import gdstk
 import shutil
 from datetime import date, timedelta
 from functools import partial
@@ -73,6 +75,9 @@ import revoedaEditor.fileio.importEDIF as impedif
 import revoedaEditor.fileio.importGDS as igds
 import revoedaEditor.fileio.importLayp as imlyp
 import revoedaEditor.fileio.importMag as impmag
+import revoedaEditor.fileio.importLefDef as implef
+import revoedaEditor.fileio.lefDef as lefdef
+import revoedaEditor.gui.layoutMagExport as lmag
 import revoedaEditor.fileio.magicTech as mtech
 import revoedaEditor.fileio.importSpectre as impspectre
 import revoedaEditor.fileio.importSpice as impspice
@@ -486,6 +491,7 @@ class MainWindow(QMainWindow):
         self.importTools.addAction(self.importLaypFileAction)
         self.importTools.addAction((self.importXschSymAction))
         self.importTools.addAction(self.importMagAction)
+        self.importTools.addAction(self.importLefDefAction)
         self.importTools.addAction(self.importGDSAction)
         self.importTools.addAction(self.importEDIFAction)
         self.pluginsMenu.addAction(self.setupPluginsAction)
@@ -557,6 +563,9 @@ class MainWindow(QMainWindow):
         self.importMagAction = QAction(importVerilogaIcon, "Import Magic Layouts (.mag)...", self)
         self.importMagAction.setToolTip(
             "Read .mag layouts as mask layers, by the rules of the kit's technology file")
+        self.importLefDefAction = QAction(importVerilogaIcon, "Import LEF/DEF...", self)
+        self.importLefDefAction.setToolTip(
+            "Read LEF cell abstracts, and DEF designs placed and wired with them, as layouts")
         self.importGDSAction = QAction(importVerilogaIcon, "Import GDS...", self)
         self.importGDSAction.setToolTip("Import GDS to Layout")
         self.importEDIFAction = QAction(
@@ -650,6 +659,7 @@ class MainWindow(QMainWindow):
         self.importLaypFileAction.triggered.connect(self.importLaypClick)
         self.importXschSymAction.triggered.connect(self.importXschSymClick)
         self.importMagAction.triggered.connect(self.importMagClick)
+        self.importLefDefAction.triggered.connect(self.importLefDefClick)
         self.optionsAction.triggered.connect(self.optionsClick)
         self.importGDSAction.triggered.connect(self.importGDSClick)
         self.importEDIFAction.triggered.connect(self.importEDIFClick)
@@ -1608,6 +1618,72 @@ class MainWindow(QMainWindow):
         importer.importGDS()
         for line in report.lines():
             self.logger.info(f"Magic layout import: {line}")
+        return report
+
+    def importLefDefClick(self):
+        files, _ = QFileDialog.getOpenFileNames(
+            self, "Import LEF/DEF (pick the LEF files a DEF needs along with it)",
+            str(self.runPath), "LEF and DEF (*.lef *.tlef *.def)")
+        if files:
+            self.importLefDefFiles(files)
+
+    def importLefDefFiles(self, files, libraryName=None, techFile=None):
+        """Read LEF cell abstracts and DEF designs into a layout library of
+        this project. With only LEF files, every cell abstract becomes a
+        layout; with a DEF, the design does, placing the abstracts it uses.
+        A cell that already has a layout in the library keeps it. Returns
+        the import's report, or None when there is no technology file."""
+        files = [Path(file) for file in files]
+        designs = [file for file in files if file.suffix.lower() == ".def"]
+        abstracts = [file for file in files if file not in designs]
+        techFile = techFile or lmag.techFile(self)
+        if not techFile:
+            return None
+        try:
+            lef = implef.readLefFiles(abstracts)
+            report = implef.Report()
+            made = gdstk.Library(unit=1e-6, precision=1e-9)
+            tops = []
+            if designs:
+                for file in designs:
+                    design = lefdef.readDef(file.read_text(encoding="utf-8", errors="replace"))
+                    one, top, oneReport = implef.defLibrary(design, lef, techFile)
+                    tops.append(top)
+                    report.cells += oneReport.cells
+                    report.notes.update(oneReport.notes)
+                    have = {cell.name for cell in made.cells}
+                    made.add(*[cell for cell in one.cells if cell.name not in have])
+            else:
+                made, report = implef.lefLibrary(lef, techFile)
+        except Exception as e:
+            self.logger.error(f"LEF/DEF import failed: {e}")
+            return None
+        libraryName = libraryName or re.sub(r"[^A-Za-z0-9_.\-]", "_", files[0].parent.name) \
+            or "lefImport"
+        libraryPath = Path(self.libraryDict.get(libraryName)
+                           or self.runPath / "libraries" / libraryName)
+        libraryPath.mkdir(parents=True, exist_ok=True)
+        libraryPath.joinpath("revoeda.lib").touch(exist_ok=True)
+        self.libraryDict[libraryName] = libraryPath
+        self.libraryBrowser.writeLibDefFile(
+            self.libraryDict, self.libraryBrowser.libFilePath)
+        model = self.libraryBrowser.designView.libraryModel
+        libItem = libm.getLibItem(model, libraryName) or model.addLibraryToModel(libraryPath)
+        kept = 0
+        for cell in made.cells:
+            layout = libraryPath.joinpath(cell.name, "layout.json")
+            if cell.name in tops:  # a design read again replaces its earlier layout
+                layout.unlink(missing_ok=True)
+            elif layout.exists():  # a cell's own layout is worth more than its abstract
+                cell.remove(*cell.polygons, *cell.paths, *cell.labels, *cell.references)
+                kept += 1
+        if kept:
+            report.notes["cells that already had a layout: kept as they were"] = kept
+        importer = igds.gdsImporter(self, files[0], libItem, library=made)
+        importer.mergeMode = True
+        importer.importGDS()
+        for line in report.lines():
+            self.logger.info(f"LEF/DEF import: {line}")
         return report
 
     def importGDSClick(self):
