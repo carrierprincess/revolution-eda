@@ -7,20 +7,14 @@
   "tap": "tap.drawing",
   "poly": "poly.drawing",
   "licon1": "licon1.drawing",
-  "li1": "li1.drawing",
   "mcon": "mcon.drawing",
-  "met1": "met1.drawing",
   "via": "via.drawing",
-  "met2": "met2.drawing",
   "hvi": "hvi.drawing",
   "lvtn": "lvtn.drawing",
   "hvtp": "hvtp.drawing",
   "via2": "via2.drawing",
-  "met3": "met3.drawing",
   "via3": "via3.drawing",
-  "met4": "met4.drawing",
   "via4": "via4.drawing",
-  "met5": "met5.drawing",
   "rpm": "rpm.drawing",
   "urpm": "urpm.drawing",
   "capm": "capm.drawing",
@@ -32,9 +26,145 @@
   "vpp_id": "capacitor.drawing",
   "coil_id": "inductor.drawing",
   "photo_id": "areaid.photodiode",
-  "sonos": "sonos.drawing"
+  "sonos": "sonos.drawing",
+  "li1_all": "li1.drawing",
+  "li1_resid": "li1.res",
+  "li1_short": "li1.short",
+  "met1_all": "met1.drawing",
+  "met1_resid": "met1.res",
+  "met1_short": "met1.short",
+  "met2_all": "met2.drawing",
+  "met2_resid": "met2.res",
+  "met2_short": "met2.short",
+  "met3_all": "met3.drawing",
+  "met3_resid": "met3.res",
+  "met3_short": "met3.short",
+  "met4_all": "met4.drawing",
+  "met4_resid": "met4.res",
+  "met4_short": "met4.short",
+  "met5_all": "met5.drawing",
+  "met5_resid": "met5.res",
+  "met5_short": "met5.short",
+  "dnwell": "dnwell.drawing",
+  "hvtr": "hvtr.drawing",
+  "stdcell": "areaid.standardc",
+  "core": "areaid.core",
+  "esd": "areaid.esd",
+  "edid": "areaid.extendedDrain",
+  "lvid": "areaid.lowVoltage",
+  "diff_resid": "diff.res",
+  "pwell_resid": "pwell.res",
+  "poly_short": "poly.short"
  },
  "derived": [
+  [
+   "li1_mark",
+   "or",
+   "li1_resid",
+   "li1_short"
+  ],
+  [
+   "rli1",
+   "and",
+   "li1_all",
+   "li1_mark"
+  ],
+  [
+   "li1",
+   "not",
+   "li1_all",
+   "li1_mark"
+  ],
+  [
+   "met1_mark",
+   "or",
+   "met1_resid",
+   "met1_short"
+  ],
+  [
+   "rmet1",
+   "and",
+   "met1_all",
+   "met1_mark"
+  ],
+  [
+   "met1",
+   "not",
+   "met1_all",
+   "met1_mark"
+  ],
+  [
+   "met2_mark",
+   "or",
+   "met2_resid",
+   "met2_short"
+  ],
+  [
+   "rmet2",
+   "and",
+   "met2_all",
+   "met2_mark"
+  ],
+  [
+   "met2",
+   "not",
+   "met2_all",
+   "met2_mark"
+  ],
+  [
+   "met3_mark",
+   "or",
+   "met3_resid",
+   "met3_short"
+  ],
+  [
+   "rmet3",
+   "and",
+   "met3_all",
+   "met3_mark"
+  ],
+  [
+   "met3",
+   "not",
+   "met3_all",
+   "met3_mark"
+  ],
+  [
+   "met4_mark",
+   "or",
+   "met4_resid",
+   "met4_short"
+  ],
+  [
+   "rmet4",
+   "and",
+   "met4_all",
+   "met4_mark"
+  ],
+  [
+   "met4",
+   "not",
+   "met4_all",
+   "met4_mark"
+  ],
+  [
+   "met5_mark",
+   "or",
+   "met5_resid",
+   "met5_short"
+  ],
+  [
+   "rmet5",
+   "and",
+   "met5_all",
+   "met5_mark"
+  ],
+  [
+   "met5",
+   "not",
+   "met5_all",
+   "met5_mark"
+  ],
   [
    "res_body",
    "and",
@@ -42,10 +172,16 @@
    "poly_res_id"
   ],
   [
+   "poly_mark",
+   "or",
+   "poly_res_id",
+   "poly_short"
+  ],
+  [
    "poly_c",
    "not",
    "poly",
-   "poly_res_id"
+   "poly_mark"
   ],
   [
    "res_high_body",
@@ -90,10 +226,22 @@
    "diff"
   ],
   [
-   "sd",
+   "sd0",
    "not",
    "diff",
    "poly"
+  ],
+  [
+   "sd",
+   "not",
+   "sd0",
+   "diff_resid"
+  ],
+  [
+   "dres",
+   "and",
+   "diff",
+   "diff_resid"
   ],
   [
    "ndiff",
@@ -108,10 +256,22 @@
    "nwell"
   ],
   [
-   "ptap",
+   "ptap0",
    "not",
    "tap",
    "nwell"
+  ],
+  [
+   "ptap",
+   "not",
+   "ptap0",
+   "dnwell"
+  ],
+  [
+   "iptap",
+   "and",
+   "ptap0",
+   "dnwell"
   ],
   [
    "ntap",
@@ -208,6 +368,78 @@
    "and",
    "pdiff",
    "diode_id"
+  ],
+  [
+   "rb_nohigh",
+   "not",
+   "res_body",
+   "rpm"
+  ],
+  [
+   "rb_generic",
+   "not",
+   "rb_nohigh",
+   "urpm"
+  ],
+  [
+   "pshort",
+   "and",
+   "poly",
+   "poly_short"
+  ],
+  [
+   "res_po_body",
+   "or",
+   "rb_generic",
+   "pshort"
+  ],
+  [
+   "dres_n",
+   "not",
+   "dres",
+   "nwell"
+  ],
+  [
+   "dres_p",
+   "and",
+   "dres",
+   "nwell"
+  ],
+  [
+   "ipw0",
+   "not",
+   "dnwell",
+   "nwell"
+  ],
+  [
+   "rpw_body",
+   "and",
+   "pwell_resid",
+   "dnwell"
+  ],
+  [
+   "ipw",
+   "not",
+   "ipw0",
+   "rpw_body"
+  ],
+  [
+   "photo_body",
+   "and",
+   "dnwell",
+   "photo_id"
+  ],
+  [
+   "npn_e",
+   "and",
+   "ndiff",
+   "npn_id"
+  ],
+  [
+   "var_body",
+   "and",
+   "poly",
+   "ntap"
   ]
  ],
  "conductors": [
@@ -224,7 +456,10 @@
   "met4",
   "met5",
   "capm",
-  "cap2m"
+  "cap2m",
+  "dnwell",
+  "ipw",
+  "iptap"
  ],
  "connect": [
   [
@@ -290,6 +525,19 @@
   [
    "ntap",
    "nwell"
+  ],
+  [
+   "licon1",
+   "li1",
+   "iptap"
+  ],
+  [
+   "iptap",
+   "ipw"
+  ],
+  [
+   "nwell",
+   "dnwell"
   ]
  ],
  "substrate": [
@@ -301,49 +549,158 @@
    "gate": "ngate_std",
    "poly": "poly_c",
    "diffusion": "ndiff",
-   "bulk": "substrate"
+   "bulk": "substrate",
+   "flavors": [
+    [
+     "core",
+     "sky130_fd_pr__special_nfet_pass"
+    ]
+   ],
+   "narrow": {
+    "below": 0.42,
+    "within": "stdcell",
+    "model": "sky130_fd_pr__special_nfet_01v8"
+   },
+   "driftWithin": [
+    "edid"
+   ]
   },
   {
    "model": "sky130_fd_pr__nfet_01v8_lvt",
    "gate": "ngate_lvt",
    "poly": "poly_c",
    "diffusion": "ndiff",
-   "bulk": "substrate"
+   "bulk": "substrate",
+   "flavors": [
+    [
+     "sonos",
+     "sky130_fd_bs_flash__special_sonosfet_star"
+    ]
+   ],
+   "driftWithin": [
+    "edid"
+   ]
   },
   {
    "model": "sky130_fd_pr__nfet_g5v0d10v5",
    "gate": "ngate_hv",
    "poly": "poly_c",
    "diffusion": "ndiff",
-   "bulk": "substrate"
+   "bulk": "substrate",
+   "flavors": [
+    [
+     [
+      "edid",
+      "dnwell",
+      "lvtn"
+     ],
+     "sky130_fd_pr__nfet_20v0_nvt"
+    ],
+    [
+     [
+      "edid",
+      "dnwell"
+     ],
+     "sky130_fd_pr__nfet_20v0"
+    ],
+    [
+     "edid",
+     "sky130_fd_pr__nfet_g5v0d16v0"
+    ],
+    [
+     "esd",
+     "sky130_fd_pr__esd_nfet_g5v0d10v5"
+    ],
+    [
+     [
+      "lvtn",
+      "lvid"
+     ],
+     "sky130_fd_pr__nfet_03v3_nvt"
+    ],
+    [
+     "lvtn",
+     "sky130_fd_pr__nfet_05v0_nvt"
+    ]
+   ],
+   "ignoreWithin": [
+    "npn_id",
+    "pnp_id"
+   ],
+   "driftWithin": [
+    "edid"
+   ]
   },
   {
    "model": "sky130_fd_pr__pfet_01v8",
    "gate": "pgate_std",
    "poly": "poly_c",
    "diffusion": "pdiff",
-   "bulk": "nwell"
+   "bulk": "nwell",
+   "flavors": [
+    [
+     "hvtr",
+     "sky130_fd_pr__pfet_01v8_mvt"
+    ]
+   ],
+   "driftWithin": [
+    "edid"
+   ]
   },
   {
    "model": "sky130_fd_pr__pfet_01v8_lvt",
    "gate": "pgate_lvt",
    "poly": "poly_c",
    "diffusion": "pdiff",
-   "bulk": "nwell"
+   "bulk": "nwell",
+   "driftWithin": [
+    "edid"
+   ]
   },
   {
    "model": "sky130_fd_pr__pfet_01v8_hvt",
    "gate": "pgate_hvt",
    "poly": "poly_c",
    "diffusion": "pdiff",
-   "bulk": "nwell"
+   "bulk": "nwell",
+   "flavors": [
+    [
+     "core",
+     "sky130_fd_pr__special_pfet_latch"
+    ]
+   ],
+   "narrow": {
+    "below": 0.42,
+    "within": "stdcell",
+    "model": "sky130_fd_pr__special_pfet_01v8_hvt"
+   },
+   "driftWithin": [
+    "edid"
+   ]
   },
   {
    "model": "sky130_fd_pr__pfet_g5v0d10v5",
    "gate": "pgate_hv",
    "poly": "poly_c",
    "diffusion": "pdiff",
-   "bulk": "nwell"
+   "bulk": "nwell",
+   "flavors": [
+    [
+     "edid",
+     "sky130_fd_pr__pfet_g5v0d16v0"
+    ],
+    [
+     "esd",
+     "sky130_fd_pr__esd_pfet_g5v0d10v5"
+    ]
+   ],
+   "ignoreWithin": [
+    "npn_id",
+    "pnp_id"
+   ],
+   "driftWithin": [
+    "edid"
+   ]
   },
   {
    "model": "sky130_fd_pr__res_high_po",
@@ -356,7 +713,8 @@
     "1.41": "sky130_fd_pr__res_high_po_1p41",
     "2.85": "sky130_fd_pr__res_high_po_2p85",
     "5.73": "sky130_fd_pr__res_high_po_5p73"
-   }
+   },
+   "anyWidth": true
   },
   {
    "model": "sky130_fd_pr__res_xhigh_po",
@@ -369,7 +727,8 @@
     "1.41": "sky130_fd_pr__res_xhigh_po_1p41",
     "2.85": "sky130_fd_pr__res_xhigh_po_2p85",
     "5.73": "sky130_fd_pr__res_xhigh_po_5p73"
-   }
+   },
+   "anyWidth": true
   },
   {
    "model": "sky130_fd_pr__cap_mim_m3_1",
@@ -391,6 +750,13 @@
    "other": "substrate",
    "anode": "other",
    "flavors": [
+    [
+     [
+      "hvi",
+      "lvtn"
+     ],
+     "sky130_fd_pr__diode_pw2nd_05v5_nvt"
+    ],
     [
      "hvi",
      "sky130_fd_pr__diode_pw2nd_11v0"
@@ -430,10 +796,152 @@
    "terminal": "pdiff",
    "base": "nwell",
    "collector": "substrate",
-   "models_by_size": {
-    "0.68": "sky130_fd_pr__pnp_05v5_W0p68L0p68",
-    "3.40": "sky130_fd_pr__pnp_05v5_W3p40L3p40"
+   "models_by_area": {
+    "sky130_fd_pr__pnp_05v5": [
+     [
+      0.45,
+      0.47,
+      "sky130_fd_pr__pnp_05v5_W0p68L0p68"
+     ],
+     [
+      11.55,
+      11.57,
+      "sky130_fd_pr__pnp_05v5_W3p40L3p40"
+     ]
+    ]
    }
+  },
+  {
+   "model": "sky130_fd_pr__npn_05v5",
+   "type": "bjt",
+   "body": "npn_e",
+   "terminal": "ndiff",
+   "base": "ipw",
+   "collector": "dnwell",
+   "flavors": [
+    [
+     "hvi",
+     "sky130_fd_pr__npn_11v0"
+    ]
+   ],
+   "models_by_area": {
+    "sky130_fd_pr__npn_05v5": [
+     [
+      0.99,
+      1.01,
+      "sky130_fd_pr__npn_05v5_W1p00L1p00"
+     ],
+     [
+      1.99,
+      2.01,
+      "sky130_fd_pr__npn_05v5_W1p00L2p00"
+     ]
+    ],
+    "sky130_fd_pr__npn_11v0": [
+     [
+      0.99,
+      1.01,
+      "sky130_fd_pr__npn_11v0_W1p00L1p00"
+     ]
+    ]
+   }
+  },
+  {
+   "model": "sky130_fd_pr__model__parasitic__diode_ps2dn",
+   "type": "dio",
+   "body": "photo_body",
+   "terminal": "dnwell",
+   "other": "substrate",
+   "anode": "other"
+  },
+  {
+   "model": "sky130_fd_pr__cap_var_lvt",
+   "type": "var",
+   "body": "var_body",
+   "poly": "poly_c",
+   "well": "ntap",
+   "flavors": [
+    [
+     "hvtp",
+     "sky130_fd_pr__cap_var_hvt"
+    ],
+    [
+     "hvi",
+     "sky130_fd_pr__cap_var"
+    ]
+   ]
+  },
+  {
+   "model": "sky130_fd_pr__res_generic_po",
+   "type": "res",
+   "body": "res_po_body",
+   "terminal": "poly_c"
+  },
+  {
+   "model": "sky130_fd_pr__res_generic_nd",
+   "type": "res",
+   "body": "dres_n",
+   "terminal": "ndiff",
+   "flavors": [
+    [
+     "hvi",
+     "sky130_fd_pr__res_generic_nd__hv"
+    ]
+   ]
+  },
+  {
+   "model": "sky130_fd_pr__res_generic_pd",
+   "type": "res",
+   "body": "dres_p",
+   "terminal": "pdiff",
+   "flavors": [
+    [
+     "hvi",
+     "sky130_fd_pr__res_generic_pd__hv"
+    ]
+   ]
+  },
+  {
+   "model": "sky130_fd_pr__res_iso_pw",
+   "type": "res",
+   "body": "rpw_body",
+   "terminal": "ipw"
+  },
+  {
+   "model": "sky130_fd_pr__res_generic_l1",
+   "type": "res",
+   "body": "rli1",
+   "terminal": "li1"
+  },
+  {
+   "model": "sky130_fd_pr__res_generic_m1",
+   "type": "res",
+   "body": "rmet1",
+   "terminal": "met1"
+  },
+  {
+   "model": "sky130_fd_pr__res_generic_m2",
+   "type": "res",
+   "body": "rmet2",
+   "terminal": "met2"
+  },
+  {
+   "model": "sky130_fd_pr__res_generic_m3",
+   "type": "res",
+   "body": "rmet3",
+   "terminal": "met3"
+  },
+  {
+   "model": "sky130_fd_pr__res_generic_m4",
+   "type": "res",
+   "body": "rmet4",
+   "terminal": "met4"
+  },
+  {
+   "model": "sky130_fd_pr__res_generic_m5",
+   "type": "res",
+   "body": "rmet5",
+   "terminal": "met5"
   }
  ],
  "pins": {
@@ -481,24 +989,12 @@
  },
  "unsupported": [
   {
-   "layer": "npn_id",
-   "device": "NPN bipolar transistor"
-  },
-  {
    "layer": "vpp_id",
    "device": "finger capacitor"
   },
   {
    "layer": "coil_id",
    "device": "inductor"
-  },
-  {
-   "layer": "photo_id",
-   "device": "photodiode"
-  },
-  {
-   "layer": "sonos",
-   "device": "SONOS transistor"
   }
  ]
 }

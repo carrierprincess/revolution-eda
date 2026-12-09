@@ -39,7 +39,41 @@ ROLES = {
     "cap": ("t", "t"),  # two plates, not told apart
     "dio": ("a", "k"),  # anode, cathode
     "bjt": ("c", "b", "e"),  # collector, base, emitter
+    "var": ("g", "w"),  # gate, well
 }
+
+
+def _flavorLayers(entry) -> list:
+    layers = entry[0]
+    return [layers] if isinstance(layers, str) else list(layers)
+
+
+def _flavorPicker(spec, items, regions):
+    """A function giving the model for item i: the first flavor whose layers all lie over it.
+
+    ``spec["flavors"]`` is a list of ``[layer or [layers], model]``."""
+    tests = []
+    for entry in spec.get("flavors", []):
+        layers = _flavorLayers(entry)
+        if not all(regions[layer] for layer in layers):
+            continue
+        hits = [set(i for i, _j in _overlapPairs(items, regions[layer])) for layer in layers]
+        tests.append((set.intersection(*hits), entry[1]))
+
+    def pick(i, model):
+        for hit, flavored in tests:
+            if i in hit:
+                return flavored
+        return model
+    return pick
+
+
+def _byArea(spec, model, area):
+    """``models_by_area``: {base model: [[low, high, model], ...]} in square micrometers."""
+    for low, high, sized in spec.get("models_by_area", {}).get(model, []):
+        if low < area < high:
+            return sized
+    return model
 
 
 @dataclass
@@ -78,9 +112,10 @@ def tableModels(table: dict) -> dict:
     """``{model: kind}`` for the devices an extraction table describes."""
     models = {}
     for spec in table.get("devices", []):
-        for model in [spec["model"], *spec.get("models_by_width", {}).values(),
-                      *spec.get("models_by_size", {}).values(),
-                      *(model for _layer, model in spec.get("flavors", []))]:
+        sized = [entry[2] for entries in spec.get("models_by_area", {}).values() for entry in entries]
+        narrow = [spec["narrow"]["model"]] if "narrow" in spec else []
+        for model in [spec["model"], *spec.get("models_by_width", {}).values(), *sized, *narrow,
+                      *(entry[1] for entry in spec.get("flavors", []))]:
             models[model] = spec.get("type", "mos")
     return models
 
@@ -194,31 +229,28 @@ def _junctions(spec, kind, regions, netlist, net, substrate, count) -> int:
 
     outerName = spec.get("other" if kind == "dio" else "base", "substrate")
     outer = around(outerName)
-    flavors = [(dict(_overlapPairs(bodies, regions[layer])), model)
-               for layer, model in spec.get("flavors", []) if regions[layer]]
+    pick = _flavorPicker(spec, bodies, regions)
+    collectorName = spec.get("collector", "substrate")
+    collector = around(collectorName) if kind == "bjt" else None
     for i, body in enumerate(bodies.polys):
         count += 1
         box = tuple(bodies.boxes()[i])
         where = f"at ({(box[0] + box[2]) / 2000:.3f}, {(box[1] + box[3]) / 2000:.3f})"
-        if i not in owner or (outer is not None and i not in outer):
+        if i not in owner or (outer is not None and i not in outer) or (
+                collector is not None and i not in collector):
             netlist.problems.append(f"{spec['model']} {where} has no "
                                     f"{'well' if outer is not None else 'diffusion'} around it; "
                                     f"it was not extracted.")
             continue
-        model = spec["model"]
-        for hits, flavored in flavors:
-            if i in hits:
-                model = flavored
-                break
-        side = min(box[2] - box[0], box[3] - box[1]) / 1000.0
-        model = spec.get("models_by_size", {}).get(f"{side:.2f}", model)
+        model = _byArea(spec, pick(i, spec["model"]), abs(body.area()) / 1e6)
         inner = (spec["terminal"], owner[i])
         outside = substrate if outer is None else (outerName, outer[i])
         if kind == "dio":
             pieces = (inner, outside) if spec.get("anode") == "body" else (outside, inner)
             name = f"D{count}"
         else:
-            pieces = (substrate, outside, inner)
+            pieces = (substrate if collector is None else (collectorName, collector[i]),
+                      outside, inner)
             name = f"Q{count}"
         # size is not compared yet: the model already names a bipolar's size
         # and a diode's area is read from the layout box
@@ -301,8 +333,29 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
         if kind in ("dio", "bjt"):
             count = _junctions(spec, kind, regions, netlist, net, substrate, count)
             continue
+        if kind == "var":
+            bodies = regions[spec["body"]]
+            if not bodies:
+                continue
+            gateOf = dict(_overlapPairs(bodies, regions[spec["poly"]]))
+            wellOf = dict(_overlapPairs(bodies, regions[spec["well"]]))
+            pick = _flavorPicker(spec, bodies, regions)
+            for i, body in enumerate(bodies.polys):
+                count += 1
+                box = tuple(bodies.boxes()[i])
+                if i not in gateOf or i not in wellOf:
+                    netlist.problems.append(
+                        f"{spec['model']} at ({(box[0] + box[2]) / 2000:.3f}, "
+                        f"{(box[1] + box[3]) / 2000:.3f}) has no gate or well; it was not extracted.")
+                    continue
+                pieces = ((spec["poly"], gateOf[i]), (spec["well"], wellOf[i]))
+                netlist.devices.append(Device(
+                    f"C{count}", pick(i, spec["model"]), tuple(net(p) for p in pieces),
+                    ROLES["var"], 0.0, 0.0, box, pieces=pieces))
+            continue
         if kind == "res":
             bodies, ends = regions[spec["body"]], regions[spec["terminal"]]
+            resPick = _flavorPicker(spec, bodies, regions)
             touching = {}
             for i, j in _overlapPairs(bodies, ends, touch=True):
                 touching.setdefault(i, []).append(j)
@@ -321,12 +374,14 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
                     continue
                 model = spec["model"]
                 if "models_by_width" in spec:  # made only in these widths (micrometers)
-                    model = spec["models_by_width"].get(f"{width / 1000.0:.2f}")
+                    model = spec["models_by_width"].get(f"{width / 1000.0:.2f}",
+                                                        spec["model"] if spec.get("anyWidth") else None)
                     if model is None:
                         netlist.problems.append(
                             f"{spec['model']} body {where} is {width / 1000.0:.3f} wide, "
                             f"which is not a width it is made in; it was not extracted.")
                         continue
+                model = resPick(i, model)
                 netlist.devices.append(Device(
                     f"R{count}", model,
                     (net((spec["terminal"], found[0])), net((spec["terminal"], found[1])),
@@ -365,6 +420,23 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
         if spec["bulk"] != "substrate":
             bulkOf = dict(_overlapPairs(gates, regions[spec["bulk"]]))
         sharedBy = Counter(j for found in sides.values() for j in found)
+        pick = _flavorPicker(spec, gates, regions)
+        # gate shapes that are part of another device, such as the drift region
+        # inside a high-voltage bipolar, are not transistors
+        ignored = set()
+        for layer in spec.get("ignoreWithin", []):
+            if regions[layer]:
+                ignored |= {i for i, _j in _overlapPairs(gates, regions[layer])}
+        # an extended-drain transistor's poly also crosses its drift well; that
+        # piece touches no source or drain and belongs to the transistor beside it
+        drift = set()
+        for layer in spec.get("driftWithin", []):
+            if regions[layer]:
+                drift |= {i for i, _j in _overlapPairs(gates, regions[layer])}
+        narrow = spec.get("narrow")
+        narrowIn = set()
+        if narrow and regions[narrow["within"]]:
+            narrowIn = {i for i, _j in _overlapPairs(gates, regions[narrow["within"]])}
 
         def junction(j: int) -> tuple:
             region = diff.polys[j]
@@ -376,10 +448,14 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
             return (abs(region.area()) / share / 1e6, edge / share / 1e3)
 
         for i, gate in enumerate(gates.polys):
+            if i in ignored:
+                continue
             count += 1
             box = tuple(gates.boxes()[i])
             where = f"at ({(box[0] + box[2]) / 2000:.3f}, {(box[1] + box[3]) / 2000:.3f})"
             touching = sides.get(i, [])
+            if not touching and i in drift:
+                continue
             if i not in polyOf or len(touching) not in (1, 2):
                 netlist.problems.append(
                     f"{spec['model']} gate {where} has {len(touching)} source/drain "
@@ -398,10 +474,13 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
             if width <= 0:
                 continue
             length = abs(gate.area()) / width
+            model = pick(i, spec["model"])
+            if narrow and i in narrowIn and width / 1000.0 < narrow["below"]:
+                model = narrow["model"]
             source = net((spec["diffusion"], touching[0]))
             drain = net((spec["diffusion"], touching[-1]))
             netlist.devices.append(Device(
-                f"M{count}", spec["model"],
+                f"M{count}", model,
                 (drain, net((spec["poly"], polyOf[i])), source, bulk), ROLES["mos"],
                 width / 1000.0, length / 1000.0, box,
                 pieces=((spec["diffusion"], touching[-1]), (spec["poly"], polyOf[i]),
@@ -551,7 +630,7 @@ def parseNetlist(text: str, models, scale: float = 1.0,
                 continue
             if kind == "cap":
                 width, length = sorted((width, length))
-            elif kind in ("dio", "bjt"):
+            elif kind in ("dio", "bjt", "var"):
                 width = length = 0.0
             netlist.devices.append(Device(
                 name, ref, tuple(net(n) for n in nodes), ROLES[kind],
