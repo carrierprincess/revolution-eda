@@ -50,7 +50,7 @@ def _whole(polys: list) -> list:
 class Region:
     """Merged polygons of one layer, coordinates in nanometers."""
 
-    __slots__ = ("polys", "_edges", "_boxes")
+    __slots__ = ("polys", "_edges", "_boxes", "_flat", "_rects", "_ring", "_pairCache")
 
     def __init__(self, polys=None, merged: bool = False):
         polys = list(polys or [])
@@ -59,6 +59,53 @@ class Region:
         self.polys = _clean(polys)
         self._edges = None
         self._boxes = None
+        self._flat = None
+        self._rects = None
+        self._ring = None
+        self._pairCache = None
+
+    @classmethod
+    def _of(cls, polys: list) -> "Region":
+        """A region of polygons taken unchanged from another region."""
+        new = cls.__new__(cls)
+        new.polys = polys
+        new._edges = new._boxes = new._flat = new._rects = new._ring = new._pairCache = None
+        return new
+
+    def _rings(self) -> tuple:
+        """Outline edges as boxes, the polygon each edge belongs to, and a mask of
+        the polygons drawn only with horizontal and vertical edges on whole nanometers."""
+        if self._ring is None:
+            pts, starts, counts = self._points()
+            after = np.arange(len(pts)) + 1
+            after[starts + counts - 1] = starts
+            nxt = pts[after]
+            straight = ((pts[:, 0] == nxt[:, 0]) | (pts[:, 1] == nxt[:, 1])) \
+                & (np.rint(pts) == pts).all(axis=1)
+            plain = np.logical_and.reduceat(straight, starts) if len(starts) \
+                else np.zeros(0, dtype=bool)
+            self._ring = (np.hstack([np.minimum(pts, nxt), np.maximum(pts, nxt)]),
+                          np.repeat(np.arange(len(starts)), counts), plain)
+        return self._ring
+
+    def _points(self) -> tuple:
+        """Every vertex in one array, with each polygon's first row and length."""
+        if self._flat is None:
+            self._flat = _flatten(self.polys)
+        return self._flat
+
+    def _rectMask(self) -> np.ndarray:
+        """True for each polygon that is an axis-aligned rectangle."""
+        if self._rects is None:
+            pts, starts, counts = self._points()
+            mask = counts == 4
+            if mask.any():
+                quad = pts[(starts[mask][:, None] + np.arange(4)[None, :]).ravel()].reshape(-1, 4, 2)
+                ordered = np.sort(quad, axis=1)
+                distinct = 1 + (ordered[:, 1:, :] != ordered[:, :-1, :]).sum(axis=1)
+                mask[mask] = (distinct[:, 0] == 2) & (distinct[:, 1] == 2)
+            self._rects = mask
+        return self._rects
 
     def __bool__(self) -> bool:
         return bool(self.polys)
@@ -89,27 +136,108 @@ class Region:
     # per-polygon selection ---------------------------------------------------
     def boxes(self) -> np.ndarray:
         if self._boxes is None:
-            self._boxes = np.array(
-                [[*p.points.min(axis=0), *p.points.max(axis=0)] for p in self.polys],
-                dtype=float).reshape(-1, 4)
+            pts, starts, _counts = self._points()
+            if len(starts):
+                self._boxes = np.hstack([np.minimum.reduceat(pts, starts, axis=0),
+                                         np.maximum.reduceat(pts, starts, axis=0)])
+            else:
+                self._boxes = np.zeros((0, 4))
         return self._boxes
 
     def _select(self, other: "Region", test, keep: bool) -> "Region":
         """Polygons for which ``test(polygon, nearby polygons of other)`` equals ``keep``."""
         if not self.polys:
             return Region()
-        out = []
-        ob = other.boxes()
-        for poly, box in zip(self.polys, self.boxes()):
-            if len(ob):
-                hit = np.nonzero((ob[:, 0] <= box[2] + 1) & (ob[:, 2] >= box[0] - 1)
-                                 & (ob[:, 1] <= box[3] + 1) & (ob[:, 3] >= box[1] - 1))[0]
-                near = [other.polys[i] for i in hit]
+        if test not in (_overlaps, _touches, _inside):
+            out = []
+            ob = other.boxes()
+            for poly, box in zip(self.polys, self.boxes()):
+                if len(ob):
+                    hit = np.nonzero((ob[:, 0] <= box[2] + 1) & (ob[:, 2] >= box[0] - 1)
+                                     & (ob[:, 1] <= box[3] + 1) & (ob[:, 3] >= box[1] - 1))[0]
+                    near = [other.polys[i] for i in hit]
+                else:
+                    near = []
+                if test(poly, near) == keep:
+                    out.append(poly)
+            return Region._of(out)
+        # All three tests are false with nothing nearby. Rectangle against
+        # rectangle is settled by comparing boxes; only what that leaves
+        # undecided goes through polygon clipping, one polygon at a time.
+        result = np.zeros(len(self.polys), dtype=bool)
+        if other.polys:
+            mine, theirs = self.boxes(), other.boxes()
+            ii, jj = _boxPairs(mine, theirs, pad=1.0)
+            both = self._rectMask()[ii] & other._rectMask()[jj]
+            a, b = mine[ii], theirs[jj]
+            if test is _overlaps:
+                sure = both & (b[:, 0] < a[:, 2]) & (b[:, 2] > a[:, 0]) \
+                    & (b[:, 1] < a[:, 3]) & (b[:, 3] > a[:, 1])
+            elif test is _touches:
+                sure = both & (b[:, 0] <= a[:, 2]) & (b[:, 2] >= a[:, 0]) \
+                    & (b[:, 1] <= a[:, 3]) & (b[:, 3] >= a[:, 1])
             else:
-                near = []
-            if test(poly, near) == keep:
-                out.append(poly)
-        return Region(out, merged=True)
+                sure = both & (b[:, 0] <= a[:, 0]) & (b[:, 2] >= a[:, 2]) \
+                    & (b[:, 1] <= a[:, 1]) & (b[:, 3] >= a[:, 3])
+            result[ii[sure]] = True
+            # a rectangle with only rectangles nearby is settled either way,
+            # except for lying inside several of them taken together
+            open_ = np.zeros(len(self.polys), dtype=bool)
+            if test is _inside:
+                open_[ii] = True
+            else:
+                open_[ii[~both]] = True
+            open_ &= ~result
+            if open_.any() and test is not _touches:
+                self._settleRectangles(other, ii, jj, result, open_, test is _inside)
+            if open_.any():
+                first = np.searchsorted(ii, np.arange(len(self.polys) + 1))
+                theirPolys = other.polys
+                for n in np.nonzero(open_)[0].tolist():
+                    near = [theirPolys[j] for j in jj[first[n]:first[n + 1]].tolist()]
+                    result[n] = test(self.polys[n], near)
+        return Region._of([p for p, hit in zip(self.polys, result.tolist()) if hit == keep])
+
+    def _settleRectangles(self, other, ii, jj, result, open_, inside: bool) -> None:
+        """Decide sharing area with, or lying inside, ``other`` for the open rectangles.
+
+        ``ii, jj`` are the nearby pairs. A rectangle is settled here when every
+        polygon of ``other`` that its box shares area with has only horizontal
+        and vertical edges; ``result`` and ``open_`` are updated in place.
+        """
+        rects = np.nonzero(open_ & self._rectMask())[0]
+        if not len(rects):
+            return
+        mine, theirs = self.boxes(), other.boxes()
+        slot = np.full(len(self.polys), -1, dtype=np.int64)
+        slot[rects] = np.arange(len(rects))
+        a, b = mine[ii], theirs[jj]
+        idx = np.nonzero((slot[ii] >= 0) & (b[:, 0] < a[:, 2]) & (b[:, 2] > a[:, 0])
+                         & (b[:, 1] < a[:, 3]) & (b[:, 3] > a[:, 1]))[0]
+        ri, oj = slot[ii[idx]], jj[idx]
+        boxes = mine[rects]
+        unsure = np.zeros(len(rects), dtype=bool)
+        if not inside:
+            verdict = _rectShares(boxes, ri, oj, other)
+            yes = np.zeros(len(rects), dtype=bool)
+            yes[ri[verdict == 1]] = True
+            unsure[ri[verdict < 0]] = True
+        else:
+            # Inside means no boundary of ``other`` runs through the rectangle
+            # and a point of the rectangle lies in ``other``.
+            unsure[ri[~other._rings()[2][oj]]] = True
+            e = other.edges()
+            edgeBoxes = np.stack([np.minimum(e[:, 0], e[:, 2]), np.minimum(e[:, 1], e[:, 3]),
+                                  np.maximum(e[:, 0], e[:, 2]), np.maximum(e[:, 1], e[:, 3])], axis=1)
+            crossed = np.zeros(len(rects), dtype=bool)
+            crossed[_boxPairs(boxes, edgeBoxes, strict=True)[0]] = True
+            ask = ~crossed[ri] & ~unsure[ri]
+            yes = np.zeros(len(rects), dtype=bool)
+            yes[ri[ask][_within(boxes[ri[ask], :2] + 0.5, oj[ask], other)]] = True
+        if not inside:
+            unsure &= ~yes  # sharing area with one polygon is enough
+        result[rects[yes & ~unsure]] = True
+        open_[rects[~unsure]] = False
 
     def overlapping(self, other, keep=True):
         """Polygons sharing area with ``other``."""
@@ -129,18 +257,19 @@ class Region:
         With ``side`` (nanometers) only squares of exactly that size count as squares.
         """
         out = []
-        for poly in self.polys:
-            isSquare = _isRect(poly) and _isSquare(poly) and (
+        for poly, isRect in zip(self.polys, self._rectMask().tolist()):
+            isSquare = isRect and _isSquare(poly) and (
                 side is None or abs(np.ptp(poly.points[:, 0]) - side) < 0.5)
             if square is None:
-                if _isRect(poly):
+                if isRect:
                     out.append(poly)
             elif isSquare == square:
                 out.append(poly)
-        return Region(out, merged=True)
+        return Region._of(out)
 
     def nonRectangles(self) -> "Region":
-        return Region([p for p in self.polys if not _isRect(p)], merged=True)
+        return Region._of([p for p, rect in zip(self.polys, self._rectMask().tolist())
+                           if not rect])
 
     def holes(self) -> "Region":
         """The enclosed empty areas of the region."""
@@ -157,11 +286,47 @@ class Region:
     def edges(self) -> np.ndarray:
         """Boundary edges as rows ``x1, y1, x2, y2`` with the interior on the left."""
         if self._edges is None:
-            self._edges = _boundaryEdges(self.polys)
+            self._edges = _dropSeams(_ringEdges(*self._points())) if self.polys \
+                else np.zeros((0, 4))
         return self._edges
 
 
+def _flatten(polys: list) -> tuple:
+    """Every vertex of ``polys`` in one array, with each polygon's first row and length."""
+    if not polys:
+        return np.zeros((0, 2)), np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
+    arrays = [p.points for p in polys]
+    counts = np.fromiter((len(a) for a in arrays), dtype=np.int64, count=len(arrays))
+    return np.concatenate(arrays).astype(float, copy=False), np.cumsum(counts) - counts, counts
+
+
 def _clean(polys) -> list:
+    """Polygons on whole nanometers, without repeated points or empty outlines.
+
+    A polygon that is already so is kept as it is; the rest are rebuilt."""
+    polys = list(polys)
+    if not polys:
+        return []
+    pts, starts, counts = _flatten(polys)
+    if counts.min() < 3 or not np.isfinite(pts).all() or np.abs(pts).max() >= 2.0 ** 25:
+        return _cleanEach(polys)
+    before = np.arange(len(pts)) - 1
+    before[starts] = starts + counts - 1
+    after = np.arange(len(pts)) + 1
+    after[starts + counts - 1] = starts
+    rough = (np.rint(pts) != pts).any(axis=1) | (pts == pts[before]).all(axis=1)
+    twice = pts[:, 0] * pts[after, 1] - pts[:, 1] * pts[after, 0]
+    redo = np.logical_or.reduceat(rough, starts) | (np.add.reduceat(twice, starts) == 0)
+    out = []
+    for poly, again in zip(polys, redo.tolist()):
+        if again or poly.layer or poly.datatype:
+            out.extend(_cleanEach([poly]))
+        else:
+            out.append(poly)
+    return out
+
+
+def _cleanEach(polys) -> list:
     out = []
     for poly in polys:
         pts = np.rint(np.asarray(poly.points, dtype=float))
@@ -190,6 +355,37 @@ def _isSquare(poly) -> bool:
     return np.ptp(pts[:, 0]) == np.ptp(pts[:, 1])
 
 
+def _within(points: np.ndarray, owners: np.ndarray, region: Region) -> np.ndarray:
+    """Whether each point lies in the polygon of ``region`` numbered beside it."""
+    hit = np.zeros(len(points), dtype=bool)
+    order = np.argsort(owners, kind="stable")
+    for part in np.split(order, np.nonzero(np.diff(owners[order]))[0] + 1):
+        if len(part):
+            hit[part] = gdstk.inside(points[part], [region.polys[int(owners[part[0]])]])
+    return hit
+
+
+def _rectShares(boxes: np.ndarray, ri: np.ndarray, oj: np.ndarray, other: Region) -> np.ndarray:
+    """Whether rectangle ``boxes[ri]`` shares area with polygon ``oj`` of ``other``.
+
+    For pairs whose boxes share area. Gives 1 for yes, 0 for no, and -1 where
+    the polygon has slanted edges and clipping must decide. A polygon edge
+    that runs through the rectangle puts part of the polygon in it; with no
+    such edge the rectangle is all in or all out, and one point of it tells.
+    """
+    edgeBoxes, owner, plain = other._rings()
+    verdict = np.where(plain[oj], 0, -1).astype(np.int8)
+    count = len(other.polys)
+    use = plain[owner]
+    r, e = _boxPairs(boxes, edgeBoxes[use], strict=True)
+    crossed = np.isin(ri * count + oj, r * count + owner[use][e])
+    verdict[crossed & (verdict == 0)] = 1
+    rest = np.nonzero(verdict == 0)[0]
+    if len(rest):
+        verdict[rest] = _within(boxes[ri[rest], :2] + 0.5, oj[rest], other)
+    return verdict
+
+
 def _overlaps(poly, near) -> bool:
     return bool(near) and bool(gdstk.boolean([poly], near, "and", precision=_PRECISION))
 
@@ -208,16 +404,34 @@ def _inside(poly, near) -> bool:
 
 
 def _boundaryEdges(polys) -> np.ndarray:
-    rows = []
-    for poly in polys:
-        pts = np.asarray(poly.points, dtype=float)
-        x, y = pts[:, 0], pts[:, 1]
-        if np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)) < 0:
-            pts = pts[::-1]
-        rows.append(np.hstack([pts, np.roll(pts, -1, axis=0)]))
-    if not rows:
+    if not polys:
         return np.zeros((0, 4))
-    return _dropSeams(np.vstack(rows))
+    return _dropSeams(_ringEdges(*_flatten(polys)))
+
+
+def _ringEdges(pts: np.ndarray, starts: np.ndarray, counts: np.ndarray) -> np.ndarray:
+    """Edges of every outline, each outline turned to run counterclockwise."""
+    if np.abs(pts).max() >= 2.0 ** 25 or np.any(np.rint(pts) != pts):
+        # products of such coordinates are not exact; take the outlines one by one
+        rows = []
+        for start, count in zip(starts.tolist(), counts.tolist()):
+            ring = pts[start:start + count]
+            x, y = ring[:, 0], ring[:, 1]
+            if np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)) < 0:
+                ring = ring[::-1]
+            rows.append(np.hstack([ring, np.roll(ring, -1, axis=0)]))
+        return np.vstack(rows)
+    at = np.arange(len(pts))
+    after = at + 1
+    after[starts + counts - 1] = starts
+    twice = np.add.reduceat(pts[:, 0] * pts[after, 1] - pts[:, 1] * pts[after, 0], starts)
+    back = np.repeat(twice < 0, counts)
+    if back.any():
+        # a clockwise outline is read last point first
+        first, size = np.repeat(starts, counts), np.repeat(counts, counts)
+        at = np.where(back, first + size - 1 - (at - first), at)
+        pts = pts[at]
+    return np.hstack([pts, pts[after]])
 
 
 def _dropSeams(edges: np.ndarray) -> np.ndarray:
@@ -239,14 +453,9 @@ def _dropSeams(edges: np.ndarray) -> np.ndarray:
     c = e[:, 0] * uy - e[:, 1] * ux
     t1 = e[:, 0] * ux + e[:, 1] * uy
     t2 = e[:, 2] * ux + e[:, 3] * uy
-    groups: dict = {}
-    for i in range(len(e)):
-        groups.setdefault((int(ux[i]), int(uy[i]), int(c[i])), []).append(i)
     keep = np.ones(len(e), dtype=bool)
     extra = []
-    for (gx, gy, _c), idx in groups.items():
-        if len(idx) < 2:
-            continue
+    for gx, gy, idx in _seamLines(ux, uy, c, t1, t2, flip):
         fwd = [i for i in idx if not flip[i]]
         back = [i for i in idx if flip[i]]
         fi = _union([(int(t1[i]), int(t2[i])) for i in fwd])
@@ -270,6 +479,50 @@ def _dropSeams(edges: np.ndarray) -> np.ndarray:
     out = edges[keep]
     if extra:
         out = np.vstack([out, np.array(extra, dtype=float)])
+    return out
+
+
+def _seamLines(ux, uy, c, t1, t2, flip) -> list:
+    """The lines whose edges may cancel or join, as ``(ux, uy, edge indexes)``.
+
+    Edges are grouped by the line they lie on. A line is left out when no two
+    of its edges overlap and no two edges of one direction touch, because then
+    there is nothing to cancel and nothing to join. Lines come in the order
+    their first edge appears, and each line's edges in rising order.
+    """
+    n = len(c)
+    if n < 2:
+        return []
+    order = np.lexsort((c, uy, ux))
+    new = np.ones(n, dtype=bool)
+    new[1:] = (ux[order][1:] != ux[order][:-1]) | (uy[order][1:] != uy[order][:-1]) \
+        | (c[order][1:] != c[order][:-1])
+    line = np.empty(n, dtype=np.int64)
+    line[order] = np.cumsum(new) - 1
+    lo, hi = np.minimum(t1, t2), np.maximum(t1, t2)
+    base = int(lo.min())
+    span = int(hi.max()) - base + 1
+    flagged = np.zeros(int(line.max()) + 1, dtype=bool)
+    flagged[line[lo == hi]] = True  # an edge without length: let the full pass decide
+    if span * (2 * len(flagged) + 2) >= 2 ** 62:
+        flagged[:] = True  # too large to sort in one pass: look at every line
+    for key, touching in ((line, False), (line * 2 + flip, True)):
+        seq = np.lexsort((lo, key))
+        low = lo[seq] - base + key[seq] * span
+        reach = np.maximum.accumulate(hi[seq] - base + key[seq] * span)
+        meet = low[1:] <= reach[:-1] if touching else low[1:] < reach[:-1]
+        flagged[line[seq[1:][meet]]] = True
+    if not flagged.any():
+        return []
+    chosen = np.nonzero(flagged[line])[0]
+    firstSeen = np.full(len(flagged), n, dtype=np.int64)
+    np.minimum.at(firstSeen, line[chosen], chosen)
+    chosen = chosen[np.lexsort((chosen, firstSeen[line[chosen]]))]
+    cuts = np.nonzero(np.diff(line[chosen]))[0] + 1
+    out = []
+    for idx in np.split(chosen, cuts):
+        if len(idx) >= 2:
+            out.append((int(ux[idx[0]]), int(uy[idx[0]]), idx.tolist()))
     return out
 
 
@@ -316,10 +569,113 @@ class Violation:
     points: list = field(default_factory=list)  # marker outline in nanometers
 
 
+def _boxPairs(a: np.ndarray, b: np.ndarray, pad: float = 0.0, strict: bool = False):
+    """Index pairs ``(i, j)`` of boxes of ``a`` and ``b`` that meet, in rising order.
+
+    Boxes are rows ``x0, y0, x1, y1``. Boxes of ``a`` are grown by ``pad`` and
+    touching counts; with ``strict`` the boxes must share area. Boxes are
+    dropped into a grid and only boxes sharing a grid cell are compared, so
+    the cost follows the number of neighbors, not the product of the counts.
+    """
+    n, m = len(a), len(b)
+    none = np.zeros(0, dtype=np.int64)
+    if not n or not m:
+        return none, none
+    ax0, ay0, ax1, ay1 = a[:, 0] - pad, a[:, 1] - pad, a[:, 2] + pad, a[:, 3] + pad
+    bx0, by0, bx1, by1 = b[:, 0], b[:, 1], b[:, 2], b[:, 3]
+
+    def meet(i, j):
+        if strict:
+            return (bx0[j] < ax1[i]) & (bx1[j] > ax0[i]) & (by0[j] < ay1[i]) & (by1[j] > ay0[i])
+        return (bx0[j] <= ax1[i]) & (bx1[j] >= ax0[i]) & (by0[j] <= ay1[i]) & (by1[j] >= ay0[i])
+
+    if n * m <= 65536:
+        ii, jj = np.nonzero(meet(np.arange(n)[:, None], np.arange(m)[None, :]))
+        return ii.astype(np.int64), jj.astype(np.int64)
+
+    sizes = np.concatenate([np.maximum(ax1 - ax0, ay1 - ay0), np.maximum(bx1 - bx0, by1 - by0)])
+    cell = max(2.0 * float(np.median(sizes)), 1.0)
+    ox, oy = min(ax0.min(), bx0.min()), min(ay0.min(), by0.min())
+    while True:
+        ca = [np.floor((v - o) / cell).astype(np.int64)
+              for v, o in ((ax0, ox), (ay0, oy), (ax1, ox), (ay1, oy))]
+        cb = [np.floor((v - o) / cell).astype(np.int64)
+              for v, o in ((bx0, ox), (by0, oy), (bx1, ox), (by1, oy))]
+        na = (ca[2] - ca[0] + 1) * (ca[3] - ca[1] + 1)
+        nb = (cb[2] - cb[0] + 1) * (cb[3] - cb[1] + 1)
+        # a few boxes that span many cells are compared with everything instead
+        bigA, bigB = na > 64, nb > 64
+        if bigA.sum() * m > 4_000_000:
+            bigA = np.zeros(n, dtype=bool)
+        if bigB.sum() * n > 4_000_000:
+            bigB = np.zeros(m, dtype=bool)
+        if na[~bigA].sum() + nb[~bigB].sum() <= 8 * (n + m) + 100_000:
+            break
+        cell *= 2.0
+    codes = []
+    for big, across in ((np.nonzero(bigA)[0], False), (np.nonzero(bigB)[0], True)):
+        for k in big.tolist():
+            if across:
+                hit = np.nonzero(meet(np.arange(n), k) & ~bigA)[0]
+                codes.append(hit * m + k)
+            else:
+                codes.append(k * m + np.nonzero(meet(k, np.arange(m)))[0])
+    rows = int(max(ca[3].max(), cb[3].max())) + 1
+
+    def spread(c, count, pick):
+        """Each chosen box once for every cell it lies in: box indexes and cell keys."""
+        idx = np.nonzero(pick)[0]
+        count = count[idx]
+        box = np.repeat(idx, count)
+        nth = np.arange(len(box)) - np.repeat(np.cumsum(count) - count, count)
+        wide = (c[2] - c[0] + 1)[box]
+        return box, (c[0][box] + nth % wide) * rows + c[1][box] + nth // wide
+
+    boxA, keyA = spread(ca, na, ~bigA)
+    boxB, keyB = spread(cb, nb, ~bigB)
+    order = np.argsort(keyB, kind="stable")
+    keyB, boxB = keyB[order], boxB[order]
+    lo, hi = np.searchsorted(keyB, keyA, "left"), np.searchsorted(keyB, keyA, "right")
+    count = hi - lo
+    ends = np.cumsum(count)
+    start = 0
+    while start < len(count):
+        stop = int(np.searchsorted(ends, (ends[start - 1] if start else 0) + 4_000_000, "right"))
+        stop = min(max(stop, start + 1), len(count))
+        part = count[start:stop]
+        i = np.repeat(boxA[start:stop], part)
+        at = np.arange(len(i)) - np.repeat(np.cumsum(part) - part, part) + np.repeat(lo[start:stop], part)
+        j = boxB[at]
+        ok = meet(i, j)
+        codes.append(i[ok] * m + j[ok])
+        start = stop
+    if not codes:
+        return none, none
+    code = np.sort(np.concatenate(codes))
+    if len(code) > 1:
+        code = code[np.concatenate([[True], code[1:] != code[:-1]])]
+    return code // m, code % m
+
+
 def _candidatePairs(e1: np.ndarray, e2: np.ndarray, reach: float):
-    """Index pairs of edges whose bounding boxes come within ``reach``."""
+    """Index pairs of edges whose bounding boxes come within ``reach``, in rising order."""
     if not len(e1) or not len(e2):
         return np.zeros(0, dtype=int), np.zeros(0, dtype=int)
+
+    def boxes(e):
+        return np.stack([np.minimum(e[:, 0], e[:, 2]), np.minimum(e[:, 1], e[:, 3]),
+                         np.maximum(e[:, 0], e[:, 2]), np.maximum(e[:, 1], e[:, 3])], axis=1)
+
+    return _boxPairs(boxes(e1), boxes(e2), pad=max(float(reach), 1.0))
+
+
+def _scanOrder(i: int, found: list, e1: np.ndarray, e2: np.ndarray, reach: float) -> list:
+    """Edges ``found`` of ``e2`` near edge ``i`` of ``e1``, in the order a cell-by-cell scan meets them.
+
+    Violations are reported edge by edge, and for one edge in the order its
+    neighbors come out of a scan of the grid cells around it. Only an edge
+    with several violations needs that order worked out.
+    """
     cell = max(4.0 * reach, 1000.0)
 
     def cells(e, pad):
@@ -329,25 +685,21 @@ def _candidatePairs(e1: np.ndarray, e2: np.ndarray, reach: float):
         y1 = np.floor((np.maximum(e[:, 1], e[:, 3]) + pad) / cell).astype(int)
         return x0, x1, y0, y1
 
-    grid: dict = {}
-    ax0, ax1, ay0, ay1 = cells(e2, 0.0)
-    for j in range(len(e2)):
-        for ix in range(ax0[j], ax1[j] + 1):
-            for iy in range(ay0[j], ay1[j] + 1):
-                grid.setdefault((ix, iy), []).append(j)
-    bx0, bx1, by0, by1 = cells(e1, reach)
-    ii, jj = [], []
-    for i in range(len(e1)):
-        seen = set()
-        for ix in range(bx0[i], bx1[i] + 1):
-            for iy in range(by0[i], by1[i] + 1):
-                bucket = grid.get((ix, iy))
-                if bucket:
-                    seen.update(bucket)
-        if seen:
-            ii.extend([i] * len(seen))
-            jj.extend(seen)
-    return np.array(ii, dtype=int), np.array(jj, dtype=int)
+    bx0, bx1, by0, by1 = (int(v[0]) for v in cells(e1[i:i + 1], reach))
+    # only edges of e2 in the cells around edge i can be in the scan
+    box = np.array([[bx0 * cell, by0 * cell, (bx1 + 1) * cell, (by1 + 1) * cell]])
+    span = np.stack([np.minimum(e2[:, 0], e2[:, 2]), np.minimum(e2[:, 1], e2[:, 3]),
+                     np.maximum(e2[:, 0], e2[:, 2]), np.maximum(e2[:, 1], e2[:, 3])], axis=1)
+    near = _boxPairs(box, span, pad=1.0)[1]
+    ax0, ax1, ay0, ay1 = cells(e2[near], 0.0)
+    seen = set()
+    for ix in range(bx0, bx1 + 1):
+        for iy in range(by0, by1 + 1):
+            bucket = near[(ax0 <= ix) & (ax1 >= ix) & (ay0 <= iy) & (ay1 >= iy)].tolist()
+            if bucket:
+                seen.update(bucket)
+    rank = {j: k for k, j in enumerate(seen)}
+    return sorted(found, key=lambda j: rank.get(j, len(rank)))
 
 
 def _closest(p1, p2, q1, q2):
@@ -379,8 +731,21 @@ def _properlyCross(p1, p2, q1, q2):
     return (a < 0) & (b < 0)
 
 
+def _covered(points: np.ndarray, *regions: Region) -> np.ndarray:
+    """Whether each point lies in a polygon of the regions.
+
+    A point is tested only against the polygons whose box holds it."""
+    hit = np.zeros(len(points), dtype=bool)
+    spots = np.hstack([points, points])
+    for region in regions:
+        at, owner = _boxPairs(spots, region.boxes(), pad=1.0)
+        if len(at):
+            hit[at[_within(points[at], owner, region)]] = True
+    return hit
+
+
 def edgePairs(a: Region, b: Region, limit: float, mode: str,
-              projection: bool = False, touching: bool = False) -> list:
+              projection: bool = False, touching: bool = False, ordered: bool = True) -> list:
     """Edge pairs closer than ``limit`` nanometers.
 
     ``mode``: ``width`` (opposite edges of one region across its inside),
@@ -390,7 +755,9 @@ def edgePairs(a: Region, b: Region, limit: float, mode: str,
     run alongside each other count, measured at right angles. With ``touching``
     two regions that share a stretch of boundary count as a spacing of zero.
 
-    Returns ``(pointOnA, pointOnB, distance, edgeA, edgeB)`` tuples.
+    Returns ``(pointOnA, pointOnB, distance, edgeA, edgeB, marker)`` tuples, by
+    edge of ``a``. A caller that does not depend on the order of one edge's
+    pairs can pass ``ordered=False`` and save working it out.
     """
     e1, e2 = a.edges(), b.edges()
     same = a is b
@@ -452,10 +819,9 @@ def edgePairs(a: Region, b: Region, limit: float, mode: str,
     midPar = along + n1[idx] * (sign * perp[idx] / 2.0)[:, None]
     mid = np.where(par[:, None], midPar, mid)
     if mode == "width":
-        clear = np.array(gdstk.inside(mid, a.polys), dtype=bool)
+        clear = _covered(mid, a)
     elif mode == "space":
-        blockers = a.polys if same else a.polys + b.polys
-        clear = ~np.array(gdstk.inside(mid, blockers), dtype=bool) | (dist[idx] == 0)
+        clear = ~(_covered(mid, a) if same else _covered(mid, a, b)) | (dist[idx] == 0)
     else:
         # The edge of a must run through the inside of b: b on both sides of
         # it. An edge of a that lies on b's boundary is not enclosed by b.
@@ -464,9 +830,8 @@ def edgePairs(a: Region, b: Region, limit: float, mode: str,
         reach = np.hypot(*toward.T)
         nudged = ca[idx] + toward / np.where(reach > 0, reach, 1)[:, None] * np.minimum(reach, 0.5)[:, None]
         probe = np.where(par[:, None], along, nudged)
-        within = (np.array(gdstk.inside(probe + n1[idx] * 0.5, b.polys), dtype=bool)
-                  & np.array(gdstk.inside(probe - n1[idx] * 0.5, b.polys), dtype=bool))
-        clear = (np.array(gdstk.inside(mid, b.polys), dtype=bool) & within) | (dist[idx] == 0)
+        within = _covered(probe + n1[idx] * 0.5, b) & _covered(probe - n1[idx] * 0.5, b)
+        clear = (_covered(mid, b) & within) | (dist[idx] == 0)
     result = []
     for k, good in zip(idx, clear):
         if not good:
@@ -479,6 +844,16 @@ def edgePairs(a: Region, b: Region, limit: float, mode: str,
         else:
             marker = [tuple(ca[k]), tuple(cb[k])]
         result.append((tuple(ca[k]), tuple(cb[k]), float(dist[k]), int(ii[k]), int(jj[k]), marker))
+    start = 0 if ordered else len(result)
+    while start < len(result):
+        stop = start + 1
+        while stop < len(result) and result[stop][3] == result[start][3]:
+            stop += 1
+        if stop - start > 1:
+            rows = {row[4]: row for row in result[start:stop]}
+            result[start:stop] = [rows[j] for j in _scanOrder(result[start][3], list(rows),
+                                                              e1, e2, limit)]
+        start = stop
     return result
 
 
@@ -499,12 +874,13 @@ def endcapViolations(cuts: Region, metal: Region, limit: float,
         return []
     out = []
     sides: dict = {}
+    isRect = cuts._rectMask().tolist()
+    cutBoxes = cuts.boxes().tolist()
     for n, poly in enumerate(cuts.polys):
-        if not _isRect(poly):
+        if not isRect[n]:
             out.append((poly, None))
             continue
-        x0, y0 = poly.points.min(axis=0)
-        x1, y1 = poly.points.max(axis=0)
+        x0, y0, x1, y1 = cutBoxes[n]
         sides[(x1, y0, x1, y1)] = (n, "E")
         sides[(x1, y1, x0, y1)] = (n, "N")
         sides[(x0, y1, x0, y0)] = (n, "W")
@@ -515,7 +891,7 @@ def endcapViolations(cuts: Region, metal: Region, limit: float,
     edges = cuts.edges()
     if metal:
         for _ca, _cb, dist, i, _j, _marker in edgePairs(cuts, metal, limit, "enclosure",
-                                                        projection=True):
+                                                        projection=True, ordered=False):
             hit = sides.get(tuple(float(v) for v in edges[i]))
             if hit is None:
                 continue
@@ -523,9 +899,9 @@ def endcapViolations(cuts: Region, metal: Region, limit: float,
             least[hit[0]] = min(least.get(hit[0], dist), dist)
     allowed = ({"E"}, {"W"}, {"N"}, {"S"}, {"E", "W"}, {"N", "S"})
     for n, poly in enumerate(cuts.polys):
-        if not _isRect(poly):
+        if not isRect[n]:
             continue
-        if _boxOf(poly.points) in uncovered:
+        if tuple(cutBoxes[n]) in uncovered:
             out.append((poly, 0.0))
         elif n in short and (short[n] not in allowed
                              or (minimum is not None and least[n] < minimum - 1e-6)):
@@ -600,14 +976,27 @@ def _pairs(a: Region, b: Region) -> list:
     """Index pairs of polygons of ``a`` and ``b`` that share area."""
     if not a or not b:
         return []
+    if a._pairCache is None:
+        a._pairCache = {}
+    kept = a._pairCache.get(id(b))
+    if kept is not None and kept[0] is b:
+        return kept[1]
+    # two rectangles whose boxes share area share area; the rest are clipped
+    ii, jj = _boxPairs(a.boxes(), b.boxes(), strict=True)
+    ra, rb = a._rectMask()[ii], b._rectMask()[jj]
+    verdict = np.where(ra & rb, 1, -1).astype(np.int8)
+    for first, second, fi, si, pick in ((a, b, ii, jj, ra & ~rb), (b, a, jj, ii, rb & ~ra)):
+        idx = np.nonzero(pick)[0]
+        if len(idx):
+            rects = np.unique(fi[idx])
+            verdict[idx] = _rectShares(first.boxes()[rects], np.searchsorted(rects, fi[idx]),
+                                       si[idx], second)
     out = []
-    bb = b.boxes()
-    for i, (poly, box) in enumerate(zip(a.polys, a.boxes())):
-        hits = np.nonzero((bb[:, 0] < box[2]) & (bb[:, 2] > box[0])
-                          & (bb[:, 1] < box[3]) & (bb[:, 3] > box[1]))[0]
-        for j in hits:
-            if gdstk.boolean([poly], [b.polys[j]], "and", precision=_PRECISION):
-                out.append((i, int(j)))
+    for i, j, known in zip(ii.tolist(), jj.tolist(), verdict.tolist()):
+        if known > 0 or (known < 0 and gdstk.boolean([a.polys[i]], [b.polys[j]], "and",
+                                                     precision=_PRECISION)):
+            out.append((i, j))
+    a._pairCache[id(b)] = (b, out)
     return out
 
 
@@ -863,9 +1252,10 @@ def runCheck(table: dict, check: dict, regions: dict) -> list:
         limit = _value(table, check) * 1000.0
         # "length" makes it a rectangle of value x length, lying either way
         other = _value(table, check, "length") * 1000.0 if "length" in check else limit
-        for poly in regions[check["layer"]].polys:
+        sized = regions[check["layer"]]
+        for poly, isRect in zip(sized.polys, sized._rectMask().tolist()):
             w, h = sorted((np.ptp(poly.points[:, 0]), np.ptp(poly.points[:, 1])))
-            if not _isRect(poly) or abs(w - min(limit, other)) > 0.5 \
+            if not isRect or abs(w - min(limit, other)) > 0.5 \
                     or abs(h - max(limit, other)) > 0.5:
                 add(poly.points, w / 1000.0, limit / 1000.0)
     elif kind == "endcap":
@@ -883,9 +1273,20 @@ def runCheck(table: dict, check: dict, regions: dict) -> list:
     elif kind == "channel":
         # a gate's width (along its diffusion edges) or length (between them)
         limit = _value(table, check)
-        ends = regions[check["diff"]].polys
-        for gate in regions[check["layer"]].polys:
-            near = [p for p in ends if _touches(gate, [p])]
+        gates, diffs = regions[check["layer"]], regions[check["diff"]]
+        ends = diffs.polys
+        # only diffusion whose box reaches the gate's can touch it, and a
+        # rectangle touches a rectangle when their boxes meet
+        gi, di = _boxPairs(gates.boxes(), diffs.boxes(), pad=1.0)
+        both = gates._rectMask()[gi] & diffs._rectMask()[di]
+        g, d = gates.boxes()[gi], diffs.boxes()[di]
+        meet = (d[:, 0] <= g[:, 2]) & (d[:, 2] >= g[:, 0]) & (d[:, 1] <= g[:, 3]) & (d[:, 3] >= g[:, 1])
+        touching: dict = {}
+        for n, j, rects, met in zip(gi.tolist(), di.tolist(), both.tolist(), meet.tolist()):
+            if met if rects else _touches(gates.polys[n], [ends[j]]):
+                touching.setdefault(n, []).append(ends[j])
+        for n, gate in enumerate(gates.polys):
+            near = touching.get(n)
             if not near:
                 continue
             grown = gdstk.offset(near, 1, join="miter", tolerance=4, precision=_PRECISION)
