@@ -20,6 +20,7 @@ reported as not comparable rather than ignored.
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -180,24 +181,98 @@ class _Union:
             self.parent[rb] = ra
 
 
+_TILE = 4000      # nm: large polygons are cut into tiles this size for overlap tests
+_BIG = 64         # vertices: polygons with more are tiled
+_indexCache: dict = {}
+
+
+def _isRect(points) -> bool:
+    """Whether a polygon is an axis-aligned rectangle."""
+    if len(points) != 4:
+        return False
+    return all((x1 == x2) != (y1 == y2) for (x1, y1), (x2, y2) in zip(points, list(points[1:]) + [points[0]]))
+
+
+def _pieces(poly) -> list:
+    """A polygon as small pieces: itself, or tiles of ``_TILE`` when it has many vertices."""
+    if len(poly.points) <= _BIG:
+        return [poly]
+    (x0, y0), (x1, y1) = poly.bounding_box()
+    xs = list(range((math.floor(x0 / _TILE) + 1) * _TILE, math.ceil(x1), _TILE))
+    ys = list(range((math.floor(y0 / _TILE) + 1) * _TILE, math.ceil(y1), _TILE))
+    cols = gdstk.slice([poly], xs, "x", precision=_PRECISION) if xs else [[poly]]
+    out = []
+    for col in cols:
+        rows = gdstk.slice(col, ys, "y", precision=_PRECISION) if ys else [col]
+        for row in rows:
+            out.extend(row)
+    return out or [poly]
+
+
+class _PieceIndex:
+    """The polygons of a region as small pieces in a uniform grid of buckets."""
+
+    def __init__(self, region: drc.Region):
+        self.owner, self.polys, self.boxes, self.rect = [], [], [], []
+        self.grid: dict = {}
+        for j, poly in enumerate(region.polys):
+            for piece in _pieces(poly):
+                (x0, y0), (x1, y1) = piece.bounding_box()
+                k = len(self.polys)
+                self.owner.append(j)
+                self.polys.append(piece)
+                self.boxes.append((x0, y0, x1, y1))
+                self.rect.append(_isRect(piece.points))
+                for gx in range(math.floor((x0 - 1) / _TILE), math.floor((x1 + 1) / _TILE) + 1):
+                    for gy in range(math.floor((y0 - 1) / _TILE), math.floor((y1 + 1) / _TILE) + 1):
+                        self.grid.setdefault((gx, gy), []).append(k)
+
+    def near(self, box) -> set:
+        found = set()
+        for gx in range(math.floor((box[0] - 1) / _TILE), math.floor((box[2] + 1) / _TILE) + 1):
+            for gy in range(math.floor((box[1] - 1) / _TILE), math.floor((box[3] + 1) / _TILE) + 1):
+                found.update(self.grid.get((gx, gy), ()))
+        return found
+
+
+def _index(region: drc.Region) -> _PieceIndex:
+    key = id(region)
+    hit = _indexCache.get(key)
+    if hit is None or hit[0] is not region:
+        hit = (region, _PieceIndex(region))
+        _indexCache[key] = hit
+    return hit[1]
+
+
 def _overlapPairs(a: drc.Region, b: drc.Region, touch: bool = False) -> list:
     """Index pairs of polygons of ``a`` and ``b`` that share area (or touch)."""
     if not a or not b:
         return []
-    out = []
-    bb = b.boxes()
-    for i, (poly, box) in enumerate(zip(a.polys, a.boxes())):
-        hits = np.nonzero((bb[:, 0] <= box[2] + 1) & (bb[:, 2] >= box[0] - 1)
-                          & (bb[:, 1] <= box[3] + 1) & (bb[:, 3] >= box[1] - 1))[0]
-        if not len(hits):
-            continue
-        probe = [poly]
-        if touch:
-            probe = gdstk.offset([poly], 1, join="miter", tolerance=4, precision=_PRECISION)
-        for j in hits:
-            if gdstk.boolean(probe, [b.polys[j]], "and", precision=_PRECISION):
-                out.append((i, int(j)))
-    return out
+    ia, ib = _index(a), _index(b)
+    grow = 1 if touch else 0
+    pairs = set()
+    for k, piece in enumerate(ia.polys):
+        i = ia.owner[k]
+        ax0, ay0, ax1, ay1 = ia.boxes[k]
+        probe = None
+        for m in ib.near(ia.boxes[k]):
+            j = ib.owner[m]
+            if (i, j) in pairs:
+                continue
+            bx0, by0, bx1, by1 = ib.boxes[m]
+            # area shared after growing the probe by ``grow``: a box test decides it
+            # for two rectangles and rules it out for everything else
+            if not (bx0 < ax1 + grow and bx1 > ax0 - grow and by0 < ay1 + grow and by1 > ay0 - grow):
+                continue
+            if not (ia.rect[k] and ib.rect[m]):
+                if probe is None:
+                    probe = [piece]
+                    if touch:
+                        probe = gdstk.offset([piece], 1, join="miter", tolerance=4, precision=_PRECISION)
+                if not gdstk.boolean(probe, [ib.polys[m]], "and", precision=_PRECISION):
+                    continue
+            pairs.add((i, j))
+    return sorted(pairs)
 
 
 def _sharedLength(gate, diffusion) -> float:
@@ -267,6 +342,7 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
     ``(name, "Layer.purpose", x, y)`` net names placed on pin layers.
     """
     regions = drc.buildRegions(table, shapes)
+    _indexCache.clear()
     netlist = Netlist()
     union = _Union()
     conductors = table.get("conductors", [])

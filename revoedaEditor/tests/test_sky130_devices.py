@@ -113,7 +113,7 @@ def test_every_capacitor_extracts_with_its_plate_size(run):
 
 def test_every_transistor_has_a_model_in_the_typical_library():
     library = KIT / "models" / "ngspice"
-    text = "".join(p.read_text() for p in library.glob("*.pm3.spice"))
+    text = "".join(p.read_text() for p in library.rglob("*.pm3.spice"))
     for cell in FETS:
         assert f".subckt  sky130_fd_pr__{cell} d g s b" in text, cell
 
