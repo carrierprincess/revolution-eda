@@ -343,7 +343,10 @@ def test_import_leaves_out_layers_the_pdk_does_not_have(tmp_path: Path):
 
     data = json.loads((import_lib.libraryPath / "unknown_layer" / "layout.json").read_text())
     assert sum(1 for item in data if item.get("type") == "Polygon") == 1
-    assert importer.skippedLayers == {(250, 77), (250, 78)}
+    assert importer.skippedLayers == {(250, 77): 1, (250, 78): 1}
+    # said out loud, with the count, not only noted
+    assert any("NOT imported" in str(call) and "250/77 (1)" in str(call)
+               for call in parent.logger.error.call_args_list)
 
 
 def test_import_places_turned_and_mirrored_cells_about_their_own_origin(tmp_path: Path):

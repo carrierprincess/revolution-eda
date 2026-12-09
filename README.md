@@ -123,7 +123,7 @@ The checks need no external layout tool.
 
 | Format | State |
 | --- | --- |
-| GDS and OASIS | Import and export, in the application and from the command line. The format is told from the file itself. Layers the kit lacks are skipped on import and listed. |
+| GDS and OASIS | Import and export, in the application and from the command line. The format is told from the file itself. Shapes on layers the kit lacks are not imported, and a red notice across the window names each layer and how many shapes it held; the command-line checks print the same as NOT CHECKED and put it in their report. |
 | Xschem | **File > Import** reads schematics and symbols into native views, hierarchy included; what cannot be carried over is counted in the import's report. **File > Export Xschem Schematic** writes a schematic, its symbols and the schematics under it. |
 | Magic | Reads and writes `.mag` layouts and the cells they place. Mask layers are worked out both ways by the rules in the kit's own technology file. |
 | LEF and DEF | Reads LEF cell abstracts and DEF designs as layouts; writes a layout as DEF with nets found from the shapes. |

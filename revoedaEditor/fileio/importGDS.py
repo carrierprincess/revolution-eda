@@ -71,7 +71,8 @@ class gdsImporter:
         # merged content does not collide with existing instance names.
         self.mergeMode = False
         # GDS (layer, datatype) pairs the PDK has no layer for; their shapes are left out
-        self.skippedLayers: set[tuple[int, int]] = set()
+        # shapes left out because the kit has no such layer, by (layer, datatype)
+        self.skippedLayers: dict[tuple[int, int], int] = {}
         self._layerByNumbers = {}
         for layer in laylyr.pdkAllLayers:
             self._layerByNumbers.setdefault((layer.gdsLayer, layer.datatype), layer)
@@ -80,7 +81,8 @@ class gdsImporter:
         """The PDK layer for a GDS layer and datatype, or None when it has none."""
         found = self._layerByNumbers.get((gdsLayer, datatype))
         if found is None:
-            self.skippedLayers.add((gdsLayer, datatype))
+            pair = (gdsLayer, datatype)
+            self.skippedLayers[pair] = self.skippedLayers.get(pair, 0) + 1
         return found
 
     def _safeCellName(self, gdsName: str) -> str:
@@ -144,9 +146,17 @@ class gdsImporter:
             self._progress = None
         self._parent.logger.info(f"Imported {self.inputFile.name}")
         if self.skippedLayers:
-            listed = ", ".join(f"{a}:{b}" for a, b in sorted(self.skippedLayers))
-            self._parent.logger.info(
-                f"Left out shapes on layers the PDK does not have: {listed}")
+            total = sum(self.skippedLayers.values())
+            listed = ", ".join(f"{a}/{b} ({n})" for (a, b), n in
+                               sorted(self.skippedLayers.items(), key=lambda item: -item[1]))
+            message = (f"{self.inputFile.name}: {total} shape{'s' if total != 1 else ''} on "
+                       f"{len(self.skippedLayers)} layer{'s' if len(self.skippedLayers) != 1 else ''} "
+                       f"this kit does not have were NOT imported and are not shown or checked: "
+                       f"{listed}")
+            self._parent.logger.error(message)
+            banner = getattr(getattr(self._parent, "centralW", None), "noticeBanner", None)
+            if banner is not None:
+                banner.show_(message)
         self._parent.libraryBrowser.designView.reworkDesignLibrariesView(
             self._parent.libraryBrowser.designView.libraryModel.libraryDict
         )

@@ -135,8 +135,11 @@ def _library(path: Path, top: str | None):
     return lib, top
 
 
-def _shapes(lib, top: str, names: dict) -> dict:
-    """Flattened polygons of a cell in nanometers by layer name."""
+def _shapes(lib, top: str, names: dict, unknown: dict | None = None) -> dict:
+    """Flattened polygons of a cell in nanometers by layer name.
+
+    Shapes on layers the kit does not name are counted into ``unknown`` by
+    ``(layer, datatype)``, so the caller can say what went unchecked."""
     import gdstk
     import numpy as np
     cell = next(c for c in lib.cells if c.name == top)
@@ -147,7 +150,21 @@ def _shapes(lib, top: str, names: dict) -> dict:
         if key is not None:
             shapes.setdefault(key, []).append(
                 gdstk.Polygon(np.asarray(poly.points, dtype=float) * scale))
+        elif unknown is not None:
+            pair = (poly.layer, poly.datatype)
+            unknown[pair] = unknown.get(pair, 0) + 1
     return shapes
+
+
+def unknownText(unknown: dict) -> str:
+    """One line naming the shapes a check could not look at, or empty."""
+    if not unknown:
+        return ""
+    total = sum(unknown.values())
+    listed = ", ".join(f"{layer}/{datatype} ({count})" for (layer, datatype), count
+                       in sorted(unknown.items(), key=lambda item: -item[1]))
+    return (f"NOT CHECKED: {total} shape{'s' if total != 1 else ''} on "
+            f"{len(unknown)} layer{'s' if len(unknown) != 1 else ''} this kit does not know: {listed}")
 
 
 def _labels(lib, top: str, names: dict) -> list:
@@ -180,7 +197,10 @@ def runDrc(args, out) -> int:
         raise CheckError(f"The kit has no rule named {', '.join(unknown)}.")
     lib, top = _library(args.layout, args.top)
     started = time.perf_counter()
-    shapes = _shapes(lib, top, _layerNames())
+    unknown: dict = {}
+    shapes = _shapes(lib, top, _layerNames(), unknown)
+    if unknown:
+        print(unknownText(unknown), file=out)
     violations, checked = drc.runTable(rules, shapes, only=set(args.rule) or None)
     seconds = time.perf_counter() - started
 
@@ -202,9 +222,15 @@ def runDrc(args, out) -> int:
     verdict = "clean" if not violations else \
         f"{len(violations)} violation{'s' if len(violations) != 1 else ''} of " \
         f"{len(byRule)} rule{'s' if len(byRule) != 1 else ''}"
+    if unknown:
+        verdict += f", and {sum(unknown.values())} shapes on unknown layers not checked"
     print(f"DRC {top}: {verdict} ({len(checked)} rules checked, {seconds:.1f} s)", file=out)
+    if unknown:
+        print(unknownText(unknown), file=out)
     _write(args.report, {
         "check": "drc", "cell": top, "layout": str(args.layout), "clean": not violations,
+        "unknownLayers": [{"layer": a, "datatype": b, "shapes": n}
+                          for (a, b), n in sorted(unknown.items())],
         "rulesChecked": checked, "seconds": round(seconds, 3),
         "violations": [{"rule": v.rule, "text": v.text, "box_nm": list(v.box),
                         "value": v.value, "limit": v.limit} for v in violations]})
@@ -223,7 +249,10 @@ def runLvs(args, out) -> int:
     lib, top = _library(args.layout, args.top)
     started = time.perf_counter()
     names = _layerNames()
-    layout = lvs.extract(table, _shapes(lib, top, names), _labels(lib, top, names))
+    unknown: dict = {}
+    layout = lvs.extract(table, _shapes(lib, top, names, unknown), _labels(lib, top, names))
+    if unknown:
+        print(unknownText(unknown), file=out)
     text = _withIncludes(args.netlist)
     subckt = args.subckt or top
     hasSubckt = any(line.split()[:2] == [".subckt", subckt.lower()]
@@ -276,7 +305,8 @@ def runFill(args, out) -> int:
     def nm(value):
         return None if value is None else value * 1000.0
 
-    results = fillEngine.fill(table, _shapes(lib, top, names), only=set(args.layer) or None,
+    unknown: dict = {}
+    results = fillEngine.fill(table, _shapes(lib, top, names, unknown), only=set(args.layer) or None,
                               tile=nm(args.tile), gap=nm(args.gap), keepAway=nm(args.keepAway))
     scale = 1e-9 / lib.unit
     fillCell = gdstk.Cell(f"{top}_fill")

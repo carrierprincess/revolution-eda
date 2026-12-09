@@ -180,6 +180,30 @@ class appUpdateBanner(QFrame):
         self.text.setText(label)
 
 
+class layoutNoticeBanner(QFrame):
+    """A strip across the top of the window for something the user must know,
+    such as layout shapes an import could not keep. It stays until dismissed."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("layoutNoticeBanner")
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setStyleSheet("#layoutNoticeBanner { background: #5c1d1d; border: 1px solid #e5534b; }"
+                           " #layoutNoticeBanner QLabel { color: #ffd8d3; font-weight: bold; }")
+        layout = QHBoxLayout(self)
+        self.text = QLabel()
+        self.text.setWordWrap(True)
+        self.text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.dismissButton = QPushButton("Dismiss")
+        layout.addWidget(self.text, 1)
+        layout.addWidget(self.dismissButton)
+        self.dismissButton.clicked.connect(lambda: self.setVisible(False))
+
+    def show_(self, message: str) -> None:
+        self.text.setText(message)
+        self.setVisible(True)
+
+
 class mainwContainer(QWidget):
     """Unified single-window IC Design Cockpit container (MDI workspace + bottom CIW console)."""
 
@@ -209,6 +233,9 @@ class mainwContainer(QWidget):
         self.appUpdateBanner.dismissed.connect(
             self.mainWindow.dismissAppUpdate)
         gLayout.addWidget(self.appUpdateBanner)
+        self.noticeBanner = layoutNoticeBanner(self)
+        self.noticeBanner.setVisible(False)
+        gLayout.addWidget(self.noticeBanner)
         self.pluginBanner = pluginDiscoveryBanner(self)
         self.pluginBanner.setVisible(False)
         self.pluginBanner.browseRequested.connect(
