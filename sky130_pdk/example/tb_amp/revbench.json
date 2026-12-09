@@ -58,12 +58,50 @@
     "type": "op",
     "enabled": true,
     "params": {}
+   },
+   {
+    "type": "tran",
+    "enabled": true,
+    "params": {
+     "tstep": "50p",
+     "tstop": "100n",
+     "tstart": "0",
+     "uic": false
+    }
+   },
+   {
+    "type": "dc",
+    "enabled": true,
+    "params": {
+     "source": "VB",
+     "start": "0",
+     "stop": "1.8",
+     "step": "0.02"
+    }
+   },
+   {
+    "type": "noise",
+    "enabled": true,
+    "params": {
+     "output": "out",
+     "source": "VP1",
+     "sweepType": "DEC",
+     "points": "20",
+     "fstart": "1Meg",
+     "fstop": "10G"
+    }
    }
   ],
   "outputs": [
    {
     "name": "VOUT",
     "expr": "V(out)",
+    "plot": true,
+    "save": true
+   },
+   {
+    "name": "VDRAIN",
+    "expr": "V(drain)",
     "plot": true,
     "save": true
    }

@@ -102,7 +102,7 @@ def test_the_bench_asks_for_stability_around_the_probe_and_the_operating_point()
     bench = json.loads((BENCH / "revbench.json").read_text())[1]
     assert bench["design"] == {"lib": "work", "cell": "tb_loop", "view": "schematic"}
     enabled = [a["type"] for a in bench["analyses"] if a["enabled"]]
-    assert enabled == ["stb", "op"]
+    assert enabled == ["stb", "op", "tran", "dc", "noise", "sp"]  # every result tab has something to show
     assert bench["analyses"][0]["params"] == {
         "probe": "VPROBE", "sweepType": "DEC", "points": "20", "fstart": "1", "fstop": "10G"}
     assert bench["allCorners"] is True and bench["conditionsChosen"] is True

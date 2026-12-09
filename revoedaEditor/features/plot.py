@@ -975,7 +975,7 @@ def supplyRows(deck: str, run: "SweepRun") -> list[tuple[str, str]]:
             continue
         drawn = -np.real(current)  # a source delivering power has current flowing out
         power = float(np.mean((np.real(high) - np.real(low)) * drawn))
-        if abs(power) <= 0 or abs(float(np.mean(drawn))) < 1e-12:
+        if abs(power) <= 0 or abs(float(np.mean(drawn))) < 1e-9:
             continue  # a source that only holds a gate draws nothing worth listing
         rows.append((f"Current from {words[0]}", _eng(float(np.mean(drawn)), "A")))
         rows.append((f"Power from {words[0]}", _eng(power, "W")))

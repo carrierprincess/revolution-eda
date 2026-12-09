@@ -48,6 +48,49 @@
     "type": "op",
     "enabled": true,
     "params": {}
+   },
+   {
+    "type": "tran",
+    "enabled": true,
+    "params": {
+     "tstep": "1n",
+     "tstop": "400n",
+     "tstart": "0",
+     "uic": false
+    }
+   },
+   {
+    "type": "dc",
+    "enabled": true,
+    "params": {
+     "source": "VIN",
+     "start": "0",
+     "stop": "1.8",
+     "step": "0.02"
+    }
+   },
+   {
+    "type": "noise",
+    "enabled": true,
+    "params": {
+     "output": "out",
+     "source": "VIN",
+     "sweepType": "DEC",
+     "points": "20",
+     "fstart": "1",
+     "fstop": "1G"
+    }
+   },
+   {
+    "type": "sp",
+    "enabled": true,
+    "params": {
+     "sweepType": "DEC",
+     "points": "20",
+     "fstart": "1Meg",
+     "fstop": "10G",
+     "noise": false
+    }
    }
   ],
   "outputs": [

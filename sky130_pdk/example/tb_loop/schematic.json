@@ -126,7 +126,7 @@
  {
   "type": "sys",
   "lib": "analogLib",
-  "cell": "vdc",
+  "cell": "port",
   "view": "symbol",
   "nam": "VIN",
   "ic": 4,
@@ -135,9 +135,25 @@
     "VIN",
     true
    ],
+   "@NUM": [
+    "1",
+    true
+   ],
+   "@Z0": [
+    "50",
+    true
+   ],
    "@VDC": [
     "0.9",
-    true
+    false
+   ],
+   "@ACMAG": [
+    "1",
+    false
+   ],
+   "@TRAN": [
+    "PULSE(0.9 1.0 20n 1n 1n 1 2)",
+    false
    ]
   },
   "loc": [

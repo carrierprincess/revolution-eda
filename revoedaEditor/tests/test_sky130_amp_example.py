@@ -48,7 +48,7 @@ def test_the_bench_asks_for_s_parameters_gain_and_the_operating_point():
     bench = json.loads((BENCH / "revbench.json").read_text())[1]
     assert bench["design"] == {"lib": "work", "cell": "tb_amp", "view": "schematic"}
     enabled = [a["type"] for a in bench["analyses"] if a["enabled"]]
-    assert enabled == ["sp", "ac", "op"]
+    assert enabled == ["sp", "ac", "op", "tran", "dc", "noise"]  # every result tab has something to show
     assert bench["analyses"][0]["params"]["noise"] is True
 
 

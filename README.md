@@ -169,7 +169,9 @@ data.
 
 1. **File > Open Example** and pick a kit. Each opens a finished design with schematic,
    layout and testbench. SKY130 has `ring5en`, a five-stage ring oscillator with an enable and
-   an output buffer, and `tb_amp`, an amplifier between two 50 ohm ports. IHP has an inverter,
+   an output buffer; `tb_amp`, an amplifier between two 50 ohm ports; and `tb_loop`, an
+   amplifier in feedback. The last two run every kind of analysis, so each result tab has
+   something in it. IHP has an inverter,
    the ring oscillator and `tb_atten`, an attenuator between two ports.
 2. Press F7 on a testbench. It runs with no setup and fills the result tabs.
 3. **File > New Project** starts an empty project on any kit.

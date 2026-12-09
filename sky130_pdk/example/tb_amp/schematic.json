@@ -82,6 +82,10 @@
    "@ACMAG": [
     "1",
     false
+   ],
+   "@TRAN": [
+    "SIN(0 10m 100Meg)",
+    false
    ]
   },
   "loc": [
@@ -329,6 +333,10 @@
    ],
    "@ACMAG": [
     "0",
+    false
+   ],
+   "@TRAN": [
+    "",
     false
    ]
   },

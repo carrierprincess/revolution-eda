@@ -65,10 +65,10 @@ def test_the_analog_library_has_an_rf_port(tmp_path):
     symbol = json.loads((project / "libraries/analogLib/port/symbol.json").read_text())
     attrs = {item["nam"]: item["def"] for item in symbol
              if isinstance(item, dict) and item.get("type") == "attr"}
-    assert attrs["SpiceNetlistLine"] == "@instName %pinOrder DC @VDC AC @ACMAG portnum @NUM z0 @Z0"
+    assert attrs["SpiceNetlistLine"] == "@instName %pinOrder DC @VDC AC @ACMAG @TRAN portnum @NUM z0 @Z0"
     assert attrs["pinOrder"] == "PLUS,MINUS"
     defaults = {p["name"]: p["default"] for p in json.loads(attrs["paramDefs"])}
-    assert defaults == {"NUM": "1", "Z0": "50", "VDC": "0", "ACMAG": "1"}
+    assert defaults == {"NUM": "1", "Z0": "50", "VDC": "0", "ACMAG": "1", "TRAN": ""}
 
 
 def test_the_starter_has_a_two_port_bench_that_asks_for_s_parameters(tmp_path):

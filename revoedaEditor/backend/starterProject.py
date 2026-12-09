@@ -294,7 +294,7 @@ def _port_symbol() -> list[dict]:
         _pin("MINUS", 0, 40, "Inout", "Ground"),
         _attr("pinOrder", "PLUS,MINUS"),
         _attr("SpiceNetlistLine",
-              "@instName %pinOrder DC @VDC AC @ACMAG portnum @NUM z0 @Z0"),
+              "@instName %pinOrder DC @VDC AC @ACMAG @TRAN portnum @NUM z0 @Z0"),
         _attr(
             "paramDefs",
             json.dumps(
@@ -303,6 +303,8 @@ def _port_symbol() -> list[dict]:
                     {"name": "Z0", "type": "string", "default": "50"},
                     {"name": "VDC", "type": "string", "default": "0"},
                     {"name": "ACMAG", "type": "string", "default": "1"},
+                    # what it does against time, e.g. SIN(0 10m 100Meg); empty holds its DC value
+                    {"name": "TRAN", "type": "string", "default": ""},
                 ]
             ),
         ),
@@ -311,6 +313,7 @@ def _port_symbol() -> list[dict]:
         _nlp_label("@Z0", "[@Z0:Z0=%:Z0=50]", "50", "Z0=50", 24, 18, True, 9),
         _nlp_label("@VDC", "[@VDC]", "0", "0", 24, 32, False, 8),
         _nlp_label("@ACMAG", "[@ACMAG]", "1", "1", 24, 42, False, 8),
+        _nlp_label("@TRAN", "[@TRAN]", "", "", 24, 52, False, 8),
     ]
 
 
