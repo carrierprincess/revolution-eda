@@ -3155,7 +3155,23 @@ class SimMainWindow(QMainWindow):
         plotExprs: list[str] = []
 
         if run is not None:
-            calc = revplot.SignalCalculator(run)
+            # the lead result may not hold a row's signal (a stability run has no
+            # V(out)); the other results of the same run are asked in turn, the
+            # transient first since its last value is the one a person expects
+            others = [d for d in (getattr(self, "lastResults", None) or []) if d is not ds]
+            others.sort(key=lambda d: {"Waves": 0, "Op Point": 1, "DC": 2}.get(
+                revplot.WaveformPlotWindow.kindOf(d), 3))
+            calcs = [revplot.SignalCalculator(run)] + [
+                revplot.SignalCalculator(d.runs[0]) for d in others if d.runs]
+
+            def evaluate(expr):
+                for calc in calcs:
+                    try:
+                        return calc.evaluate(expr)
+                    except KeyError:
+                        continue
+                raise KeyError(expr)
+
             for row in range(self.outputsTable.rowCount()):
                 eIt = self.outputsTable.item(row, 1)
                 pIt = self.outputsTable.item(row, 2)
@@ -3163,7 +3179,7 @@ class SimMainWindow(QMainWindow):
                 if not expr:
                     continue
                 try:
-                    res = calc.evaluate(expr)
+                    res = evaluate(expr)
                     if np.ndim(res) == 0:
                         self.outputsTable.setItem(
                             row, 4, QTableWidgetItem(valueInWords(float(res), expr))
@@ -3175,8 +3191,8 @@ class SimMainWindow(QMainWindow):
                                 f"{valueInWords(arr[-1], expr)} at the end")
                         )
                 except KeyError:
-                    # this analysis does not produce the signal; another one will
-                    self.outputsTable.setItem(row, 4, QTableWidgetItem("not in this result"))
+                    # no analysis of this run produces the signal
+                    self.outputsTable.setItem(row, 4, QTableWidgetItem("not in this run"))
                 except Exception as exc:
                     self.outputsTable.setItem(row, 4, QTableWidgetItem(f"err: {exc}"))
 
