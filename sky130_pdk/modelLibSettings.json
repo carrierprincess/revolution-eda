@@ -7,6 +7,7 @@
           "select": true,
           "modelPath": "${PDK_ROOT}/models/ngspice/sky130.lib.spice",
           "modelSection": "tt",
+          "statisticalSection": "mc",
           "cornerSections": {
             "TT": "tt",
             "FF": "ff",

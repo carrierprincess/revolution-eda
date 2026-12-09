@@ -15,7 +15,7 @@
    -540,
    -330
   ],
-  "tc": "Common-source amplifier between two 50 Ohm ports: gain, S-parameters and Smith chart (Press Ctrl+R -> Run)",
+  "tc": "Common-source amplifier between two 50 Ohm ports: gain, S-parameters and Smith chart (press F7 to run)",
   "ff": "Arial",
   "fs": "Regular",
   "th": 12,

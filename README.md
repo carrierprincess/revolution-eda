@@ -189,7 +189,7 @@ Running from source needs `ngspice` on the path.
 - **Placement.** Not optimized. Diffusion is shared only between like single-finger devices.
   Matching is mirroring only: no common centroid, dummies or guard rings.
 - **Extraction.** Ideal diffusion, net-to-net coupling only, not compared with a reference.
-- **Simulation.** The SKY130 kit ships no statistical models, so Monte Carlo runs on IHP SG13G2 only.
+- **Simulation.** SKY130 Monte Carlo draws device-to-device mismatch; SkyWater's open models define no chip-to-chip spread, so the corners cover that.
 - **Builds.** No macOS build. The Windows build has had less use than the Linux one.
 
 ## License and origin

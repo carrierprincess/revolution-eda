@@ -15,7 +15,7 @@
    -600,
    -470
   ],
-  "tc": "Five-transistor amplifier in unity-gain feedback: loop gain and margins through the probe VPROBE (Press Ctrl+R -> Run)",
+  "tc": "Five-transistor amplifier in unity-gain feedback: loop gain and margins through the probe VPROBE (press F7 to run)",
   "ff": "Arial",
   "fs": "Regular",
   "th": 12,

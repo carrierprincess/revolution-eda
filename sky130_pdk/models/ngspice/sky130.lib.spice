@@ -1,5 +1,6 @@
 * SKY130 model library: 1.8 V and 5 V transistors, poly resistors, MIM capacitors.
-* Sections tt, ff, ss, sf and fs are the transistor process corners; the resistors and
+* Sections tt, ff, ss, sf and fs are the transistor process corners; mc is tt with
+* device-to-device mismatch drawn at random; the resistors and
 * capacitors are typical in every section.
 * Assembled for the RevoEDA SKY130 kit from the SkyWater open source model files
 * in this folder; see NOTICE.md.
@@ -160,6 +161,41 @@
 .include "sky130_fd_pr__nfet_g5v0d10v5__fs.corner.spice"
 .include "sky130_fd_pr__nfet_g5v0d10v5__mismatch.corner.spice"
 .include "sky130_fd_pr__pfet_g5v0d10v5__fs.corner.spice"
+.include "sky130_fd_pr__pfet_g5v0d10v5__mismatch.corner.spice"
+.include "parameters.spice"
+.include "sky130_fd_pr__res_high_po_0p35.model.spice"
+.include "sky130_fd_pr__res_high_po_0p69.model.spice"
+.include "sky130_fd_pr__res_high_po_1p41.model.spice"
+.include "sky130_fd_pr__res_high_po_2p85.model.spice"
+.include "sky130_fd_pr__res_high_po_5p73.model.spice"
+.include "sky130_fd_pr__res_xhigh_po_0p35.model.spice"
+.include "sky130_fd_pr__res_xhigh_po_0p69.model.spice"
+.include "sky130_fd_pr__res_xhigh_po_1p41.model.spice"
+.include "sky130_fd_pr__res_xhigh_po_2p85.model.spice"
+.include "sky130_fd_pr__res_xhigh_po_5p73.model.spice"
+.include "sky130_fd_pr__res_xhigh_po__base.model.spice"
+.include "sky130_fd_pr__cap_mim_m3_1.model.spice"
+.include "sky130_fd_pr__cap_mim_m3_2.model.spice"
+.include "sky130_passives_tt.spice"
+.endl
+
+* mc: typical, with every device drawing its own mismatch (Monte Carlo)
+.lib mc
+.param mc_mm_switch=1
+.param mc_pr_switch=0
+.include "sky130_fd_pr__nfet_01v8__tt.corner.spice"
+.include "sky130_fd_pr__nfet_01v8__mismatch.corner.spice"
+.include "sky130_fd_pr__nfet_01v8_lvt__tt.corner.spice"
+.include "sky130_fd_pr__nfet_01v8_lvt__mismatch.corner.spice"
+.include "sky130_fd_pr__pfet_01v8__tt.corner.spice"
+.include "sky130_fd_pr__pfet_01v8__mismatch.corner.spice"
+.include "sky130_fd_pr__pfet_01v8_lvt__tt.corner.spice"
+.include "sky130_fd_pr__pfet_01v8_lvt__mismatch.corner.spice"
+.include "sky130_fd_pr__pfet_01v8_hvt__tt.corner.spice"
+.include "sky130_fd_pr__pfet_01v8_hvt__mismatch.corner.spice"
+.include "sky130_fd_pr__nfet_g5v0d10v5__tt.corner.spice"
+.include "sky130_fd_pr__nfet_g5v0d10v5__mismatch.corner.spice"
+.include "sky130_fd_pr__pfet_g5v0d10v5__tt.corner.spice"
 .include "sky130_fd_pr__pfet_g5v0d10v5__mismatch.corner.spice"
 .include "parameters.spice"
 .include "sky130_fd_pr__res_high_po_0p35.model.spice"

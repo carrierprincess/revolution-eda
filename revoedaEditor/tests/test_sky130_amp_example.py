@@ -68,7 +68,7 @@ def test_the_status_reports_the_s_parameter_analysis_complete(run):
     _home, done = run
     status = next(line for line in done.stdout.splitlines() if line.startswith("Status: "))
     # every corner of the kit finishes, with either simulator
-    assert status.startswith("Status: Complete: 5 of 5 corner points"), status
+    assert status.startswith("Status: Complete: 12 of 12 Monte Carlo samples, 5 of 5 corner points"), status
     assert "S-parameters: S21 max = " in done.stdout  # the analysis produced its figures
 
 

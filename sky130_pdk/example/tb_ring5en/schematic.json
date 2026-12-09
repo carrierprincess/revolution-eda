@@ -15,7 +15,7 @@
    -240,
    -140
   ],
-  "tc": "Gated ring oscillator testbench: the enable rises at 0.5 ns (Press Ctrl+R -> Run)",
+  "tc": "Gated ring oscillator testbench: the enable rises at 0.5 ns (press F7 to run)",
   "ff": "Arial",
   "fs": "Regular",
   "th": 12,
