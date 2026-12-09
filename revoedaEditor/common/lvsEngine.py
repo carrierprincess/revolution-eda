@@ -37,6 +37,8 @@ ROLES = {
     "mos": ("sd", "g", "sd", "b"),  # drain, gate, source, bulk
     "res": ("t", "t", "b"),  # two ends and the bulk under the body
     "cap": ("t", "t"),  # two plates, not told apart
+    "dio": ("a", "k"),  # anode, cathode
+    "bjt": ("c", "b", "e"),  # collector, base, emitter
 }
 
 
@@ -76,7 +78,9 @@ def tableModels(table: dict) -> dict:
     """``{model: kind}`` for the devices an extraction table describes."""
     models = {}
     for spec in table.get("devices", []):
-        for model in [spec["model"], *spec.get("models_by_width", {}).values()]:
+        for model in [spec["model"], *spec.get("models_by_width", {}).values(),
+                      *spec.get("models_by_size", {}).values(),
+                      *(model for _layer, model in spec.get("flavors", []))]:
             models[model] = spec.get("type", "mos")
     return models
 
@@ -169,6 +173,61 @@ def _sharedLength(gate, diffusion) -> float:
     return sum(abs(p.area()) for p in strip)
 
 
+def _junctions(spec, kind, regions, netlist, net, substrate, count) -> int:
+    """Diodes and bipolar transistors: a diffusion body inside a well or the substrate.
+
+    ``body`` is the junction's own diffusion, a part of conductor ``terminal``.
+    A diode's other side is ``other`` (a conductor holding the body, or the
+    substrate); ``anode`` says which side is the anode. A bipolar transistor's
+    body is its emitter, ``base`` the conductor holding it and ``collector``
+    the substrate. ``flavors`` picks a model by a layer over the body and
+    ``models_by_size`` by the body's side in micrometers."""
+    bodies = regions[spec["body"]]
+    if not bodies:
+        return count
+    owner = dict(_overlapPairs(bodies, regions[spec["terminal"]]))
+
+    def around(name):
+        if name == "substrate":
+            return None
+        return dict(_overlapPairs(bodies, regions[name]))
+
+    outerName = spec.get("other" if kind == "dio" else "base", "substrate")
+    outer = around(outerName)
+    flavors = [(dict(_overlapPairs(bodies, regions[layer])), model)
+               for layer, model in spec.get("flavors", []) if regions[layer]]
+    for i, body in enumerate(bodies.polys):
+        count += 1
+        box = tuple(bodies.boxes()[i])
+        where = f"at ({(box[0] + box[2]) / 2000:.3f}, {(box[1] + box[3]) / 2000:.3f})"
+        if i not in owner or (outer is not None and i not in outer):
+            netlist.problems.append(f"{spec['model']} {where} has no "
+                                    f"{'well' if outer is not None else 'diffusion'} around it; "
+                                    f"it was not extracted.")
+            continue
+        model = spec["model"]
+        for hits, flavored in flavors:
+            if i in hits:
+                model = flavored
+                break
+        side = min(box[2] - box[0], box[3] - box[1]) / 1000.0
+        model = spec.get("models_by_size", {}).get(f"{side:.2f}", model)
+        inner = (spec["terminal"], owner[i])
+        outside = substrate if outer is None else (outerName, outer[i])
+        if kind == "dio":
+            pieces = (inner, outside) if spec.get("anode") == "body" else (outside, inner)
+            name = f"D{count}"
+        else:
+            pieces = (substrate, outside, inner)
+            name = f"Q{count}"
+        # size is not compared yet: the model already names a bipolar's size
+        # and a diode's area is read from the layout box
+        netlist.devices.append(Device(
+            name, model, tuple(net(p) for p in pieces), ROLES[kind], 0.0, 0.0, box,
+            pieces=pieces))
+    return count
+
+
 def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
     """Extract transistors and nets.
 
@@ -239,6 +298,9 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
     count = 0
     for spec in table.get("devices", []):
         kind = spec.get("type", "mos")
+        if kind in ("dio", "bjt"):
+            count = _junctions(spec, kind, regions, netlist, net, substrate, count)
+            continue
         if kind == "res":
             bodies, ends = regions[spec["body"]], regions[spec["terminal"]]
             touching = {}
@@ -345,6 +407,15 @@ def extract(table: dict, shapes: dict, labels: list | None = None) -> Netlist:
                 pieces=((spec["diffusion"], touching[-1]), (spec["poly"], polyOf[i]),
                         (spec["diffusion"], touching[0]), bulkPiece),
                 diffusion=(junction(touching[-1]), junction(touching[0]))))
+    for marker in table.get("unsupported", []):
+        found = regions.get(marker["layer"]) if hasattr(regions, "get") else regions[marker["layer"]]
+        if found:
+            box = found.boxes()[0]
+            netlist.problems.append(
+                f"NOT EXTRACTED: {len(found.polys)} {marker['device']} area"
+                f"{'s' if len(found.polys) != 1 else ''} (first at "
+                f"({(box[0] + box[2]) / 2000:.3f}, {(box[1] + box[3]) / 2000:.3f})); "
+                f"this kit cannot extract that device yet.")
     used = {n for d in netlist.devices for n in d.nets}
     for n, name in netlist.netNames.items():
         if n not in used:
@@ -480,6 +551,8 @@ def parseNetlist(text: str, models, scale: float = 1.0,
                 continue
             if kind == "cap":
                 width, length = sorted((width, length))
+            elif kind in ("dio", "bjt"):
+                width = length = 0.0
             netlist.devices.append(Device(
                 name, ref, tuple(net(n) for n in nodes), ROLES[kind],
                 width * multiple * 1e6, length * 1e6, None, int(round(multiple)) or 1))

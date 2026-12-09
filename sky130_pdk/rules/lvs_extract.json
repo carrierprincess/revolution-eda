@@ -25,7 +25,14 @@
   "urpm": "urpm.drawing",
   "capm": "capm.drawing",
   "cap2m": "cap2m.drawing",
-  "poly_res_id": "poly.res"
+  "poly_res_id": "poly.res",
+  "pnp_id": "pnp.drawing",
+  "npn_id": "npn.drawing",
+  "diode_id": "areaid.diode",
+  "vpp_id": "capacitor.drawing",
+  "coil_id": "inductor.drawing",
+  "photo_id": "areaid.photodiode",
+  "sonos": "sonos.drawing"
  },
  "derived": [
   [
@@ -183,6 +190,24 @@
    "not",
    "pgate_not_lvt",
    "hvtp"
+  ],
+  [
+   "pnp_e",
+   "and",
+   "pdiff",
+   "pnp_id"
+  ],
+  [
+   "diode_n",
+   "and",
+   "ndiff",
+   "diode_id"
+  ],
+  [
+   "diode_p",
+   "and",
+   "pdiff",
+   "diode_id"
   ]
  ],
  "conductors": [
@@ -357,6 +382,58 @@
    "type": "cap",
    "body": "cap2m",
    "bottom": "met4"
+  },
+  {
+   "model": "sky130_fd_pr__diode_pw2nd_05v5",
+   "type": "dio",
+   "body": "diode_n",
+   "terminal": "ndiff",
+   "other": "substrate",
+   "anode": "other",
+   "flavors": [
+    [
+     "hvi",
+     "sky130_fd_pr__diode_pw2nd_11v0"
+    ],
+    [
+     "lvtn",
+     "sky130_fd_pr__diode_pw2nd_05v5_lvt"
+    ]
+   ]
+  },
+  {
+   "model": "sky130_fd_pr__diode_pd2nw_05v5",
+   "type": "dio",
+   "body": "diode_p",
+   "terminal": "pdiff",
+   "other": "nwell",
+   "anode": "body",
+   "flavors": [
+    [
+     "hvi",
+     "sky130_fd_pr__diode_pd2nw_11v0"
+    ],
+    [
+     "lvtn",
+     "sky130_fd_pr__diode_pd2nw_05v5_lvt"
+    ],
+    [
+     "hvtp",
+     "sky130_fd_pr__diode_pd2nw_05v5_hvt"
+    ]
+   ]
+  },
+  {
+   "model": "sky130_fd_pr__pnp_05v5",
+   "type": "bjt",
+   "body": "pnp_e",
+   "terminal": "pdiff",
+   "base": "nwell",
+   "collector": "substrate",
+   "models_by_size": {
+    "0.68": "sky130_fd_pr__pnp_05v5_W0p68L0p68",
+    "3.40": "sky130_fd_pr__pnp_05v5_W3p40L3p40"
+   }
   }
  ],
  "pins": {
@@ -401,5 +478,27 @@
    "via3_std": "via3",
    "via4_std": "via4"
   }
- }
+ },
+ "unsupported": [
+  {
+   "layer": "npn_id",
+   "device": "NPN bipolar transistor"
+  },
+  {
+   "layer": "vpp_id",
+   "device": "finger capacitor"
+  },
+  {
+   "layer": "coil_id",
+   "device": "inductor"
+  },
+  {
+   "layer": "photo_id",
+   "device": "photodiode"
+  },
+  {
+   "layer": "sonos",
+   "device": "SONOS transistor"
+  }
+ ]
 }

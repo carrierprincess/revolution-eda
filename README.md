@@ -99,7 +99,7 @@ out, check it, extract it and simulate it in one window. It is written in Python
 | --- | --- |
 | Checks while drawing | Spacing, width and shorts against the kit's rules. Off, notify or enforce. |
 | Design rule check | Built in; rules come from a table in the kit. |
-| Layout versus schematic | Built in, for transistors, resistors and capacitors. Mismatches are highlighted. |
+| Layout versus schematic | Built in, for transistors, resistors, capacitors, diodes and bipolar transistors. Mismatches are highlighted, and a device the kit cannot extract is reported as NOT EXTRACTED. |
 | Parasitic extraction | Built in: wiring resistance and capacitance, as a post-layout netlist. |
 | Density fill | **Check > Generate Fill** adds fill squares to the layers that have a density rule and a fill layer in the kit, sized and spaced from the layer's own rules. |
 
