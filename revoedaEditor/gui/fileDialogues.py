@@ -35,6 +35,7 @@ import revoedaEditor.backend.cellviewState as cvstate
 import revoedaEditor.backend.itemIcons as itemIcons
 import revoedaEditor.backend.libraryMethods as libm
 import revoedaEditor.gui.editFunctions as edf
+import revoedaEditor.fileio.layoutFile as layoutFile
 
 
 class createCellDialog(QDialog):
@@ -505,7 +506,7 @@ class gdsImportDialogue(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
         self.parent = parent
-        self.setWindowTitle(f"Import GDS File")
+        self.setWindowTitle("Import GDS or OASIS File")
         self.setMinimumWidth(500)
         QBtn = (
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -517,26 +518,26 @@ class gdsImportDialogue(QDialog):
 
         self.mainLayout = QVBoxLayout()
         self.mainLayout.addStretch(2)
-        settingsBox = QGroupBox("GDS Import Settings")
+        settingsBox = QGroupBox("Import Settings")
         settingsBoxLayout = QFormLayout()
         settingsBox.setLayout(settingsBoxLayout)
         self.libNameEdit = edf.longLineEdit()
-        self.libNameEdit.setToolTip("The name of the library to import the GDS into.")
+        self.libNameEdit.setToolTip("The name of the library to import the layout into.")
         settingsBoxLayout.addRow(
             edf.boldLabel("Import Library Name:"), self.libNameEdit
         )
         self.unitEdit = edf.shortLineEdit()
         self.unitEdit.setReadOnly(True)
-        self.unitEdit.setPlaceholderText("Auto-detected from GDS file")
+        self.unitEdit.setPlaceholderText("Read from the file")
         self.unitEdit.setToolTip(
-            "The unit of the GDS file (read-only, detected from the selected file)."
+            "The unit of the file (read-only, read from the selected file)."
         )
         settingsBoxLayout.addRow(edf.boldLabel("Unit:"), self.unitEdit)
         self.precisionEdit = edf.shortLineEdit()
         self.precisionEdit.setReadOnly(True)
-        self.precisionEdit.setPlaceholderText("Auto-detected from GDS file")
+        self.precisionEdit.setPlaceholderText("Read from the file")
         self.precisionEdit.setToolTip(
-            "The precision of the GDS file (read-only, detected from the selected file)."
+            "The precision of the file (read-only, read from the selected file)."
         )
         settingsBoxLayout.addRow(edf.boldLabel("Precision:"), self.precisionEdit)
         self.mergeCheckBox = QCheckBox("Merge into existing cells")
@@ -546,9 +547,9 @@ class gdsImportDialogue(QDialog):
         )
         settingsBoxLayout.addRow(self.mergeCheckBox)
         self.mainLayout.addWidget(settingsBox)
-        fileBox = QGroupBox("GDS File")
+        fileBox = QGroupBox("GDS or OASIS File")
         fileDialogLayout = QHBoxLayout()
-        fileDialogLayout.addWidget(edf.boldLabel("GDS File:"))
+        fileDialogLayout.addWidget(edf.boldLabel("File:"))
         self.inputFileEdit = edf.longLineEdit()
         fileDialogLayout.addWidget(self.inputFileEdit)
         self.gdsImportButton = QPushButton("...")
@@ -562,21 +563,21 @@ class gdsImportDialogue(QDialog):
 
     def onFileButtonClicked(self):
         gdsFileName, _ = QFileDialog.getOpenFileName(
-            self, caption="Select GDS file.", filter="GDS files (*.gds)"
+            self, caption="Select a GDS or OASIS file.", filter=layoutFile.FILE_FILTER
         )
         if not gdsFileName:
             return
 
         self.inputFileEdit.setText(gdsFileName)
         try:
-            gds_library = gdstk.read_gds(gdsFileName)
+            gds_library = layoutFile.readLayout(gdsFileName)
             self.unitEdit.setText(str(gds_library.unit))
             self.precisionEdit.setText(str(gds_library.precision))
         except Exception as e:
             self.unitEdit.clear()
             self.precisionEdit.clear()
             QMessageBox.warning(
-                self, "GDS Read Error", f"Could not read GDS metadata: {e}"
+                self, "Layout Read Error", f"Could not read the layout file: {e}"
             )
 
 

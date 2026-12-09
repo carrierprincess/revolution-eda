@@ -6,7 +6,7 @@
 """Fetch a published Tiny Tapeout project and start a RevoEDA project from it.
 
 A Tiny Tapeout project is a GitHub repository with a fixed shape: ``info.yaml``
-names the top module, and the layout is ``gds/<top module>.gds``. ``fetch``
+names the top module, and the layout is ``gds/<top module>.gds`` or ``.oas``. ``fetch``
 downloads those files (and the LEF, Verilog stub and write-up when present);
 ``startProject`` puts them in a new project on a kit and leaves a note for the
 application to import the layout the first time the project opens.
@@ -111,7 +111,7 @@ def fetch(source: str, folder: Path, download=_download) -> dict:
                 return None
             if error.code == 404:
                 raise FetchError(f"{owner}/{repo} has no {path}. Is it a Tiny Tapeout "
-                                 f"project with its layout committed?") from error
+                                 f"project with its layout (GDS or OASIS) committed?") from error
             raise FetchError(f"GitHub answered {error.code} for {path}.") from error
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             raise FetchError(f"Could not reach GitHub: {error}") from error
@@ -119,7 +119,18 @@ def fetch(source: str, folder: Path, download=_download) -> dict:
     info = parseInfo(get("info.yaml", True).decode("utf-8", "replace"))
     top = info["top"]
     folder = Path(folder)
-    wanted = [("info.yaml", True), (f"gds/{top}.gds", True), (f"lef/{top}.lef", False),
+    # the layout is committed as GDS or as OASIS; the first one there is taken
+    layouts = [f"gds/{top}.gds", f"gds/{top}.oas", f"{top}.gds", f"{top}.oas"]
+    layout = None
+    for path in layouts:
+        data = get(path, path == layouts[-1] and layout is None)
+        if data is not None:
+            layout = path
+            target = folder / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            break
+    wanted = [("info.yaml", True), (f"lef/{top}.lef", False), (f"{top}.lef", False),
               ("src/project.v", False), ("docs/info.md", False)]
     for path, required in wanted:
         data = get(path, required)
@@ -128,7 +139,8 @@ def fetch(source: str, folder: Path, download=_download) -> dict:
         target = folder / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-    info["gds"] = str(folder / "gds" / f"{top}.gds")
+    info["layout"] = layout
+    info["gds"] = str(folder / layout)
     info["source"] = f"{owner}/{repo}"
     return info
 
@@ -156,7 +168,7 @@ def startProject(source: str, project: Path, kit, download=_download) -> Path:
             for path in sorted(scratch.rglob("*"), reverse=True):
                 path.unlink() if path.is_file() else path.rmdir()
             scratch.rmdir()
-    info["gds"] = str(Path(SOURCE_FOLDER) / "gds" / f"{info['top']}.gds")
+    info["gds"] = str(Path(SOURCE_FOLDER) / info.pop("layout"))
     (project / PENDING_FILE).write_text(json.dumps(info, indent=1), encoding="utf-8")
     return project
 

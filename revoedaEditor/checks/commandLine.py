@@ -115,12 +115,11 @@ def _layerNames() -> dict:
 
 def _library(path: Path, top: str | None):
     """The file as a library, and the name of the cell to check."""
-    import gdstk
+    import revoedaEditor.fileio.layoutFile as layoutFile
     if not path.is_file():
         raise CheckError(f"There is no layout file at {path}.")
     try:
-        lib = gdstk.read_oas(str(path)) if path.suffix.lower() in (".oas", ".oasis") \
-            else gdstk.read_gds(str(path))
+        lib = layoutFile.readLayout(path)
     except Exception as error:  # noqa: BLE001 - whatever the reader could not take
         raise CheckError(f"{path} could not be read as a layout: {error}") from error
     tops = lib.top_level()
@@ -251,6 +250,7 @@ def runLvs(args, out) -> int:
 
 def runFill(args, out) -> int:
     import gdstk
+    import revoedaEditor.fileio.layoutFile as layoutFile
 
     import revoedaEditor.common.drcEngine as drc
     import revoedaEditor.common.fillEngine as fillEngine
@@ -308,7 +308,7 @@ def runFill(args, out) -> int:
                         "windowsUnder": result.short, "windowsOver": result.over})
     lib.add(fillCell)
     next(cell for cell in lib.cells if cell.name == top).add(gdstk.Reference(fillCell))
-    lib.write_gds(str(args.output))
+    layoutFile.writeLayout(lib, args.output)
     seconds = time.perf_counter() - started
     total = sum(len(result.squares) for result in results)
     verdict = "every window within its density rules" if not failing \

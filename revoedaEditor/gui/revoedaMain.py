@@ -581,8 +581,8 @@ class MainWindow(QMainWindow):
             "Read LEF cell abstracts, and DEF designs placed and wired with them, as layouts")
         self.importCifAction = QAction(importVerilogaIcon, "Import CIF...", self)
         self.importCifAction.setToolTip("Read CIF layouts, with the kit's own layer names")
-        self.importGDSAction = QAction(importVerilogaIcon, "Import GDS...", self)
-        self.importGDSAction.setToolTip("Import GDS to Layout")
+        self.importGDSAction = QAction(importVerilogaIcon, "Import GDS or OASIS...", self)
+        self.importGDSAction.setToolTip("Import a GDS or OASIS file as layouts")
         self.importEDIFAction = QAction(
             importVerilogaIcon, "Import EDIF Schematic...", self
         )
@@ -1896,9 +1896,9 @@ class MainWindow(QMainWindow):
                 gdsImportObj.mergeMode = mergeMode
                 if gdsImportObj:
                     gdsImportObj.importGDS()
-                    self.logger.info("GDS Import completed.")
+                    self.logger.info("Layout import completed.")
             except Exception as e:
-                self.logger.error(f"GDS Import failed: {e}")
+                self.logger.error(f"Layout import failed: {e}")
 
     def importEDIFClick(self):
         dlg = fd.edifImportDialogue(

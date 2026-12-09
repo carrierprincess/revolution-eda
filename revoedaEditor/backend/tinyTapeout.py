@@ -33,6 +33,8 @@ from pathlib import Path
 
 import gdstk
 
+import revoedaEditor.fileio.layoutFile as layoutFile
+
 POWER_NETS = {"VGND": "GROUND", "VDPWR": "POWER", "VAPWR": "POWER"}
 _NAME = re.compile(r"[^A-Za-z0-9_$-]")
 _BUSES = (("ui_in", "ui"), ("uo_out", "uo"), ("uio_in", "uio"), ("uio_out", "uio"),
@@ -413,7 +415,7 @@ def checkSubmission(folder: Path, project: Project, template: Template,
     gds = folder / "gds" / f"{project.top}.gds"
     if not gds.is_file():
         return problems + [f"{gds} is missing."]
-    library = gdstk.read_gds(str(gds))
+    library = layoutFile.readLayout(gds)
     bad = sorted(c.name for c in library.cells if _NAME.search(c.name))
     if bad:
         problems.append("Cell names may hold only letters, digits, _, $ and -: "

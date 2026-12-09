@@ -18,6 +18,7 @@ import revoedaEditor.backend.libBackEnd as libb
 import revoedaEditor.backend.libraryMethods as libm
 import revoedaEditor.common.layoutShapes as lshp
 import revoedaEditor.fileio.layoutEncoder as layenc
+import revoedaEditor.fileio.layoutFile as layoutFile
 import revoedaEditor.fileio.schemaValidation as sv
 import revoedaEditor.gui.progress as prog
 from revoedaEditor.backend.pdkLoader import lazyPDKModule
@@ -48,7 +49,7 @@ class gdsImporter:
         self._parent = parent
         self.inputFile = inputFile
         # a library already in memory (made by another reader) is taken as it is
-        self._gdsLibrary = library if library is not None else gdstk.read_gds(str(inputFile))
+        self._gdsLibrary = library if library is not None else layoutFile.readLayout(inputFile)
         self._gdsLibrary.set_property("name", str(inputFile.stem))
         self._libraryModel = self._parent.libraryBrowser.designView.libraryModel
         self._libItem = importLibItem
@@ -141,7 +142,7 @@ class gdsImporter:
         finally:
             self._progress.close()
             self._progress = None
-        self._parent.logger.info(f"Imported {self.inputFile.stem} GDS File")
+        self._parent.logger.info(f"Imported {self.inputFile.name}")
         if self.skippedLayers:
             listed = ", ".join(f"{a}:{b}" for a, b in sorted(self.skippedLayers))
             self._parent.logger.info(
